@@ -10,12 +10,18 @@ export interface ListeningAddress {
 }
 
 export async function listen(server: Server, host: string, port: number): Promise<ListeningAddress> {
-  server.listen(port, host);
   try {
-    await once(server, 'listening');
+    const listening = once(server, 'listening');
+    server.listen(port, host);
+    await listening;
   } catch (error) {
     throw new StartupError(explainListenError(error as NodeJS.ErrnoException, host, port));
   }
+  // From here on an error concerns one connection that could not be accepted. Without a listener it would end the server.
+  server.on('error', (error) => {
+    console.error(error.stack);
+  });
+
   const bound = server.address();
   if (bound === null || typeof bound === 'string') throw new Error('The server has no network address.');
   // The address in use, not the one asked for: "localhost" could mean anything in the hosts file.
