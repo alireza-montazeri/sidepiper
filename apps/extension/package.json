@@ -19,6 +19,9 @@
     "agent"
   ],
   "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "extensionKind": [
     "ui"
   ],
@@ -33,6 +36,27 @@
     }
   },
   "contributes": {
+    "commands": [
+      {
+        "command": "sidepiper.open",
+        "title": "Open",
+        "category": "SidePiper"
+      },
+      {
+        "command": "sidepiper.disconnect",
+        "title": "Disconnect from Server",
+        "category": "SidePiper",
+        "enablement": "sidepiper.hasServer"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "sidepiper.disconnect",
+          "when": "view == sidepiper.panel && sidepiper.hasServer"
+        }
+      ]
+    },
     "viewsContainers": {
       "activitybar": [
         {
