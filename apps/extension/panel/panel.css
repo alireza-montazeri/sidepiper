@@ -28,3 +28,14 @@ h2 {
   font-size: inherit;
   font-weight: 600;
 }
+
+/* Usually over before anyone could read it, so it only appears when it takes longer. */
+.starting {
+  animation: appear 0s 1s both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

@@ -16,7 +16,7 @@ export function App() {
     [],
   );
 
-  if (!state) return null;
+  if (!state) return <p className="starting">Starting…</p>;
   return (
     <>
       <StatusHeader connection={state.connection} projectName={state.projectName} />

@@ -83,7 +83,7 @@ test.each(PROBLEMS)('a failed attempt (%s) is announced, marks its field, and ke
   expect(keyField().value).toBe(KEY);
 });
 
-test('after a failure, the next attempt can be sent', async () => {
+test('after a failure, the next attempt can be sent and clears the message', async () => {
   const user = userEvent.setup();
   const { rerender } = render(<ConnectScreen form={EMPTY_FORM} />);
   await user.type(keyField(), `${KEY}{Enter}`);
@@ -92,6 +92,7 @@ test('after a failure, the next attempt can be sent', async () => {
   await user.keyboard('{Enter}');
 
   expect(fakeVsCode.told).toHaveLength(2);
+  expect(screen.getByRole('alert').textContent, 'the same message again is only announced if it was gone before').toBe('');
 });
 
 test('what was typed survives hiding the panel, except the key, which is never saved', async () => {

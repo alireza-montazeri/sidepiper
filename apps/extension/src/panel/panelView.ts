@@ -4,7 +4,8 @@ import { PanelMessageSchema, type ExtensionMessage, type PanelMessage, type Pane
 
 export interface PanelViewOptions {
   readonly extensionUri: vscode.Uri;
-  readonly currentState: () => PanelState;
+  /** Null while SidePiper is still starting. */
+  readonly currentState: () => PanelState | null;
   readonly onMessage: (message: UserMessage) => void;
 }
 
@@ -37,7 +38,8 @@ export class PanelView implements vscode.WebviewViewProvider {
 
   /** Does nothing while the panel is hidden. It asks for the state when it is shown again. */
   update(): void {
-    this.#send({ type: 'state', state: this.#options.currentState() });
+    const state = this.#options.currentState();
+    if (state) this.#send({ type: 'state', state });
   }
 
   #receive(message: unknown): void {
