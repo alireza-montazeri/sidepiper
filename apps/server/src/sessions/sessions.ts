@@ -35,7 +35,7 @@ export class Sessions {
     const id = randomUUID();
     const now = Date.now();
     const summary: SessionSummary = { id, title: '', mode, model, status: 'idle', lastRequest: 'none', created: now, updated: now };
-    const session = this.#add({ project, session: summary, history: [], partial: '', rev: 0 });
+    const session = this.#add({ project, session: summary, history: [], partial: '', rev: 0, isKnownToClaude: false });
     session.record.announce();
     return session;
   }
@@ -47,10 +47,9 @@ export class Sessions {
 
   /** Everyone is told at once. Settles when Claude and the files are gone too. */
   async delete(session: Session): Promise<void> {
-    session.record.delete();
+    const { cleanUp } = session.delete();
     this.#sessions.delete(session.record.summary.id);
-    await session.close();
-    await session.removeFolder();
+    await cleanUp();
   }
 
   async close(): Promise<void> {

@@ -24,10 +24,12 @@ export const CONVERSATION_ENVIRONMENT = {
 export interface ConversationStart {
   readonly id: string;
   readonly model: string;
+  /** Whether Claude Code has a conversation with this ID. Saying it wrong either way makes it refuse to start. */
+  readonly isKnown: boolean;
 }
 
 /** How to start Claude for one conversation. It stays open, takes one message per line, and reports what it does as JSON. */
-export function conversationArguments({ id, model }: ConversationStart): string[] {
+export function conversationArguments({ id, model, isKnown }: ConversationStart): string[] {
   return [
     ...WITHOUT_SETTINGS,
     '-p',
@@ -44,6 +46,6 @@ export function conversationArguments({ id, model }: ConversationStart): string[
     '--disable-slash-commands',
     ...['--model', model],
     ...['--append-system-prompt', CHAT_INSTRUCTIONS],
-    ...['--session-id', id],
+    ...[isKnown ? '--resume' : '--session-id', id],
   ];
 }

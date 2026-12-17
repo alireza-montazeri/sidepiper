@@ -1,3 +1,4 @@
+import { cp } from 'node:fs/promises';
 import { createFakeClaude, isRunning, type FakeClaude } from '../../../../test/fake-claude/createFakeClaude';
 import type { Scenario } from '../../../../test/fake-claude/scenario';
 import { Client } from './client';
@@ -11,9 +12,11 @@ export interface Chat {
   readonly server: TestServer;
   /** Connected for "project-one". */
   readonly client: Client;
-  imitate(scenario: Conversation): Promise<void>;
+  readonly imitate: (scenario: Conversation) => Promise<void>;
   /** A server with the same conversations and the same Claude, and a new client for it. This one is stopped first. */
   restart(): Promise<Chat>;
+  /** The same, but with what is on the disk right now, as if this server had lost its power. */
+  restartAfterCrash(): Promise<Chat>;
 }
 
 /** A server with a Claude that answers like this. */
@@ -33,6 +36,11 @@ export async function openChat(dataDir: string, claude: FakeClaude): Promise<Cha
     async restart() {
       await server.close();
       return openChat(dataDir, claude);
+    },
+    async restartAfterCrash() {
+      const copy = await temporaryFolder();
+      await cp(dataDir, copy, { recursive: true });
+      return openChat(copy, claude);
     },
   };
 }

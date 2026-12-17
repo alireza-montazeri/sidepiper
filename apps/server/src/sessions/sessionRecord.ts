@@ -3,7 +3,14 @@ import { deleteSession, reasonOf, saveSession, type SavedSession } from './sessi
 
 const LONGEST_TITLE = 60;
 
-type Body<Event> = Event extends { sessionId: string; rev: number } ? Omit<Event, 'sessionId' | 'rev'> : never;
+/**
+ * Pieces of text count too, and are far too many to save each one. So the file always has a number that hasn't been
+ * reached yet. Only a server that crashes ever goes on from there, and leaves out the numbers in between.
+ */
+const REVS_SET_ASIDE = 10_000;
+
+type WithoutNumber<Event> = Event extends { sessionId: string; rev: number } ? Omit<Event, 'sessionId' | 'rev'> : never;
+type Change = WithoutNumber<ServerEvent>;
 
 export interface SessionRecordOptions {
   readonly saved: SavedSession;
@@ -12,16 +19,18 @@ export interface SessionRecordOptions {
   readonly publish: (event: ServerEvent) => void;
 }
 
-/** What the user sees of one conversation. Every change is saved, and goes out as an event with the next revision number. */
+/** What the user sees of one conversation. Every change goes out as an event with the next revision number. */
 export class SessionRecord {
   readonly #folder: string;
   readonly #publish: (event: ServerEvent) => void;
   readonly #saved: SavedSession;
+  #revOnDisk: number;
   /** The next piece takes the place of the ones before it. */
   #startsOver = false;
 
   constructor({ saved, folder, publish }: SessionRecordOptions) {
     this.#saved = saved;
+    this.#revOnDisk = saved.rev;
     this.#folder = folder;
     this.#publish = publish;
   }
@@ -36,14 +45,22 @@ export class SessionRecord {
     return { session, history, partial, rev };
   }
 
-  announce(): void {
-    this.#tellSummary();
-    this.#save();
+  /** Whether Claude Code has most likely saved this conversation. Only starting it shows whether that is true. */
+  get isKnownToClaude(): boolean {
+    return this.#saved.isKnownToClaude;
   }
 
-  beginRequest(text: string): void {
-    this.#add({ kind: 'user', text });
-    this.#change({ status: 'working', title: this.summary.title || titleOf(text) });
+  set isKnownToClaude(isKnown: boolean) {
+    this.#saved.isKnownToClaude = isKnown;
+  }
+
+  announce(): void {
+    this.#commit({ type: 'session', session: this.summary });
+  }
+
+  beginRequest(text: string, model: string): void {
+    const title = this.summary.title || titleOf(text);
+    this.#commit(this.#add({ kind: 'user', text }), this.#change({ status: 'working', model, title }));
   }
 
   /** Pieces that are still there belong to a text that Claude writes again. They stay until then, so nothing flickers. */
@@ -55,22 +72,27 @@ export class SessionRecord {
     const startsOver = this.#startsOver;
     this.#startsOver = false;
     this.#saved.partial = startsOver ? text : this.#saved.partial + text;
+    // Claude Code saves a new conversation just before the first text.
+    this.#saved.isKnownToClaude = true;
     this.#tell({ type: 'delta', text, startsOver });
   }
 
   /** The whole text, which takes the place of its pieces. */
   addReply(text: string): void {
     this.#saved.partial = '';
-    this.#add({ kind: 'assistant', text });
-    this.#save();
+    this.#commit(this.#add({ kind: 'assistant', text }));
+  }
+
+  addNote(text: string): void {
+    this.#commit(this.#add({ kind: 'note', text }));
   }
 
   addError(text: string): void {
-    this.#add({ kind: 'error', text });
+    this.#commit(this.#add({ kind: 'error', text }));
   }
 
   endRequest(how: Exclude<LastRequest, 'none'>): void {
-    this.#change({ status: 'idle', lastRequest: how });
+    this.#commit(this.#change({ status: 'idle', lastRequest: how }));
   }
 
   /** Throws if the file can't be deleted, because the conversation would be back after a restart. */
@@ -79,31 +101,39 @@ export class SessionRecord {
     this.#tell({ type: 'session_deleted' });
   }
 
-  #add(item: HistoryItem): void {
+  /** Nothing changes after this. */
+  close(): void {
+    if (this.#revOnDisk !== this.#saved.rev) this.#save(this.#saved.rev);
+  }
+
+  #add(item: HistoryItem): Change {
     const { history } = this.#saved;
     history.push(item);
-    this.#tell({ type: 'item', index: history.length - 1, item });
+    return { type: 'item', index: history.length - 1, item };
   }
 
-  #change(details: Partial<SessionSummary>): void {
+  #change(details: Partial<SessionSummary>): Change {
     this.#saved.session = { ...this.summary, ...details, updated: Date.now() };
-    this.#tellSummary();
+    return { type: 'session', session: this.summary };
+  }
+
+  /** Saved first, so that nobody sees something that a crash could undo. */
+  #commit(...changes: readonly Change[]): void {
     this.#save();
+    for (const change of changes) this.#tell(change);
   }
 
-  #tellSummary(): void {
-    this.#tell({ type: 'session', session: this.summary });
-  }
-
-  #tell(event: Body<ServerEvent>): void {
+  #tell(change: Change): void {
     this.#saved.rev += 1;
-    this.#publish({ ...event, sessionId: this.summary.id, rev: this.#saved.rev });
+    if (this.#saved.rev > this.#revOnDisk) this.#save();
+    this.#publish({ ...change, sessionId: this.summary.id, rev: this.#saved.rev });
   }
 
   /** A full disk must not end a conversation, so a failure is only reported to the owner. The next change tries again. */
-  #save(): void {
+  #save(rev = this.#saved.rev + REVS_SET_ASIDE): void {
+    this.#revOnDisk = rev;
     try {
-      saveSession(this.#folder, this.#saved);
+      saveSession(this.#folder, { ...this.#saved, rev });
     } catch (error) {
       console.error(
         `Couldn't save a conversation (${reasonOf(error)}). It goes on, but is lost if the server stops now. Check that the disk has space and that this user owns that folder.`,

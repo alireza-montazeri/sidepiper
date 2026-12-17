@@ -57,9 +57,9 @@ export function sessionRoutes(sessions: Sessions): Route[] {
       handle(exchange) {
         const session = requireSession(exchange);
         const { text, model } = parseBody(SendMessageSchema, exchange.body);
-        requireOffered(model);
+        if (model !== undefined) requireOffered(model);
         requireRoomToWork(session);
-        session.send(text);
+        session.send(text, model);
         answerWith(exchange, session);
       },
     },

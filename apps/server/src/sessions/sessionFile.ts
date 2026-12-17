@@ -6,7 +6,11 @@ import { parseJson } from '../parseJson';
 import { StartupError } from '../startupError';
 
 /** Everything that is kept of one conversation. It is "working" in here if the server stopped in the middle of a reply. */
-export const SavedSessionSchema = SessionHistorySchema.extend({ project: ProjectIdSchema });
+export const SavedSessionSchema = SessionHistorySchema.extend({
+  project: ProjectIdSchema,
+  /** Whether Claude Code has most likely saved the conversation too. */
+  isKnownToClaude: z.boolean(),
+});
 
 export type SavedSession = z.infer<typeof SavedSessionSchema>;
 
