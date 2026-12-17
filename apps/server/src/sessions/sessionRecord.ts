@@ -54,6 +54,10 @@ export class SessionRecord {
     this.#saved.isKnownToClaude = isKnown;
   }
 
+  get lostText(): string {
+    return this.#saved.lostText;
+  }
+
   announce(): void {
     this.#commit({ type: 'session', session: this.summary });
   }
@@ -74,6 +78,7 @@ export class SessionRecord {
     this.#saved.partial = startsOver ? text : this.#saved.partial + text;
     // Claude Code saves a new conversation just before the first text.
     this.#saved.isKnownToClaude = true;
+    this.#saved.lostText = '';
     this.#tell({ type: 'delta', text, startsOver });
   }
 
@@ -87,12 +92,17 @@ export class SessionRecord {
     this.#commit(this.#add({ kind: 'note', text }));
   }
 
-  addError(text: string): void {
-    this.#commit(this.#add({ kind: 'error', text }));
-  }
-
-  endRequest(how: Exclude<LastRequest, 'none'>): void {
-    this.#commit(this.#change({ status: 'idle', lastRequest: how }));
+  /** A text that Claude won't finish stays, because the user has read it. Claude has to be told about it later. */
+  endRequest(how: Exclude<LastRequest, 'none'>, lastItem?: HistoryItem): void {
+    const { partial } = this.#saved;
+    const changes: Change[] = [];
+    if (partial.trim() !== '') {
+      this.#saved.lostText = partial;
+      changes.push(this.#add({ kind: 'assistant', text: partial }));
+    }
+    this.#saved.partial = '';
+    if (lastItem) changes.push(this.#add(lastItem));
+    this.#commit(...changes, this.#change({ status: 'idle', lastRequest: how }));
   }
 
   /** Throws if the file can't be deleted, because the conversation would be back after a restart. */

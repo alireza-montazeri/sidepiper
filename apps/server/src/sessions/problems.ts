@@ -3,6 +3,9 @@
 export const CRASHED =
   'Claude stopped unexpectedly. Send your message again. If this keeps happening, ask whoever set up the server to look at what it printed.';
 
+/** Not a failure: the user asked for it. */
+export const STOPPED = 'Stopped.';
+
 /** Not a failure: the request goes on. */
 export const FORGOTTEN =
   'Claude no longer remembers this conversation. You can still read it here, but if something from before matters, tell it again.';

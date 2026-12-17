@@ -35,7 +35,7 @@ export class Sessions {
     const id = randomUUID();
     const now = Date.now();
     const summary: SessionSummary = { id, title: '', mode, model, status: 'idle', lastRequest: 'none', created: now, updated: now };
-    const session = this.#add({ project, session: summary, history: [], partial: '', rev: 0, isKnownToClaude: false });
+    const session = this.#add({ project, session: summary, history: [], partial: '', rev: 0, isKnownToClaude: false, lostText: '' });
     session.record.announce();
     return session;
   }

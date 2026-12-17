@@ -10,6 +10,8 @@ export const SavedSessionSchema = SessionHistorySchema.extend({
   project: ProjectIdSchema,
   /** Whether Claude Code has most likely saved the conversation too. */
   isKnownToClaude: z.boolean(),
+  /** What the user saw of the last reply if it was cut off and Claude doesn't know it. Claude is told with the next message. */
+  lostText: z.string(),
 });
 
 export type SavedSession = z.infer<typeof SavedSessionSchema>;

@@ -1,9 +1,15 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import type { ClaudeProgram } from './claudeProgram';
 import { CONVERSATION_ENVIRONMENT, conversationArguments, type ConversationStart } from './conversationArguments';
 
 const FINISH_LIMIT_MS = 5_000;
 const LONGEST_LAST_WORDS = 4_000;
+
+/** The user may well refer to it, for example with "go on". */
+function aboutLostText(lostText: string): string {
+  return `Your last reply was cut off, and you no longer know what it said. The user could read this much of it:\n\n${lostText}`;
+}
 
 /** One running Claude, holding one conversation. */
 export class ClaudeProcess {
@@ -36,8 +42,18 @@ export class ClaudeProcess {
    * Claude Code runs a message that begins with "/" as a command, such as "/clear", which makes Claude forget everything.
    * The empty line in front turns it into text. It has to be in front of the last part, whatever comes before that.
    */
-  send(typed: string): void {
-    this.#write({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: `\n${typed}` }] } });
+  send(typed: string, lostText: string): void {
+    const content = [{ type: 'text', text: `\n${typed}` }];
+    if (lostText !== '') content.unshift({ type: 'text', text: aboutLostText(lostText) });
+    this.#write({ type: 'user', message: { role: 'user', content } });
+  }
+
+  /**
+   * Claude ends the reply as soon as it can, and still knows what it had written. Ending the program would lose that.
+   * Only for a Claude that has reported for work. Before that, it can miss this.
+   */
+  interrupt(): void {
+    this.#write({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } });
   }
 
   /** Lets it end by itself, which takes it a few milliseconds when it has nothing to do. */

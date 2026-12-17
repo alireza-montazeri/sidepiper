@@ -38,6 +38,7 @@ test('another project can neither see, use nor change a conversation, and does n
     ['GET', ''],
     ['POST', '/messages', { text: 'Hi' }],
     ['POST', '/messages', { text: '' }],
+    ['POST', '/stop'],
     ['DELETE', ''],
   ] as const) {
     const answer = await other.ask(method, `/v1/sessions/${id}${action}`, body);

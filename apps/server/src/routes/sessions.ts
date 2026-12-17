@@ -64,6 +64,15 @@ export function sessionRoutes(sessions: Sessions): Route[] {
       },
     },
     {
+      method: 'POST',
+      path: '/v1/sessions/:id/stop',
+      async handle(exchange) {
+        await requireSession(exchange).stop();
+        // Looked up again, because it may have been deleted in the meantime.
+        answerWith(exchange, requireSession(exchange));
+      },
+    },
+    {
       method: 'DELETE',
       path: '/v1/sessions/:id',
       async handle(exchange) {

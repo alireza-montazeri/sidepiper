@@ -60,6 +60,13 @@ export class Client {
     expect(await this.ask('POST', `/v1/sessions/${id}/messages`, { text, model })).toMatchObject({ status: 200 });
   }
 
+  /** Returns once the reply has stopped. */
+  async stop(id: string): Promise<void> {
+    const answer = await this.ask('POST', `/v1/sessions/${id}/stop`);
+    expect(answer.status).toBe(200);
+    expect(SessionAnswerSchema.parse(answer.body).session).toMatchObject({ status: 'idle', lastRequest: 'stopped' });
+  }
+
   async load(id: string): Promise<SessionHistory> {
     const answer = await this.ask('GET', `/v1/sessions/${id}`);
     expect(answer.status).toBe(200);

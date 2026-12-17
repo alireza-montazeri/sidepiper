@@ -1,12 +1,12 @@
 import { mkdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ProjectId } from '@sidepiper/protocol';
+import type { HistoryItem, ProjectId } from '@sidepiper/protocol';
 import { readClaudeOutput } from '../claude/claudeOutput';
 import { ClaudeProcess } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { CHAT_TOOLS } from '../claude/conversationArguments';
-import { CRASHED, FORGOTTEN, unexpectedTools } from './problems';
+import { CRASHED, FORGOTTEN, STOPPED, unexpectedTools } from './problems';
 import { reasonOf } from './sessionFile';
 import { SessionRecord, type SessionRecordOptions } from './sessionRecord';
 
@@ -17,6 +17,9 @@ export interface SessionOptions extends SessionRecordOptions {
 /** An idle Claude needs about 100 MB. */
 const IDLE_LIMIT_MS = 10 * 60 * 1000;
 
+/** Claude normally stops within half a second. */
+const STOP_LIMIT_MS = 5_000;
+
 /** What Claude is working on: from the user's message until the reply ended, one way or another. */
 interface Request {
   readonly text: string;
@@ -24,6 +27,8 @@ interface Request {
   isReady: boolean;
   /** Claude was started as if it knew the conversation, and as if it didn't. */
   hasTriedBoth: boolean;
+  /** Told once it has ended. The user asked to stop it if somebody is waiting here. */
+  readonly waiting: (() => void)[];
 }
 
 /** What Claude Code says when it was started the wrong way, in either direction. */
@@ -56,11 +61,26 @@ export class Session {
   send(text: string, model = this.record.summary.model): void {
     clearTimeout(this.#idleTimer);
     if (model !== this.record.summary.model) this.#dismiss();
-    const request = { text, isReady: false, hasTriedBoth: false };
+    const request = { text, isReady: false, hasTriedBoth: false, waiting: [] };
     this.#request = request;
     this.record.beginRequest(text, model);
-    if (this.#claude) this.#claude.send(text);
+    if (this.#claude) this.#claude.send(text, this.record.lostText);
     else void this.#start(request);
+  }
+
+  /** Settles once the reply has ended, which may be a moment before it was stopped. */
+  async stop(): Promise<void> {
+    const request = this.#request;
+    if (!request) return;
+    const ended = new Promise<void>((resolve) => request.waiting.push(resolve));
+    if (request.isReady) this.#claude?.interrupt();
+    const tooSlow = setTimeout(() => {
+      if (this.#request !== request) return;
+      this.#kill();
+      this.#endStopped();
+    }, STOP_LIMIT_MS);
+    await ended;
+    clearTimeout(tooSlow);
   }
 
   async close(): Promise<void> {
@@ -86,7 +106,7 @@ export class Session {
   async #abandon(): Promise<void> {
     clearTimeout(this.#idleTimer);
     this.#claude = null;
-    this.#request = null;
+    this.#finishRequest();
     this.#latest?.kill();
     await this.#latest?.gone;
   }
@@ -117,7 +137,7 @@ export class Session {
     void claude.gone.then((lastWords) => {
       if (claude === this.#claude) this.#onGone(lastWords);
     });
-    claude.send(request.text);
+    claude.send(request.text, this.record.lostText);
   }
 
   /** It ended without being asked to. With nothing to do that doesn't matter: the next message starts another one. */
@@ -141,20 +161,32 @@ export class Session {
     this.#claude = null;
   }
 
-  #end(how: 'completed' | 'failed'): void {
+  #finishRequest(): void {
+    for (const tell of this.#request?.waiting ?? []) tell();
     this.#request = null;
-    this.record.endRequest(how);
+  }
+
+  #end(how: 'completed' | 'stopped' | 'failed', lastItem?: HistoryItem): void {
+    this.record.endRequest(how, lastItem);
+    this.#finishRequest();
     if (!this.#claude) return;
     this.#idleTimer = setTimeout(() => {
       this.#dismiss();
     }, IDLE_LIMIT_MS).unref();
   }
 
+  #endStopped(): void {
+    this.#end('stopped', { kind: 'note', text: STOPPED });
+  }
+
   #fail(problem: string): void {
+    this.#kill();
+    this.#end('failed', { kind: 'error', text: problem });
+  }
+
+  #kill(): void {
     this.#claude?.kill();
     this.#claude = null;
-    this.record.addError(problem);
-    this.#end('failed');
   }
 
   #onLine(line: string): void {
@@ -166,6 +198,7 @@ export class Session {
         request.isReady = true;
         const unexpected = output.tools.filter((tool) => !CHAT_TOOLS.includes(tool));
         if (unexpected.length > 0) this.#fail(unexpectedTools(unexpected));
+        else if (request.waiting.length > 0) this.#claude?.interrupt();
         break;
       }
       case 'begin':
@@ -178,9 +211,14 @@ export class Session {
         this.record.addReply(output.text);
         break;
       case 'end':
-        if (request.isReady) this.#end('completed');
-        // It couldn't start, and ends now. What it says then tells why.
-        else this.#claude?.finish();
+        if (!request.isReady) {
+          // It couldn't start, and ends now. What it says then tells why.
+          this.#claude?.finish();
+          break;
+        }
+        this.record.isKnownToClaude = true;
+        if (output.isError && request.waiting.length > 0) this.#endStopped();
+        else this.#end('completed');
         break;
       case undefined:
     }

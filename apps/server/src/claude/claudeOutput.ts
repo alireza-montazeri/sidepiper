@@ -11,8 +11,8 @@ export type ClaudeOutput =
   | { readonly type: 'piece'; readonly text: string }
   /** A whole text, after all of its pieces. */
   | { readonly type: 'text'; readonly text: string }
-  /** Claude is done with the request. */
-  | { readonly type: 'end' };
+  /** Claude is done with the request. Stopping it counts as an error too. */
+  | { readonly type: 'end'; readonly isError: boolean };
 
 const ReadySchema = z.object({ type: z.literal('system'), subtype: z.literal('init'), tools: z.array(z.string()) });
 
@@ -29,7 +29,7 @@ const AssistantSchema = z.object({
   message: z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional() })) }),
 });
 
-const ResultSchema = z.object({ type: z.literal('result') });
+const ResultSchema = z.object({ type: z.literal('result'), is_error: z.boolean() });
 
 const LineSchema = z.union([ReadySchema, StreamSchema, AssistantSchema, ResultSchema]);
 
@@ -46,7 +46,7 @@ export function readClaudeOutput(line: string): ClaudeOutput | null {
       return text.trim() === '' ? null : { type: 'text', text };
     }
     case 'result':
-      return { type: 'end' };
+      return { type: 'end', isError: parsed.is_error };
     case undefined:
       return null;
   }
