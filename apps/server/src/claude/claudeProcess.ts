@@ -6,6 +6,14 @@ import { CONVERSATION_ENVIRONMENT, conversationArguments, type ConversationStart
 const FINISH_LIMIT_MS = 5_000;
 const LONGEST_LAST_WORDS = 4_000;
 
+export interface ClaudeEnding {
+  readonly how: 'missing' | 'notStarted' | 'ended';
+  /** For the owner of the server. Says nothing about the conversation. */
+  readonly reason: string;
+  /** The end of what it wrote about errors. That can quote the conversation, so it is only for SidePiper to look at. */
+  readonly lastWords: string;
+}
+
 /** The user may well refer to it, for example with "go on". */
 function aboutLostText(lostText: string): string {
   return `Your last reply was cut off, and you no longer know what it said. The user could read this much of it:\n\n${lostText}`;
@@ -13,11 +21,8 @@ function aboutLostText(lostText: string): string {
 
 /** One running Claude, holding one conversation. */
 export class ClaudeProcess {
-  /**
-   * Settles once the program has ended, with the last thing it wrote about errors. That can quote the conversation or name
-   * files on the server, so it is only for SidePiper to look at.
-   */
-  readonly gone: Promise<string>;
+  /** Settles once the program has ended, or couldn't be started. */
+  readonly gone: Promise<ClaudeEnding>;
   readonly #child: ChildProcessWithoutNullStreams;
 
   constructor(program: ClaudeProgram, start: ConversationStart, cwd: string, onLine: (line: string) => void) {
@@ -32,8 +37,12 @@ export class ClaudeProcess {
       lastWords = (lastWords + text).slice(-LONGEST_LAST_WORDS);
     });
     this.gone = new Promise((resolve) => {
-      this.#child.on('close', () => {
-        resolve(lastWords);
+      this.#child.on('error', (error: NodeJS.ErrnoException) => {
+        // Otherwise it is only about a signal that came too late.
+        if (this.#child.pid === undefined) resolve({ how: error.code === 'ENOENT' ? 'missing' : 'notStarted', reason: error.message, lastWords });
+      });
+      this.#child.on('close', (code, signal) => {
+        resolve({ how: 'ended', reason: `exit code ${code ?? signal ?? 'unknown'}`, lastWords });
       });
     });
   }

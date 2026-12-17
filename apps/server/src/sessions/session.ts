@@ -3,10 +3,10 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { HistoryItem, ProjectId } from '@sidepiper/protocol';
 import { readClaudeOutput } from '../claude/claudeOutput';
-import { ClaudeProcess } from '../claude/claudeProcess';
+import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { CHAT_TOOLS } from '../claude/conversationArguments';
-import { CRASHED, FORGOTTEN, STOPPED, unexpectedTools } from './problems';
+import { FORGOTTEN, GAVE_UP, LOST_CLAUDE, STOPPED, UNREADABLE, unexpectedTools } from './problems';
 import { reasonOf } from './sessionFile';
 import { SessionRecord, type SessionRecordOptions } from './sessionRecord';
 
@@ -52,6 +52,8 @@ export class Session {
     this.record = new SessionRecord(options);
     this.#program = options.program;
     this.#folder = options.folder;
+    // The server stopped in the middle of a reply, and Claude stopped with it.
+    if (this.isWorking) this.record.endRequest('failed');
   }
 
   get isWorking(): boolean {
@@ -124,29 +126,40 @@ export class Session {
     await this.#latest?.gone;
     if (this.#request !== request) return;
 
-    // Empty, because Claude treats the folder it starts in as the user's work.
-    const cwd = join(this.#folder, 'scratch');
-    mkdirSync(cwd, { recursive: true, mode: 0o700 });
-    const { id, model } = this.record.summary;
-    const claude = new ClaudeProcess(this.#program, { id, model, isKnown: this.record.isKnownToClaude }, cwd, (line) => {
-      // One that was ended can still have something to say.
-      if (claude === this.#claude) this.#onLine(line);
-    });
+    const claude = this.#startClaude();
+    if (!claude) return;
     this.#claude = claude;
     this.#latest = claude;
-    void claude.gone.then((lastWords) => {
-      if (claude === this.#claude) this.#onGone(lastWords);
+    void claude.gone.then((ending) => {
+      if (claude === this.#claude) this.#onGone(ending);
     });
     claude.send(request.text, this.record.lostText);
   }
 
+  #startClaude(): ClaudeProcess | undefined {
+    // Empty, because Claude treats the folder it starts in as the user's work.
+    const cwd = join(this.#folder, 'scratch');
+    const { id, model } = this.record.summary;
+    try {
+      mkdirSync(cwd, { recursive: true, mode: 0o700 });
+      const claude = new ClaudeProcess(this.#program, { id, model, isKnown: this.record.isKnownToClaude }, cwd, (line) => {
+        // One that was ended can still have something to say.
+        if (claude === this.#claude) this.#onLine(line);
+      });
+      return claude;
+    } catch (error) {
+      this.#onLost('notStarted', reasonOf(error));
+      return undefined;
+    }
+  }
+
   /** It ended without being asked to. With nothing to do that doesn't matter: the next message starts another one. */
-  #onGone(lastWords: string): void {
+  #onGone({ how, reason, lastWords }: ClaudeEnding): void {
     this.#claude = null;
     const request = this.#request;
     if (!request) return;
     if (request.hasTriedBoth || !WRONG_START.test(lastWords)) {
-      this.#fail(CRASHED);
+      this.#onLost(how, reason);
       return;
     }
     request.hasTriedBoth = true;
@@ -184,6 +197,13 @@ export class Session {
     this.#end('failed', { kind: 'error', text: problem });
   }
 
+  #onLost(how: ClaudeEnding['how'], reason: string): void {
+    // Without its own last words, because they can quote the conversation.
+    console.warn(`Claude was lost during a reply in conversation ${this.record.summary.id} (${reason}). Check that "claude" works on this computer.`);
+    if (this.#request?.waiting.length) this.#endStopped();
+    else this.#fail(LOST_CLAUDE[how]);
+  }
+
   #kill(): void {
     this.#claude?.kill();
     this.#claude = null;
@@ -217,8 +237,12 @@ export class Session {
           break;
         }
         this.record.isKnownToClaude = true;
-        if (output.isError && request.waiting.length > 0) this.#endStopped();
-        else this.#end('completed');
+        if (!output.isError) this.#end('completed');
+        else if (request.waiting.length > 0) this.#endStopped();
+        else this.#end('failed', { kind: 'error', text: output.text || GAVE_UP });
+        break;
+      case 'unreadable':
+        this.#fail(UNREADABLE);
         break;
       case undefined:
     }

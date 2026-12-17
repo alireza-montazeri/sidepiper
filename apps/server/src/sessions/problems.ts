@@ -1,7 +1,21 @@
 /** What the user reads when a request fails, apart from Claude's own messages. Each one says what to do next. */
 
-export const CRASHED =
-  'Claude stopped unexpectedly. Send your message again. If this keeps happening, ask whoever set up the server to look at what it printed.';
+import type { ClaudeEnding } from '../claude/claudeProcess';
+
+export const LOST_CLAUDE: Record<ClaudeEnding['how'], string> = {
+  missing:
+    "Claude Code isn't installed on the server, or the server can't find it. Ask whoever set up the server to install it there and sign in, then send your message again.",
+  notStarted: "The server couldn't start Claude. Ask whoever set up the server to look at what it printed, then send your message again.",
+  ended:
+    'Claude stopped unexpectedly. Send your message again. If this keeps happening, ask whoever set up the server to look at what it printed.',
+};
+
+export const UNREADABLE =
+  "The server couldn't understand what Claude answered. Send your message again. If this keeps happening, ask whoever set up the server to update SidePiper there, because Claude Code may be too new for it.";
+
+/** Claude Code gave up, and only said why in a way that means nothing to the user. */
+export const GAVE_UP =
+  "Claude couldn't finish this reply, and didn't say why. Send your message again. If this keeps happening, start a new conversation.";
 
 /** Not a failure: the user asked for it. */
 export const STOPPED = 'Stopped.';
