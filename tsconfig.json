@@ -1,5 +1,5 @@
 {
-  // Covers the settings files in this folder. Each workspace has its own tsconfig.json.
+  // Covers the settings files in this folder and the test helpers that both programs share. Each workspace has its own tsconfig.json.
   "extends": "./tsconfig.base.json",
-  "include": ["*.config.ts"]
+  "include": ["*.config.ts", "test"]
 }

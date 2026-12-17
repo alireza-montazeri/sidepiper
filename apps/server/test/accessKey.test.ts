@@ -74,6 +74,19 @@ test('nothing the server prints contains the key', async () => {
   expect(printed()).not.toContain(server.key);
 });
 
+test('a fault in the server is printed without the key', async () => {
+  const printed = captureOutput();
+  // No program can have this name, so trying to start it is a fault that nothing expects.
+  const server = await startTestServer({ claude: { command: 'claude\0', args: [] } });
+
+  const answer = await send(server.url, '/v1/health', { headers: bearer(server.key) });
+
+  expect(answer.status).toBe(500);
+  expect(ErrorAnswerSchema.parse(JSON.parse(answer.body)).error).toContain('Try again');
+  expect(printed()).toContain('null bytes');
+  expect(printed()).not.toContain(server.key);
+});
+
 test.each([
   ['cut short', `${'k'.repeat(40)}\n`],
   ['empty', ''],

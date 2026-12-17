@@ -1,13 +1,14 @@
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import type { ClaudeProgram } from './claude/claudeProgram';
 import { StartupError } from './startupError';
 
 export interface ServerOptions {
   readonly host: string;
   readonly port: number;
   readonly dataDir: string;
-  readonly claude: string;
+  readonly claude: ClaudeProgram;
 }
 
 export type Command =
@@ -53,7 +54,7 @@ export function parseCommand(args: readonly string[], env: NodeJS.ProcessEnv): C
       host: setting('host', '127.0.0.1'),
       port: parsePort(setting('port', '8765')),
       dataDir,
-      claude: resolveProgram(setting('claude', 'claude')),
+      claude: { command: resolveProgram(setting('claude', 'claude')), args: [] },
     },
   };
 }

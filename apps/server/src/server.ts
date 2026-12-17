@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { loadAccessKey } from './accessKey';
+import { ClaudeStatusCheck } from './claude/claudeStatus';
 import { answerRequest } from './http/answerRequest';
 import { listen, type ListeningAddress } from './http/listen';
 import type { ServerOptions } from './options';
@@ -11,10 +12,11 @@ export interface RunningServer extends ListeningAddress {
   close(): Promise<void>;
 }
 
-export async function startServer({ host, port, dataDir }: ServerOptions): Promise<RunningServer> {
+export async function startServer({ host, port, dataDir, claude }: ServerOptions): Promise<RunningServer> {
+  const claudeStatus = new ClaudeStatusCheck(claude, dataDir);
   const api = {
     accessKey: loadAccessKey(dataDir),
-    routes: [healthRoute(), eventsRoute()],
+    routes: [healthRoute(claudeStatus), eventsRoute()],
   };
   const http = createServer((request, response) => void answerRequest(api, request, response));
   const address = await listen(http, host, port);
@@ -22,6 +24,7 @@ export async function startServer({ host, port, dataDir }: ServerOptions): Promi
   return {
     ...address,
     async close() {
+      claudeStatus.stop();
       const closed = new Promise((resolve) => http.close(resolve));
       http.closeAllConnections();
       await closed;
