@@ -1,6 +1,8 @@
 import { cp } from 'node:fs/promises';
-import { createFakeClaude, isRunning, type FakeClaude } from '../../../../test/fake-claude/createFakeClaude';
+import { createFakeClaude, type FakeClaude } from '../../../../test/fake-claude/createFakeClaude';
+import { isRunning } from '../../../../test/fake-claude/isRunning';
 import type { Scenario } from '../../../../test/fake-claude/scenario';
+import { until } from '../../../../test/support/clock';
 import { Client } from './client';
 import { startTestServer, temporaryFolder, type TestServer } from './testServer';
 
@@ -15,7 +17,7 @@ export interface Chat {
   readonly imitate: (scenario: Conversation) => Promise<void>;
   /** A server with the same conversations and the same Claude, and a new client for it. This one is stopped first. */
   restart(): Promise<Chat>;
-  /** The same, but with what is on the disk right now, as if this server had lost its power. */
+  /** The same, but with what is on the disk right now, as if the computer had lost its power. */
   restartAfterCrash(): Promise<Chat>;
 }
 
@@ -40,6 +42,8 @@ export async function openChat(dataDir: string, claude: FakeClaude): Promise<Cha
     async restartAfterCrash() {
       const copy = await temporaryFolder();
       await cp(dataDir, copy, { recursive: true });
+      for (const { pid } of await claude.calls()) if (isRunning(pid)) process.kill(pid);
+      await until(async () => (await runningClaudes(claude)) === 0);
       return openChat(copy, claude);
     },
   };

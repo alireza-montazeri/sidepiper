@@ -58,7 +58,7 @@ test('a Claude with nothing to do is ended after 10 minutes, and the next messag
 });
 
 test('a message can change the model, and the conversation goes on with that one', async () => {
-  const { claude, client } = await startChat();
+  const { claude, client } = await startChat({ endsSlowly: true });
   const id = await client.start({ model: 'haiku' });
   await client.say(id, 'My number is 7');
   await client.ended(id);

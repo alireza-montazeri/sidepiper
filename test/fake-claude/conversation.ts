@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isRunning } from './isRunning.ts';
 import type { Asked, Scenario, Step } from './scenario';
 
 /** Long enough for any test. It only makes sure that a failed test leaves nothing running. */
@@ -33,6 +34,11 @@ export function holdConversation(folder: string, given: readonly string[]): void
     return;
   }
 
+  // The real program doesn't notice a second one, and both would write to the same conversation.
+  const runningFile = join(folder, 'running', id);
+  if (existsSync(runningFile) && isRunning(Number(readFileSync(runningFile, 'utf8')))) throw new Error('Two Claudes for one conversation.');
+  writeFileSync(runningFile, String(process.pid));
+
   const known = isKnown ? (JSON.parse(readFileSync(memoryFile, 'utf8')) as string[]) : [];
   // A reply that was cut off with its process is gone. Claude Code puts this in its place.
   if (known.at(-1)?.startsWith('user: ')) known.push('assistant: No response requested.');
@@ -60,7 +66,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
     },
     () => {
       isInputOver = true;
-      if (!isWorking) process.exit(0);
+      if (!isWorking) end();
     },
   );
 
@@ -84,7 +90,11 @@ export function holdConversation(folder: string, given: readonly string[]): void
 
     isWorking = false;
     isReady = false;
-    if (isInputOver) process.exit(0);
+    if (isInputOver) end();
+  }
+
+  function end(): void {
+    setTimeout(() => process.exit(0), readScenario(folder).endsSlowly === true ? 300 : 0);
   }
 
   async function reply({ reply: steps = HELLO }: Scenario, message: string): Promise<void> {

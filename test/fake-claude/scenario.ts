@@ -16,6 +16,8 @@ export interface Scenario {
   /** Reported instead of the tools that were asked for. */
   readonly tools?: readonly string[];
   readonly ignoresInterrupts?: boolean;
+  /** Takes longer to end than a new one takes to start. */
+  readonly endsSlowly?: boolean;
   /** One of the two things that keep Claude from reading a file named in a message, switched off. */
   readonly brokenFileBlock?: 'setting' | 'rule';
 }

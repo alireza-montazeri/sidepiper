@@ -108,6 +108,8 @@ export class SessionRecord {
   /** Throws if the file can't be deleted, because the conversation would be back after a restart. */
   delete(): void {
     deleteSession(this.#folder);
+    // Saving again would bring it back.
+    this.#revOnDisk = Infinity;
     this.#tell({ type: 'session_deleted' });
   }
 
@@ -141,9 +143,9 @@ export class SessionRecord {
 
   /** A full disk must not end a conversation, so a failure is only reported to the owner. The next change tries again. */
   #save(rev = this.#saved.rev + REVS_SET_ASIDE): void {
-    this.#revOnDisk = rev;
     try {
       saveSession(this.#folder, { ...this.#saved, rev });
+      this.#revOnDisk = rev;
     } catch (error) {
       console.error(
         `Couldn't save a conversation (${reasonOf(error)}). It goes on, but is lost if the server stops now. Check that the disk has space and that this user owns that folder.`,
