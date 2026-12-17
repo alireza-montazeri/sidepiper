@@ -1,4 +1,5 @@
 import { PROTOCOL_VERSION } from '@sidepiper/protocol';
+import { loadAccessKey } from './accessKey';
 import { HELP, parseCommand, type ServerOptions } from './options';
 import { startServer } from './server';
 import { StartupError } from './startupError';
@@ -13,6 +14,9 @@ async function main(): Promise<void> {
     case 'version':
       console.log(`SidePiper server ${VERSION} (protocol ${PROTOCOL_VERSION})`);
       return;
+    case 'showKey':
+      console.log(loadAccessKey(command.dataDir));
+      return;
     case 'start':
       await start(command.options);
   }
@@ -21,6 +25,7 @@ async function main(): Promise<void> {
 async function start(options: ServerOptions): Promise<void> {
   const server = await startServer(options);
   console.log(`SidePiper server ${VERSION} is listening on ${server.url}`);
+  console.log('To see the access key, run the same command with --show-key.');
   if (!server.thisMachineOnly) {
     console.warn('Warning: other machines can reach this address, and the connection is not encrypted. Put HTTPS in front of it.');
   }

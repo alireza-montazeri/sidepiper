@@ -13,6 +13,7 @@ export interface ServerOptions {
 export type Command =
   | { readonly action: 'help' }
   | { readonly action: 'version' }
+  | { readonly action: 'showKey'; readonly dataDir: string }
   | { readonly action: 'start'; readonly options: ServerOptions };
 
 export const HELP = `Usage: node sidepiper-server.mjs [options]
@@ -21,6 +22,7 @@ export const HELP = `Usage: node sidepiper-server.mjs [options]
   --port <number>    Port to listen on. Default: 8765
   --data <folder>    Where the access key and conversations are kept. Default: .sidepiper in your home folder
   --claude <path>    The claude program to run. Default: claude, found the way your shell finds it
+  --show-key         Print the access key and exit. Enter it in the side panel, and keep it secret
   -v, --version      Print the version and exit
   -h, --help         Print this help and exit
 
@@ -42,12 +44,15 @@ export function parseCommand(args: readonly string[], env: NodeJS.ProcessEnv): C
     return value ?? (fromEnvironment === '' ? undefined : fromEnvironment) ?? fallback;
   };
 
+  const dataDir = resolve(setting('data', join(homedir(), '.sidepiper')));
+  if (given['show-key'] === true) return { action: 'showKey', dataDir };
+
   return {
     action: 'start',
     options: {
       host: setting('host', '127.0.0.1'),
       port: parsePort(setting('port', '8765')),
-      dataDir: resolve(setting('data', join(homedir(), '.sidepiper'))),
+      dataDir,
       claude: resolveProgram(setting('claude', 'claude')),
     },
   };
@@ -62,6 +67,7 @@ function readArguments(args: readonly string[]) {
         port: { type: 'string' },
         data: { type: 'string' },
         claude: { type: 'string' },
+        'show-key': { type: 'boolean' },
         version: { type: 'boolean', short: 'v' },
         help: { type: 'boolean', short: 'h' },
       },

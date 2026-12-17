@@ -1,18 +1,21 @@
 import { createServer } from 'node:http';
-import type { ErrorAnswer } from '@sidepiper/protocol';
+import { loadAccessKey } from './accessKey';
+import { answerRequest } from './http/answerRequest';
 import { listen, type ListeningAddress } from './http/listen';
-import { sendJson } from './http/sendJson';
 import type { ServerOptions } from './options';
+import { healthRoute } from './routes/health';
 
 export interface RunningServer extends ListeningAddress {
   /** Ends every connection at once, open event streams included. */
   close(): Promise<void>;
 }
 
-export async function startServer({ host, port }: ServerOptions): Promise<RunningServer> {
-  const http = createServer((_request, response) => {
-    sendJson(response, 404, { error: 'There is nothing at this address.' } satisfies ErrorAnswer);
-  });
+export async function startServer({ host, port, dataDir }: ServerOptions): Promise<RunningServer> {
+  const api = {
+    accessKey: loadAccessKey(dataDir),
+    routes: [healthRoute()],
+  };
+  const http = createServer((request, response) => void answerRequest(api, request, response));
   const address = await listen(http, host, port);
 
   return {

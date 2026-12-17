@@ -1,3 +1,4 @@
+export * from './accessKey';
 export * from './error';
 export * from './events';
 export * from './health';
