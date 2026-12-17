@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { MAX_REQUEST_BYTES, type ErrorAnswer } from '@sidepiper/protocol';
-import { ConnectionLost, discardBody } from './discardBody';
 import { HttpError } from './httpError';
+import { ConnectionLost, readBody } from './readBody';
 import { requireSecret } from './requireSecret';
-import type { Route } from './route';
+import { findRoute, type Exchange, type Route } from './route';
 import { sendJson } from './sendJson';
 
 /** Only there because an address can't be read without one. */
@@ -16,10 +16,8 @@ export interface Api {
 
 export async function answerRequest(api: Api, request: IncomingMessage, response: ServerResponse): Promise<void> {
   try {
-    const url = await receive(request, api.accessKey);
-    const route = api.routes.find(({ method, path }) => method === request.method && path === url.pathname);
-    if (!route) throw new HttpError(404, 'There is nothing at this address. Check the server address.');
-    await route.handle({ url, request, response });
+    const { route, ...received } = await receive(api, request);
+    await route.handle({ ...received, request, response });
   } catch (error) {
     if (error instanceof ConnectionLost) return;
     const { status, message } = asHttpError(error);
@@ -32,19 +30,22 @@ export async function answerRequest(api: Api, request: IncomingMessage, response
  * Checks the key before anything else, so that nobody without it can learn which addresses exist. Even a refusal waits
  * until the whole request has arrived, because a client that is still sending never sees the answer.
  */
-async function receive(request: IncomingMessage, accessKey: string): Promise<URL> {
+async function receive({ accessKey, routes }: Api, request: IncomingMessage): Promise<Pick<Exchange, 'url' | 'id' | 'body'> & { route: Route }> {
   let url: URL;
-  let size: number;
   try {
     url = parseAddress(request.url);
     if (isApiPath(url.pathname)) requireSecret(request, accessKey);
-  } finally {
-    size = await discardBody(request);
+  } catch (refusal) {
+    await readBody(request, { keep: false });
+    throw refusal;
   }
+  const found = findRoute(routes, request.method, url.pathname);
+  const { size, body } = await readBody(request, { keep: found !== undefined });
   if (size > MAX_REQUEST_BYTES) {
     throw new HttpError(413, `That is too large to send. The limit is ${MAX_REQUEST_BYTES / 1024 / 1024} MB, including attachments. Send less at once.`);
   }
-  return url;
+  if (!found) throw new HttpError(404, 'There is nothing at this address. Check the server address.');
+  return { url, body, ...found };
 }
 
 function parseAddress(address = ''): URL {
