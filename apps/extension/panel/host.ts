@@ -1,7 +1,11 @@
+import * as z from 'zod';
 import { ExtensionMessageSchema, type ExtensionMessage, type PanelMessage } from '../src/panel/messages';
 
+/** All that a panel can reach of VS Code. */
 interface VsCodeApi {
   postMessage(message: PanelMessage): void;
+  getState(): unknown;
+  setState(state: unknown): void;
 }
 
 declare function acquireVsCodeApi(): VsCodeApi;
@@ -24,4 +28,16 @@ export function listen(onMessage: (message: ExtensionMessage) => void): () => vo
   return () => {
     window.removeEventListener('message', receive);
   };
+}
+
+const DraftsSchema = z.record(z.string(), z.unknown()).catch({});
+
+/** Keeps something unfinished while the panel is hidden. VS Code writes it to a file, so it must never be a secret. */
+export function saveDraft(name: string, draft: unknown): void {
+  vscode.setState({ ...DraftsSchema.parse(vscode.getState()), [name]: draft });
+}
+
+/** Check the result before using it. */
+export function loadDraft(name: string): unknown {
+  return DraftsSchema.parse(vscode.getState())[name];
 }

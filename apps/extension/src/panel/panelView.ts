@@ -1,11 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import { PanelMessageSchema, type ExtensionMessage, type PanelState } from './messages';
+import { PanelMessageSchema, type ExtensionMessage, type PanelMessage, type PanelState } from './messages';
 
 export interface PanelViewOptions {
   readonly extensionUri: vscode.Uri;
   readonly currentState: () => PanelState;
+  readonly onMessage: (message: UserMessage) => void;
 }
+
+/** What the user did. "ready" is answered here. */
+export type UserMessage = Exclude<PanelMessage, { type: 'ready' }>;
 
 /** The side panel as VS Code sees it. */
 export class PanelView implements vscode.WebviewViewProvider {
@@ -38,7 +42,8 @@ export class PanelView implements vscode.WebviewViewProvider {
 
   #receive(message: unknown): void {
     const { data } = PanelMessageSchema.safeParse(message);
-    if (data) this.update();
+    if (data?.type === 'ready') this.update();
+    else if (data) this.#options.onMessage(data);
   }
 
   #send(message: ExtensionMessage): void {

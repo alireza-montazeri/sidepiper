@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { PanelState } from '../src/panel/messages';
+import { ConnectScreen } from './connect/ConnectScreen';
 import { listen } from './host';
+import { ConnectionNotice } from './status/ConnectionNotice';
+import { StatusHeader } from './status/StatusHeader';
 
-/** Draws what the extension says, and keeps nothing of its own. */
+/** Draws what the extension says. Whatever has to survive hiding the panel is kept by the extension. */
 export function App() {
   const [state, setState] = useState<PanelState | null>(null);
   useEffect(
@@ -14,5 +17,10 @@ export function App() {
   );
 
   if (!state) return null;
-  return <p>SidePiper isn&apos;t connected to a server yet. Project: {state.projectName ?? 'none'}</p>;
+  return (
+    <>
+      <StatusHeader connection={state.connection} projectName={state.projectName} />
+      <main>{state.connectForm ? <ConnectScreen form={state.connectForm} /> : <ConnectionNotice connection={state.connection} />}</main>
+    </>
+  );
 }
