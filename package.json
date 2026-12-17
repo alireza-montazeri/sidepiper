@@ -13,7 +13,7 @@
     "check": "npm run typecheck && npm run lint",
     "typecheck": "tsc --project tsconfig.json && npm run typecheck --workspaces",
     "lint": "eslint . --max-warnings 0",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "build": "npm run build --workspace @sidepiper/server --workspace sidepiper",
     "package": "npm run build && npm run package --workspace sidepiper"
   },

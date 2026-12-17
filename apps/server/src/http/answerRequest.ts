@@ -1,0 +1,68 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { MAX_REQUEST_BYTES, type ErrorAnswer } from '@sidepiper/protocol';
+import { ConnectionLost, discardBody } from './discardBody';
+import { HttpError } from './httpError';
+import { requireSecret } from './requireSecret';
+import type { Route } from './route';
+import { sendJson } from './sendJson';
+
+/** Only there because an address can't be read without one. */
+const THIS_SERVER = 'http://server';
+
+export interface Api {
+  readonly accessKey: string;
+  readonly routes: readonly Route[];
+}
+
+export async function answerRequest(api: Api, request: IncomingMessage, response: ServerResponse): Promise<void> {
+  try {
+    const url = await receive(request, api.accessKey);
+    const route = api.routes.find(({ method, path }) => method === request.method && path === url.pathname);
+    if (!route) throw new HttpError(404, 'There is nothing at this address. Check the server address.');
+    await route.handle({ url, request, response });
+  } catch (error) {
+    if (error instanceof ConnectionLost) return;
+    const { status, message } = asHttpError(error);
+    if (response.headersSent) response.destroy();
+    else sendJson(response, status, { error: message } satisfies ErrorAnswer);
+  }
+}
+
+/**
+ * Checks the key before anything else, so that nobody without it can learn which addresses exist. Even a refusal waits
+ * until the whole request has arrived, because a client that is still sending never sees the answer.
+ */
+async function receive(request: IncomingMessage, accessKey: string): Promise<URL> {
+  let url: URL;
+  let size: number;
+  try {
+    url = parseAddress(request.url);
+    if (isApiPath(url.pathname)) requireSecret(request, accessKey);
+  } finally {
+    size = await discardBody(request);
+  }
+  if (size > MAX_REQUEST_BYTES) {
+    throw new HttpError(413, `That is too large to send. The limit is ${MAX_REQUEST_BYTES / 1024 / 1024} MB, including attachments. Send less at once.`);
+  }
+  return url;
+}
+
+function parseAddress(address = ''): URL {
+  // "//name/path" and "/\\name/path" would be read as a different server, and "//" can't be read at all.
+  const url = address.startsWith('/') && URL.canParse(address, THIS_SERVER) ? new URL(address, THIS_SERVER) : undefined;
+  if (url?.origin !== THIS_SERVER) {
+    throw new HttpError(400, "That address isn't valid. Check the server address.");
+  }
+  return url;
+}
+
+function isApiPath(path: string): boolean {
+  return path === '/v1' || path.startsWith('/v1/');
+}
+
+function asHttpError(error: unknown): HttpError {
+  if (error instanceof HttpError) return error;
+  // Only the stack. An error's other fields can hold parts of the request, and those must not reach a log.
+  console.error(error instanceof Error ? error.stack : 'A request failed without saying why.');
+  return new HttpError(500, 'Something went wrong on the SidePiper server. Try again. If it happens again, look at what the server printed.');
+}

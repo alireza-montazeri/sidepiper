@@ -1,0 +1,69 @@
+/**
+ * Stands in for the `claude` program in tests. Its answers copy the ones Claude Code 2.1.351 gave, with invented details.
+ *
+ * Start it as `node program.ts <folder> <Claude's own arguments>`. Node.js runs it without a build, so it can't import
+ * anything from this repository except types.
+ */
+import { appendFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Call, Scenario } from './scenario';
+
+const SIGN_INS = {
+  none: { loggedIn: false, authMethod: 'none', apiProvider: 'firstParty' },
+  subscription: {
+    loggedIn: true,
+    authMethod: 'claude.ai',
+    apiProvider: 'firstParty',
+    email: 'owner@fake-account.example',
+    orgId: 'fake-organisation-id',
+    orgName: "Fake Owner's Organisation",
+    subscriptionType: 'pro',
+  },
+  apiKey: { loggedIn: true, authMethod: 'api_key', apiProvider: 'firstParty', apiKeySource: 'ANTHROPIC_API_KEY' },
+  apiKeyHelper: { loggedIn: true, authMethod: 'api_key_helper', apiProvider: 'firstParty', apiKeySource: 'apiKeyHelper' },
+  cloudProvider: { loggedIn: true, authMethod: 'third_party', apiProvider: 'bedrock' },
+  // Invented. Claude may add ways to sign in that SidePiper has never heard of.
+  somethingNew: { loggedIn: true, authMethod: 'something_new', apiProvider: 'firstParty', subscriptionType: 'pro' },
+} satisfies Record<Scenario['signIn'], object>;
+
+function main([folder = '.', ...given]: string[]): void {
+  appendFileSync(join(folder, 'calls.jsonl'), `${JSON.stringify({ pid: process.pid, args: given } satisfies Call)}\n`);
+  const scenario = JSON.parse(readFileSync(join(folder, 'scenario.json'), 'utf8')) as Scenario;
+
+  if (scenario.fault === 'hangs') {
+    // Ends by itself after a while, so that a failed test leaves nothing running.
+    setTimeout(() => process.exit(3), 60_000);
+    return;
+  }
+  const leavesSettingsOut = given[0] === '--setting-sources' && given[1] === '';
+  const question = given.slice(leavesSettingsOut ? 2 : 0).join(' ');
+  switch (question) {
+    case '--version':
+      console.log('2.1.351 (Claude Code)');
+      break;
+    case 'auth status':
+      answerSignIn(scenario, leavesSettingsOut);
+      break;
+    default:
+      console.error(`The fake Claude doesn't know this question: ${question}`);
+      process.exitCode = 2;
+  }
+}
+
+function answerSignIn({ signIn, apiKeyInUserSettings = false, fault }: Scenario, leavesSettingsOut: boolean): void {
+  if (fault === 'notJson') {
+    console.log('You are signed in as owner@fake-account.example');
+    return;
+  }
+  if (fault === 'otherFormat') {
+    console.log(JSON.stringify({ account: { signedIn: 'yes', email: 'owner@fake-account.example' } }));
+    return;
+  }
+  const answer = SIGN_INS[apiKeyInUserSettings && !leavesSettingsOut ? 'apiKey' : signIn];
+  const folders = { projectsDirectory: '/home/fake-owner/projects', configDirectory: '/home/fake-owner/.claude' };
+  console.log(JSON.stringify({ ...answer, ...folders }, null, 2));
+  // Claude calls "signed out" a failure, although it answers in full.
+  if (!answer.loggedIn) process.exitCode = 1;
+}
+
+main(process.argv.slice(2));
