@@ -1,0 +1,97 @@
+import {
+  SessionAnswerSchema,
+  SessionHistorySchema,
+  type ServerEvent,
+  type SessionHistory,
+  type SessionSummary,
+} from '@sidepiper/protocol';
+import { expect } from 'vitest';
+import { until } from '../../../../test/support/clock';
+import { openStream, type OpenStream } from './openStream';
+import { bearer, send } from './send';
+import type { TestServer } from './testServer';
+
+type SessionEvent = Exclude<ServerEvent, { type: 'hello' }>;
+
+/** Does what the extension does: it holds the event stream of one project open, and sends requests for it. */
+export class Client {
+  readonly #server: TestServer;
+  readonly #project: string;
+  readonly #stream: OpenStream;
+  readonly #events: SessionEvent[] = [];
+
+  private constructor(server: TestServer, project: string, stream: OpenStream, readonly listed: readonly SessionSummary[]) {
+    this.#server = server;
+    this.#project = project;
+    this.#stream = stream;
+    void this.#listen();
+  }
+
+  static async connect(server: TestServer, project = 'project-one'): Promise<Client> {
+    const stream = await openStream(server, project);
+    const hello = await stream.next();
+    if (typeof hello === 'string' || hello.type !== 'hello') throw new Error('The stream did not start with hello.');
+    return new Client(server, project, stream, hello.sessions);
+  }
+
+  /** Every event about this conversation so far, oldest first. */
+  heard(id: string): SessionEvent[] {
+    return this.#events.filter(({ sessionId }) => sessionId === id);
+  }
+
+  /** Waits until Claude has written this much of the entry it is working on. */
+  async written(id: string, text: string): Promise<void> {
+    await until(() => this.#unfinished(id) === text);
+  }
+
+  /** Waits until this many requests in the conversation have ended. */
+  async ended(id: string, count = 1): Promise<void> {
+    const isEnd = (event: SessionEvent) => event.type === 'session' && event.session.status === 'idle' && event.session.lastRequest !== 'none';
+    await until(() => this.heard(id).filter(isEnd).length >= count);
+  }
+
+  async start(body: object = {}): Promise<string> {
+    const answer = await this.ask('POST', '/v1/sessions', { project: this.#project, mode: 'chat', ...body });
+    expect(answer).toMatchObject({ status: 200 });
+    return SessionAnswerSchema.parse(answer.body).session.id;
+  }
+
+  async say(id: string, text: string, model?: string): Promise<void> {
+    expect(await this.ask('POST', `/v1/sessions/${id}/messages`, { text, model })).toMatchObject({ status: 200 });
+  }
+
+  async load(id: string): Promise<SessionHistory> {
+    const answer = await this.ask('GET', `/v1/sessions/${id}`);
+    expect(answer.status).toBe(200);
+    return SessionHistorySchema.parse(answer.body);
+  }
+
+  async ask(method: string, path: string, body?: object): Promise<{ status: number | undefined; body: unknown }> {
+    const answer = await send(this.#server.url, `${path}?project=${this.#project}`, {
+      method,
+      headers: bearer(this.#server.key),
+      ...(body && { body: Buffer.from(JSON.stringify(body)) }),
+    });
+    return { status: answer.status, body: JSON.parse(answer.body) };
+  }
+
+  #unfinished(id: string): string {
+    let text = '';
+    for (const event of this.heard(id)) {
+      if (event.type === 'delta') text = event.startsOver ? event.text : text + event.text;
+      if (event.type === 'item') text = '';
+    }
+    return text;
+  }
+
+  async #listen(): Promise<void> {
+    try {
+      for (;;) {
+        const event = await this.#stream.next();
+        if (typeof event !== 'string' && event.type !== 'hello') this.#events.push(event);
+      }
+    } catch {
+      // The server stopped, or the test is over.
+    }
+  }
+}
