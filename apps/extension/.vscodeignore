@@ -1,4 +1,6 @@
 # Package only what the extension runs. A new file stays out until it is listed here.
 **
 !dist/extension.js
+!dist/panel/panel.js
+!dist/panel/panel.css
 !media/icon.svg
