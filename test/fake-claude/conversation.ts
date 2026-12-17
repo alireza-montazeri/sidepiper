@@ -1,0 +1,234 @@
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Asked, Scenario, Step } from './scenario';
+
+/** Long enough for any test. It only makes sure that a failed test leaves nothing running. */
+const LONGEST_HOLD_MS = 60_000;
+
+const HELLO: readonly Step[] = [{ write: 'Hello ' }, { write: 'from ' }, { write: 'Claude.' }];
+
+/** What Claude Code tells Claude when somebody stops a reply. */
+const INTERRUPTED = '[Request interrupted by user]';
+
+/**
+ * Holds a conversation the way Claude Code 2.1.351 does with "--input-format stream-json". What it prints and what it
+ * still knows afterwards copy what the real program was seen to do on 18 December 2026, when Anthropic was a stand-in.
+ * Fields that say nothing about a conversation, such as costs, are left out.
+ */
+export function holdConversation(folder: string, given: readonly string[]): void {
+  const valueOf = (option: string): string | undefined => (given.includes(option) ? given[given.indexOf(option) + 1] : undefined);
+  const id = valueOf('--resume') ?? valueOf('--session-id') ?? '';
+  const memoryFile = join(folder, 'memory', `${id}.json`);
+  const isKnown = existsSync(memoryFile);
+  if (given.includes('--resume') && !isKnown) {
+    const problem = `No conversation found with session ID: ${id}`;
+    print({ type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 0, errors: [problem], startup_failure_reason: 'resume_target_not_found' });
+    console.error(problem);
+    process.exitCode = 1;
+    return;
+  }
+  if (!given.includes('--resume') && isKnown) {
+    console.error(`Error: Session ID ${id} is already in use.`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const known = isKnown ? (JSON.parse(readFileSync(memoryFile, 'utf8')) as string[]) : [];
+  // A reply that was cut off with its process is gone. Claude Code puts this in its place.
+  if (known.at(-1)?.startsWith('user: ')) known.push('assistant: No response requested.');
+  const remember = (entry: string) => {
+    known.push(entry);
+    writeFileSync(memoryFile, JSON.stringify(known));
+  };
+
+  let interrupted = false;
+  let isWorking = false;
+  let isInputOver = false;
+  let queue = Promise.resolve();
+
+  readInput(
+    (line) => {
+      const input = JSON.parse(line) as { type: string; request_id?: string; message: { content: { type: string; text: string }[] } };
+      if (input.type === 'user') {
+        queue = queue.then(() => answer(input.message.content.map(({ text }) => text)));
+      } else if (readScenario(folder).ignoresInterrupts !== true) {
+        print({ type: 'control_response', response: { subtype: 'success', request_id: input.request_id, response: { still_queued: [] } } });
+        interrupted = isWorking;
+      }
+    },
+    () => {
+      isInputOver = true;
+      if (!isWorking) process.exit(0);
+    },
+  );
+
+  async function answer(message: readonly string[]): Promise<void> {
+    isWorking = true;
+    interrupted = false;
+    const scenario = readScenario(folder);
+    if (scenario.start === 'crashesAfterSaving') {
+      remember(`user: ${message.join('\n')}`);
+      process.exit(1);
+    }
+    if (scenario.start === 'slow') await hold();
+
+    const tools = scenario.tools ?? valueOf('--tools')?.split(',') ?? [];
+    print({ type: 'system', subtype: 'init', session_id: id, tools, mcp_servers: [], model: valueOf('--model'), slash_commands: [], skills: [] });
+    print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
+    const command = /^\/(clear|compact|cost|init|model)\b/.exec(message.at(-1) ?? '')?.[0];
+    if (command) runCommand(command);
+    else await reply(scenario, message.map((text) => withFiles(scenario, text)).join('\n'));
+
+    isWorking = false;
+    if (isInputOver) process.exit(0);
+  }
+
+  async function reply({ reply: steps = HELLO }: Scenario, message: string): Promise<void> {
+    let isSaved = false;
+    /** Claude Code saves the message only when the reply starts. Ended before that, it doesn't know the conversation. */
+    const save = () => {
+      if (isSaved) return;
+      isSaved = true;
+      remember(`user: ${message}`);
+      appendFileSync(join(folder, 'asked.jsonl'), `${JSON.stringify({ model: valueOf('--model') ?? '', known } satisfies Asked)}\n`);
+    };
+
+    let text = '';
+    const finishText = (details = {}) => {
+      if (text === '') return;
+      printAssistant([{ type: 'text', text }], details);
+      printStream({ type: 'content_block_stop', index: 0 });
+      remember(`assistant: ${text}`);
+      text = '';
+    };
+
+    for (const step of steps) {
+      if (step === 'hold') await hold();
+      if (interrupted) break;
+      if (step === 'hold') continue;
+      save();
+      if (step === 'crash') {
+        console.error('CRASH OUTPUT: something inside Claude broke');
+        // Waits until everything before it has been written, because ending the process could cut that off.
+        await new Promise((written) => process.stdout.write('', written));
+        process.exit(3);
+      } else if (step === 'retry') {
+        if (text !== '') {
+          printStream({ type: 'content_block_stop', index: 0 });
+          printStream({ type: 'message_stop' });
+        }
+        text = '';
+        print({ type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, retry_delay_ms: 500, error_status: 529, error: 'overloaded', session_id: id });
+      } else if ('write' in step) {
+        if (text === '') {
+          printStream({ type: 'message_start', message: { type: 'message', role: 'assistant', content: [] } });
+          printStream({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+        }
+        text += step.write;
+        printStream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: step.write } });
+      } else if ('search' in step) {
+        finishText();
+        search(step.search);
+      } else if ('print' in step) {
+        process.stdout.write(`${step.print}\n`);
+      } else {
+        printAssistant([{ type: 'text', text: step.error }], { error: 'unknown', is_api_error_message: true });
+        // Really labelled "success".
+        print({ type: 'result', subtype: 'success', is_error: true, result: step.error, terminal_reason: 'api_error', session_id: id });
+        return;
+      }
+    }
+
+    save();
+    if (interrupted) {
+      if (text !== '') {
+        finishText({ aborted: true });
+        finishMessage(null);
+      }
+      print({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: INTERRUPTED }] }, parent_tool_use_id: null, session_id: id });
+      remember(`user: ${INTERRUPTED}`);
+      const errors = ['[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null'];
+      print({ type: 'result', subtype: 'error_during_execution', is_error: true, errors, terminal_reason: 'aborted_streaming', session_id: id });
+      return;
+    }
+    const result = text;
+    finishText();
+    finishMessage('end_turn');
+    print({ type: 'result', subtype: 'success', is_error: false, result, terminal_reason: 'completed', session_id: id });
+  }
+
+  function search(query: string): void {
+    printStream({ type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'toolu_1', name: 'WebSearch', input: {} } });
+    printStream({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ query }) } });
+    printAssistant([{ type: 'tool_use', id: 'toolu_1', name: 'WebSearch', input: { query } }]);
+    printStream({ type: 'content_block_stop', index: 1 });
+    finishMessage('tool_use');
+    const isAllowed = valueOf('--allowedTools')?.split(',').includes('WebSearch') === true;
+    const content = isAllowed
+      ? `Web search results for query: "${query}"`
+      : "Claude requested permissions to use WebSearch, but you haven't granted it yet.";
+    print({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content }] }, parent_tool_use_id: null, session_id: id });
+    print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
+    remember(`tool: ${content}`);
+  }
+
+  /** Without "--disable-slash-commands" the real program carries these out. Wiping the memory stands for all of them. */
+  function runCommand(command: string): void {
+    if (!given.includes('--disable-slash-commands')) {
+      known.length = 0;
+      writeFileSync(memoryFile, '[]');
+    }
+    print({ type: 'result', subtype: 'success', is_error: false, result: `${command} isn't available in this environment.`, session_id: id });
+  }
+
+  function withFiles({ brokenFileBlock }: Scenario, text: string): string {
+    const isSettingOff = process.env.CLAUDE_CODE_DISABLE_ATTACHMENTS !== '1' || brokenFileBlock === 'setting';
+    const settings = JSON.parse(valueOf('--settings') ?? '{}') as { permissions?: { deny?: string[] } };
+    const isReadingAllowed = settings.permissions?.deny?.includes('Read') !== true || brokenFileBlock === 'rule';
+    if (!isSettingOff || !isReadingAllowed) return text;
+    const files = [...text.matchAll(/@"([^"]+)"/g)].map(([, file = '']) => file).filter((file) => existsSync(file));
+    return [text, ...files.map((file) => readFileSync(file, 'utf8'))].join('\n');
+  }
+
+  async function hold(): Promise<void> {
+    const file = join(folder, 'holding', String(process.pid));
+    writeFileSync(file, '');
+    const giveUpAt = Date.now() + LONGEST_HOLD_MS;
+    while (existsSync(file) && !interrupted) {
+      if (Date.now() > giveUpAt) process.exit(3);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+
+  function finishMessage(stopReason: string | null): void {
+    printStream({ type: 'message_delta', delta: { stop_reason: stopReason, stop_sequence: null } });
+    printStream({ type: 'message_stop' });
+  }
+
+  function printAssistant(content: object[], details = {}): void {
+    print({ type: 'assistant', message: { type: 'message', role: 'assistant', content }, parent_tool_use_id: null, session_id: id, ...details });
+  }
+
+  function printStream(event: object): void {
+    if (given.includes('--include-partial-messages')) print({ type: 'stream_event', event, session_id: id, parent_tool_use_id: null });
+  }
+}
+
+export function readScenario(folder: string): Scenario {
+  return JSON.parse(readFileSync(join(folder, 'scenario.json'), 'utf8')) as Scenario;
+}
+
+function print(line: object): void {
+  process.stdout.write(`${JSON.stringify(line)}\n`);
+}
+
+function readInput(onLine: (line: string) => void, onEnd: () => void): void {
+  let unfinished = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (text: string) => {
+    const lines = (unfinished + text).split('\n');
+    unfinished = lines.pop() ?? '';
+    for (const line of lines) onLine(line);
+  });
+  process.stdin.on('end', onEnd);
+}

@@ -1,11 +1,12 @@
 /**
  * Stands in for the `claude` program in tests. Its answers copy the ones Claude Code 2.1.351 gave, with invented details.
  *
- * Start it as `node program.ts <folder> <Claude's own arguments>`. Node.js runs it without a build, so it can't import
- * anything from this repository except types.
+ * Start it as `node program.ts <folder> <Claude's own arguments>`. Node.js runs it without a build, so apart from types it
+ * can only import files that are named in full and need nothing from a package.
  */
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { holdConversation, readScenario } from './conversation.ts';
 import type { Call, Scenario } from './scenario';
 
 const SIGN_INS = {
@@ -28,7 +29,7 @@ const SIGN_INS = {
 
 function main([folder = '.', ...given]: string[]): void {
   appendFileSync(join(folder, 'calls.jsonl'), `${JSON.stringify({ pid: process.pid, args: given } satisfies Call)}\n`);
-  const scenario = JSON.parse(readFileSync(join(folder, 'scenario.json'), 'utf8')) as Scenario;
+  const scenario = readScenario(folder);
 
   if (scenario.fault === 'hangs') {
     // Ends by itself after a while, so that a failed test leaves nothing running.
@@ -36,7 +37,13 @@ function main([folder = '.', ...given]: string[]): void {
     return;
   }
   const leavesSettingsOut = given[0] === '--setting-sources' && given[1] === '';
+  // The real program refuses this way of answering without "--verbose".
+  const asksForConversation = ['-p', '--verbose', '--input-format stream-json', '--output-format stream-json'];
   const question = given.slice(leavesSettingsOut ? 2 : 0).join(' ');
+  if (asksForConversation.every((option) => question.includes(option))) {
+    holdConversation(folder, given);
+    return;
+  }
   switch (question) {
     case '--version':
       console.log('2.1.351 (Claude Code)');
