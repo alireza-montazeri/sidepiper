@@ -8,7 +8,7 @@ import { startTestServer } from '../../../server/test/support/testServer';
 import manifest from '../../package.json';
 import { SELF_SIGNED } from './support/certificate';
 import { connectTo, SOME_KEY } from './support/connectTo';
-import { always, HEALTHY, listenOnFreePort, startOddServer } from './support/oddServer';
+import { always, HEALTHY, listenOnFreePort, sayHello, startOddServer, withEvents } from './support/oddServer';
 
 test('the right address and key connect to a SidePiper server', async () => {
   const server = await startTestServer();
@@ -19,19 +19,19 @@ test('the right address and key connect to a SidePiper server', async () => {
 });
 
 test('every request says it comes from SidePiper, and nothing about the user', async () => {
-  const server = await startOddServer(always(200, JSON.stringify(HEALTHY)));
+  const server = await startOddServer(withEvents(sayHello));
 
   await connectTo({ address: server.url }).reached('connected');
 
-  expect(server.requests[0]).toEqual({
-    path: '/v1/health',
-    headers: {
+  expect(server.requests.map(({ path }) => path)).toEqual(['/v1/health', '/v1/events?project=project-one']);
+  for (const { headers } of server.requests) {
+    expect(headers).toEqual({
       host: new URL(server.url).host,
       authorization: `Bearer ${SOME_KEY}`,
       'user-agent': `SidePiper/${manifest.version}`,
       connection: 'close',
-    },
-  });
+    });
+  }
 });
 
 test('a key the server refuses is asked for again', async () => {
@@ -138,7 +138,7 @@ test('a certificate this computer trusts connects', async () => {
   onTestFinished(() => {
     tls.setDefaultCACertificates(trusted);
   });
-  const server = await startOddServer(always(200, JSON.stringify(HEALTHY)), { encrypted: true });
+  const server = await startOddServer(withEvents(sayHello), { encrypted: true });
 
   await connectTo({ address: server.url }).reached('connected');
 });

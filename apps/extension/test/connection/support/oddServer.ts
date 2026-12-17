@@ -39,6 +39,20 @@ export function always(status: number, body: string, headers: Record<string, str
   return (_request, response) => response.writeHead(status, headers).end(body);
 }
 
+/** Answers health properly, and the event stream the way the test wants. */
+export function withEvents(events: RequestListener, health: RequestListener = always(200, JSON.stringify(HEALTHY))): RequestListener {
+  return (request, response) => {
+    (request.url === '/v1/health' ? health : events)(request, response);
+  };
+}
+
+export const HELLO = `data: ${JSON.stringify({ type: 'hello', sessions: [], unansweredCallIds: [] })}\n\n`;
+
+/** Starts a stream as it should, and leaves it open. */
+export const sayHello: RequestListener = (_request, response) => {
+  response.write(HELLO);
+};
+
 export const HEALTHY: Health = {
   name: 'sidepiper',
   version: '0.1.0',

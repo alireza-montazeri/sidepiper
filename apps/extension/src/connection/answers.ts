@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import { ErrorAnswerSchema } from '@sidepiper/protocol';
+import { parseJson } from './parseJson';
 import { keyRefused, notSidePiper, ProblemError, serverFault, serverOff } from './problems';
 import type { ServerAddress } from './serverAddress';
 
@@ -29,9 +30,5 @@ export async function readJson(answer: IncomingMessage): Promise<unknown> {
     text += part;
     if (text.length > MAX_ANSWER_LENGTH) return undefined;
   }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
-  }
+  return parseJson(text);
 }

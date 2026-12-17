@@ -8,6 +8,8 @@ export interface Problem {
   readonly nextStep: string;
   /** What to correct in the Connect form, when that could solve it. */
   readonly field: 'address' | 'key' | null;
+  /** Set when trying again can't help until somebody changes something. */
+  readonly final?: true;
 }
 
 /** Carries a problem to where it is shown. */
@@ -77,6 +79,7 @@ export const keyRefused = (): Problem => ({
   summary: "The server didn't accept this access key.",
   nextStep: 'Check the key and enter it again. If it was changed on the server, ask for the new one.',
   field: 'key',
+  final: true,
 });
 
 export const serverNotFound = ({ name }: ServerAddress): Problem => ({
@@ -134,11 +137,18 @@ export const serverOutdated = (): Problem => ({
   summary: "The server and this extension are different versions, and can't work together.",
   nextStep: 'Update the server, then connect again.',
   field: null,
+  final: true,
 });
 
 export const extensionOutdated = (): Problem => ({
   ...serverOutdated(),
   nextStep: 'Update the SidePiper extension in VS Code, then connect again.',
+});
+
+export const noLiveEvents = ({ name }: ServerAddress): Problem => ({
+  summary: `${name} answers, but live updates don't arrive.`,
+  nextStep: 'Something in between holds them back. A Cloudflare quick tunnel does this, so use a named tunnel or Caddy for the server.',
+  field: null,
 });
 
 export const serverFault = ({ name }: ServerAddress): Problem => ({

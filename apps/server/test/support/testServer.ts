@@ -17,11 +17,11 @@ export async function temporaryFolder(): Promise<string> {
   return folder;
 }
 
-/** A real server on a free port, stopped when the test ends. Unless a test brings a fake Claude, there is none. */
-export async function startTestServer(options: Partial<Pick<ServerOptions, 'dataDir' | 'claude'>> = {}): Promise<TestServer> {
+/** A real server, on a free port unless a test names one. It is stopped when the test ends. Unless a test brings a fake Claude, there is none. */
+export async function startTestServer(options: Partial<Pick<ServerOptions, 'port' | 'dataDir' | 'claude'>> = {}): Promise<TestServer> {
   const dataDir = options.dataDir ?? (await temporaryFolder());
   const claude = options.claude ?? { command: join(dataDir, 'no-claude-here'), args: [] };
-  const server = await startServer({ host: '127.0.0.1', port: 0, dataDir, claude });
+  const server = await startServer({ host: '127.0.0.1', port: options.port ?? 0, dataDir, claude });
   onTestFinished(() => server.close());
   return { ...server, key: (await readFile(join(dataDir, 'access-key'), 'utf8')).trim() };
 }

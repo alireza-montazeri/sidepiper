@@ -1,3 +1,4 @@
+import type { ServerEvent } from '@sidepiper/protocol';
 import { expect, onTestFinished } from 'vitest';
 import { until } from '../../../../../test/support/clock';
 import { Connection, type ConnectionState } from '../../../src/connection/connection';
@@ -9,14 +10,21 @@ export const SOME_KEY = 'k'.repeat(43);
 export interface Typed {
   readonly address: string;
   readonly key?: string;
+  readonly keepTrying?: boolean;
+  /** Runs inside the report of this state, as the extension's own code does. */
+  readonly whenReached?: { readonly status: ConnectionState['status']; readonly act: () => void };
 }
 
 export interface TestConnection {
   readonly connection: Connection;
   /** Every state so far, oldest first. */
   readonly states: ConnectionState[];
+  /** Every event so far, oldest first. */
+  readonly events: ServerEvent[];
   /** Waits until the connection is in this state now. */
   readonly reached: <Status extends ConnectionState['status']>(status: Status) => Promise<ConnectionState & { status: Status }>;
+  /** Waits until this many events have arrived. */
+  readonly heard: (count: number) => Promise<void>;
   /** Waits until the connection has failed, and returns what the user is told. */
   readonly failure: () => Promise<Problem>;
 }
@@ -29,9 +37,20 @@ export function connectTo(typed: Typed): TestConnection {
 }
 
 /** Sends nothing yet. */
-export function prepareConnection({ address, key = SOME_KEY }: Typed): TestConnection {
+export function prepareConnection({ address, key = SOME_KEY, keepTrying = false, whenReached }: Typed): TestConnection {
   const states: ConnectionState[] = [];
-  const connection = new Connection({ address, key, project: 'project-one', onState: (state) => states.push(state) });
+  const events: ServerEvent[] = [];
+  const connection = new Connection({
+    address,
+    key,
+    project: 'project-one',
+    keepTrying,
+    onState(state) {
+      states.push(state);
+      if (state.status === whenReached?.status) whenReached.act();
+    },
+    onEvent: (event) => events.push(event),
+  });
   onTestFinished(() => {
     connection.close();
   });
@@ -45,7 +64,9 @@ export function prepareConnection({ address, key = SOME_KEY }: Typed): TestConne
   return {
     connection,
     states,
+    events,
     reached,
+    heard: (count) => until(() => events.length >= count),
     async failure() {
       const { problem } = await reached('failed');
       expect(`${problem.summary} ${problem.nextStep}`, 'a raw error code').not.toMatch(/\bE[A-Z_]{4,}|ERR_|HTTP|SSL/);
