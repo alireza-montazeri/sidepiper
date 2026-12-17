@@ -43,6 +43,8 @@ export function holdConversation(folder: string, given: readonly string[]): void
 
   let interrupted = false;
   let isWorking = false;
+  /** The real program usually notices an interrupt before this too, but it was seen to miss one. */
+  let isReady = false;
   let isInputOver = false;
   let queue = Promise.resolve();
 
@@ -53,7 +55,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
         queue = queue.then(() => answer(input.message.content.map(({ text }) => text)));
       } else if (readScenario(folder).ignoresInterrupts !== true) {
         print({ type: 'control_response', response: { subtype: 'success', request_id: input.request_id, response: { still_queued: [] } } });
-        interrupted = isWorking;
+        interrupted = isReady;
       }
     },
     () => {
@@ -73,6 +75,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
     if (scenario.start === 'slow') await hold();
 
     const tools = scenario.tools ?? valueOf('--tools')?.split(',') ?? [];
+    isReady = true;
     print({ type: 'system', subtype: 'init', session_id: id, tools, mcp_servers: [], model: valueOf('--model'), slash_commands: [], skills: [] });
     print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
     const command = /^\/(clear|compact|cost|init|model)\b/.exec(message.at(-1) ?? '')?.[0];
@@ -80,6 +83,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
     else await reply(scenario, message.map((text) => withFiles(scenario, text)).join('\n'));
 
     isWorking = false;
+    isReady = false;
     if (isInputOver) process.exit(0);
   }
 
