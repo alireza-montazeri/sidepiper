@@ -32,6 +32,12 @@ test('the address and key can be entered and sent with the keyboard alone', asyn
   expect(fakeVsCode.told).toEqual([{ type: 'connect', address: 'my-server.com', key: KEY }]);
 });
 
+test('changing the server starts in the address field, because the button that was pressed is gone', () => {
+  render(<ConnectScreen form={{ ...EMPTY_FORM, address: 'https://my-server.com', canCancel: true }} />);
+
+  expect(document.activeElement).toBe(addressField());
+});
+
 test('the key is hidden while it is typed', () => {
   render(<ConnectScreen form={EMPTY_FORM} />);
 

@@ -1,5 +1,5 @@
 import type { ConnectionView } from '../../src/panel/messages';
-import { WarningIcon } from '../shared/icons';
+import { Warning } from '../shared/Warning';
 
 const LABELS: Record<ConnectionView['status'], string> = {
   notConnected: 'Not connected',
@@ -26,10 +26,9 @@ export function StatusHeader({ connection, projectName }: StatusHeaderProps) {
         <Detail name="Project" value={projectName ?? 'No folder open'} />
       </dl>
       {server?.warnUnencrypted && (
-        <div className="warning">
-          <WarningIcon />
+        <Warning>
           <p>Not encrypted. Others on this network could read what you send. An https:// address prevents that.</p>
-        </div>
+        </Warning>
       )}
     </header>
   );

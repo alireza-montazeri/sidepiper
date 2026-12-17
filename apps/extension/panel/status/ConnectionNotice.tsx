@@ -1,6 +1,7 @@
 import type { ConnectionView, Problem } from '../../src/panel/messages';
 import { tell } from '../host';
 import { ProblemText } from '../shared/ProblemText';
+import { Warning } from '../shared/Warning';
 
 const KEY_NOT_SAVED: Problem = {
   summary: "VS Code couldn't save your access key.",
@@ -17,7 +18,11 @@ export function ConnectionNotice({ connection }: { readonly connection: Connecti
     case 'connected':
       return (
         <div className="notice">
-          {!connection.isKeySaved && <ProblemText problem={KEY_NOT_SAVED} />}
+          {!connection.isKeySaved && (
+            <Warning>
+              <ProblemText problem={KEY_NOT_SAVED} />
+            </Warning>
+          )}
           <p>SidePiper is ready. Conversations arrive in a later version.</p>
         </div>
       );

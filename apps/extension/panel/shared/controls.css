@@ -69,6 +69,11 @@ input:focus {
   gap: 4px;
 }
 
+.warning-box {
+  display: flex;
+  gap: 8px;
+}
+
 .icon {
   flex: none;
   width: 16px;

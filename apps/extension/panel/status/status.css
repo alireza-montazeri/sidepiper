@@ -49,9 +49,7 @@
   white-space: nowrap;
 }
 
-.status .warning {
-  display: flex;
-  gap: 8px;
+.status .warning-box {
   margin-top: 4px;
 }
 
