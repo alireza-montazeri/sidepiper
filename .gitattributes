@@ -1,0 +1,7 @@
+# Store and check out text as LF on every system. The server's install script and
+# the line-ending tests break if Git converts them.
+* text=auto eol=lf
+
+*.png  binary
+*.ico  binary
+*.vsix binary
