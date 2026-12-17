@@ -40,5 +40,5 @@ async function loadComputerId(globalState: vscode.Memento): Promise<string> {
   await globalState.update(COMPUTER_ID, created);
   // Installing SidePiper starts it in every open window at once, and each one writes an ID. The last one counts for all.
   await pause(CHANGES_ARRIVE_MS);
-  return globalState.get(COMPUTER_ID, created);
+  return ComputerIdSchema.catch(created).parse(globalState.get(COMPUTER_ID));
 }

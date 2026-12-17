@@ -116,6 +116,16 @@ test('what was typed survives hiding the panel, except the key, which is never s
   expect(keyField().value).toBe('');
 });
 
+test('a password typed as part of the address is never saved', async () => {
+  const user = userEvent.setup();
+  render(<ConnectScreen form={EMPTY_FORM} />);
+
+  await user.type(addressField(), 'https://me:secret@my-server.com/a@b');
+
+  expect(JSON.stringify(fakeVsCode.saved)).not.toContain('secret');
+  expect(JSON.stringify(fakeVsCode.saved)).toContain('https://my-server.com/a@b');
+});
+
 test('an address left over from another server gives way to the one used last', async () => {
   const user = userEvent.setup();
   render(<ConnectScreen form={EMPTY_FORM} />);

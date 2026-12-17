@@ -46,6 +46,8 @@ export class ConnectionControl {
   #entered: Link | null = null;
   #form: { readonly address: string; readonly problem: Problem | null } | null = null;
   #latestLoad = 0;
+  /** Settles once the store has what the user entered last. */
+  #saving: Promise<void> = Promise.resolve();
 
   constructor(options: ConnectionControlOptions) {
     this.#options = options;
@@ -67,6 +69,7 @@ export class ConnectionControl {
   /** Works with the saved server from now on. Every window does this when one of them connects or disconnects. */
   async followSaved(): Promise<void> {
     const load = ++this.#latestLoad;
+    await this.#saving;
     const saved = await this.#options.store.load();
     if (load !== this.#latestLoad) return;
     if (saved) {
@@ -107,6 +110,8 @@ export class ConnectionControl {
 
   /** Forgets the key, here and in every other window. Throws if VS Code can't delete it, and then nothing changes. */
   async disconnect(): Promise<void> {
+    // A key that is still being saved would come back after it was forgotten.
+    await this.#saving;
     await this.#options.store.forgetKey();
     this.#entered?.connection.close();
     this.#entered = null;
@@ -160,7 +165,9 @@ export class ConnectionControl {
       this.#current = link;
       this.#entered = null;
       this.#form = null;
-      void this.#save(link);
+      // Whatever is being loaded right now is older than this.
+      this.#latestLoad++;
+      this.#saving = this.#save(link);
     }
   }
 
