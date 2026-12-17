@@ -2,7 +2,7 @@
 
 A VS Code side panel for chatting with Claude and letting it work on your project, through your own server. Unofficial: not made or endorsed by Anthropic.
 
-**In progress.** So far the extension shows an empty panel. The server checks an access key, reports whether Claude is ready, and holds open a live event stream, but nothing connects to it yet.
+**In progress.** So far the side panel connects to your server with an address and access key, remembers them, and reconnects by itself. Conversations with Claude come next.
 
 ## Build it
 
@@ -20,6 +20,8 @@ You need Node.js 24 and VS Code 1.101 or newer.
 
 - **Extension:** `apps/extension/sidepiper-<version>.vsix`. In VS Code, open Extensions, then the `...` menu, then **Install from VSIX**.
 - **Server:** `apps/server/dist/sidepiper-server.mjs`. Copy it anywhere and run it with `node`. It needs no other files. `--show-key` prints the access key, and `--help` lists the options.
+
+To try both on one computer, start the server, open SidePiper in VS Code's activity bar, and enter `localhost:8765` and the access key. To change servers later, run **SidePiper: Disconnect from Server** from the Command Palette.
 
 ## Documents
 

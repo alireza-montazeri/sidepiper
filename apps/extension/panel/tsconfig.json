@@ -1,0 +1,12 @@
+{
+  // The panel runs in a browser window inside VS Code, so nothing from Node.js or VS Code belongs here.
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": [],
+    // Without this, TypeScript finds the types of "vscode" by itself and allows it here.
+    "paths": { "vscode": ["./no-vscode.d.ts"] },
+    "jsx": "react-jsx"
+  },
+  "include": ["."]
+}

@@ -1,0 +1,41 @@
+/*
+ * Every colour comes from VS Code's theme, so light, dark and high contrast work by themselves. Sizes copy VS Code's own
+ * inputs and buttons. The fallbacks are for versions that don't have the newer size variables yet.
+ */
+@import './shared/controls.css';
+@import './status/status.css';
+@import './connect/connect.css';
+
+:root {
+  --radius: var(--vscode-cornerRadius-small, 2px);
+  --small-text: var(--vscode-bodyFontSize-small, 12px);
+}
+
+body {
+  padding: 0 12px 12px;
+  color: var(--vscode-foreground);
+  line-height: 1.4;
+}
+
+h2,
+p,
+dl,
+dd {
+  margin: 0;
+}
+
+h2 {
+  font-size: inherit;
+  font-weight: 600;
+}
+
+/* Usually over before anyone could read it, so it only appears when it takes longer. */
+.starting {
+  animation: appear 0s 1s both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

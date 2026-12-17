@@ -1,0 +1,25 @@
+.connect {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.connect .field {
+  display: grid;
+  gap: 4px;
+}
+
+/* The problem's place has to exist before there is a problem, and must not leave a gap. Hidden, it would not count. */
+.connect [role='alert']:empty {
+  margin-top: -12px;
+}
+
+.connect [role='alert']:not(:empty) {
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-inputValidation-errorBorder);
+  border-radius: var(--radius);
+  background: var(--vscode-inputValidation-errorBackground);
+  color: var(--vscode-inputValidation-errorForeground, var(--vscode-foreground));
+}

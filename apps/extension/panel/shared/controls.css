@@ -1,0 +1,93 @@
+button,
+input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font: inherit;
+}
+
+button {
+  padding: 4px 8px;
+  border-color: var(--vscode-button-border, transparent);
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  font-size: var(--small-text);
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--vscode-button-hoverBackground);
+  /* Only high contrast themes have this colour, and there the background stays the same. */
+  outline: 1px dashed var(--vscode-contrastActiveBorder);
+  outline-offset: 2px;
+}
+
+button.secondary {
+  border-color: var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+}
+
+button.secondary:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
+button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+button:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}
+
+input {
+  padding: 3px 6px;
+  border-color: var(--vscode-input-border, transparent);
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+}
+
+input::placeholder {
+  color: var(--vscode-input-placeholderForeground);
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--vscode-inputValidation-errorBorder);
+}
+
+input:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.problem {
+  display: grid;
+  gap: 4px;
+}
+
+.warning-box {
+  display: flex;
+  gap: 8px;
+}
+
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.2;
+}
+
+.icon.error {
+  stroke: var(--vscode-problemsErrorIcon-foreground);
+}
+
+.icon.warning {
+  stroke: var(--vscode-problemsWarningIcon-foreground);
+}

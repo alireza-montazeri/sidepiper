@@ -1,0 +1,208 @@
+import type { ProjectId } from '@sidepiper/protocol';
+import { Connection, type ConnectionState } from './connection/connection';
+import type { Problem } from './connection/problems';
+import type { ConnectionView, PanelState } from './panel/messages';
+
+/** An address with the key that was entered for it. They stay together, so a key never goes to another server. */
+export interface Credentials {
+  readonly address: string;
+  readonly key: string;
+}
+
+/** Keeps the server between starts. Every open window shares it. */
+export interface ServerStore {
+  /** Stays after the key was forgotten. Empty if there never was one. */
+  readonly lastAddress: string;
+  load(): Promise<Credentials | null>;
+  /** May fail, with an error or without. Only loading it again shows whether the key was kept. */
+  save(credentials: Credentials): Promise<void>;
+  forgetKey(): Promise<void>;
+  /** Also calls back for changes from this window. */
+  onChange(listener: () => void): { dispose(): void };
+}
+
+export interface ConnectionControlOptions {
+  readonly project: ProjectId;
+  readonly store: ServerStore;
+  /** Something that the panel shows is different now. */
+  readonly onChange: () => void;
+}
+
+interface Link {
+  readonly credentials: Credentials;
+  readonly connection: Connection;
+  state: ConnectionState;
+  /** False if the key will be gone when VS Code closes. */
+  isKeySaved: boolean;
+}
+
+/** Decides which server this window works with, and tells the panel about it. Only this holds the access key. */
+export class ConnectionControl {
+  readonly #options: ConnectionControlOptions;
+  readonly #storeListener: { dispose(): void };
+  /** The server this window works with. */
+  #current: Link | null = null;
+  /** What the user just entered. It takes over once it has connected. */
+  #entered: Link | null = null;
+  #form: { readonly address: string; readonly problem: Problem | null } | null = null;
+  #latestLoad = 0;
+  /** Settles once the store has what the user entered last. */
+  #saving: Promise<void> = Promise.resolve();
+
+  constructor(options: ConnectionControlOptions) {
+    this.#options = options;
+    this.#storeListener = options.store.onChange(() => void this.followSaved());
+  }
+
+  get view(): Pick<PanelState, 'connection' | 'connectForm'> {
+    return {
+      connection: this.#current ? describe(this.#current) : { status: 'notConnected' },
+      connectForm: this.#form && { ...this.#form, isConnecting: this.#entered !== null, canCancel: this.#current !== null },
+    };
+  }
+
+  /** Null if there is nothing to disconnect from. */
+  get serverName(): string | null {
+    return this.#current?.connection.server?.name ?? null;
+  }
+
+  /** Works with the saved server from now on. Every window does this when one of them connects or disconnects. */
+  async followSaved(): Promise<void> {
+    const load = ++this.#latestLoad;
+    await this.#saving;
+    const saved = await this.#options.store.load();
+    if (load !== this.#latestLoad) return;
+    if (saved) {
+      if (isSame(saved, this.#current?.credentials)) return;
+      this.#entered?.connection.close();
+      this.#entered = null;
+      this.#form = null;
+      this.#workWith(saved, { isKeySaved: true });
+    } else if (this.#current !== null || this.#form === null) {
+      this.#leave();
+    }
+  }
+
+  connect(credentials: Credentials): void {
+    if (this.#entered) return;
+    this.#form = { address: credentials.address, problem: null };
+    this.#entered = this.#link(credentials, { keepTrying: false, isKeySaved: true });
+    this.#entered.connection.open();
+  }
+
+  changeServer(): void {
+    if (this.#form) return;
+    this.#form = { address: this.#current?.credentials.address ?? '', problem: null };
+    this.#options.onChange();
+  }
+
+  cancelConnect(): void {
+    if (!this.#current) return;
+    this.#entered?.connection.close();
+    this.#entered = null;
+    this.#form = null;
+    this.#options.onChange();
+  }
+
+  tryAgain(): void {
+    if (this.#current?.state.status === 'failed') this.#workWith(this.#current.credentials, this.#current);
+  }
+
+  /** Forgets the key, here and in every other window. Throws if VS Code can't delete it, and then nothing changes. */
+  async disconnect(): Promise<void> {
+    // A key that is still being saved would come back after it was forgotten.
+    await this.#saving;
+    await this.#options.store.forgetKey();
+    this.#entered?.connection.close();
+    this.#entered = null;
+    this.#leave();
+  }
+
+  close(): void {
+    this.#storeListener.dispose();
+    this.#current?.connection.close();
+    this.#entered?.connection.close();
+  }
+
+  #leave(): void {
+    this.#current?.connection.close();
+    this.#current = null;
+    this.#form = { address: this.#options.store.lastAddress, problem: null };
+    this.#options.onChange();
+  }
+
+  /** A server that worked before may be off for a while, so this keeps trying. */
+  #workWith(credentials: Credentials, { isKeySaved }: Pick<Link, 'isKeySaved'>): void {
+    this.#current?.connection.close();
+    this.#current = this.#link(credentials, { keepTrying: true, isKeySaved });
+    this.#current.connection.open();
+  }
+
+  #link(typed: Credentials, { keepTrying, isKeySaved }: { readonly keepTrying: boolean; readonly isKeySaved: boolean }): Link {
+    const connection = new Connection({
+      ...typed,
+      project: this.#options.project,
+      keepTrying,
+      onState: (state) => {
+        link.state = state;
+        if (link === this.#entered) this.#onEntered(link);
+        else if (link === this.#current) this.#onCurrent(link);
+        this.#options.onChange();
+      },
+      onEvent: () => undefined,
+    });
+    const credentials = { address: connection.server?.url ?? typed.address, key: typed.key.trim() };
+    const link: Link = { credentials, connection, isKeySaved, state: { status: 'connecting' } };
+    return link;
+  }
+
+  #onEntered(link: Link): void {
+    if (link.state.status === 'failed') {
+      this.#entered = null;
+      this.#form = { address: link.credentials.address, problem: link.state.problem };
+    } else if (link.state.status === 'connected') {
+      this.#current?.connection.close();
+      this.#current = link;
+      this.#entered = null;
+      this.#form = null;
+      // Whatever is being loaded right now is older than this.
+      this.#latestLoad++;
+      this.#saving = this.#save(link);
+    }
+  }
+
+  async #save(link: Link): Promise<void> {
+    const { store, onChange } = this.#options;
+    await store.save(link.credentials).catch(() => undefined);
+    const saved = await store.load();
+    link.isKeySaved = saved !== null && isSame(saved, link.credentials);
+    if (!link.isKeySaved) onChange();
+  }
+
+  /**
+   * A problem with the address or key can only be solved in the form. What is saved stays, because another window may
+   * just have saved a new key.
+   */
+  #onCurrent({ state, credentials }: Link): void {
+    if (state.status !== 'failed' || state.problem.field === null) return;
+    this.#current = null;
+    this.#form = { address: credentials.address, problem: state.problem };
+  }
+}
+
+function isSame(one: Credentials, other: Credentials | undefined): boolean {
+  return one.address === other?.address && one.key === other.key;
+}
+
+function describe({ connection, state, isKeySaved }: Link): ConnectionView {
+  if (!connection.server) return { status: 'notConnected' };
+  const server = { name: connection.server.name, warnUnencrypted: connection.server.warnUnencrypted };
+  switch (state.status) {
+    case 'connected':
+      return { status: 'connected', server, isKeySaved };
+    case 'failed':
+      return { status: 'stopped', server, problem: state.problem };
+    default:
+      return { ...state, server };
+  }
+}
