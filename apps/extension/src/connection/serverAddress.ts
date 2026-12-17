@@ -14,6 +14,8 @@ import {
 export interface ServerAddress {
   /** Has no slash at the end, so a path can follow it. */
   readonly url: string;
+  /** What the user knows it by, such as "my-server.com". */
+  readonly name: string;
   /** Anyone on the same network could read what is sent. */
   readonly warnUnencrypted: boolean;
 }
@@ -49,8 +51,10 @@ export function readServerAddress(typed: string): ServerAddress {
   if (url.protocol === 'http:' && place === 'maybeLocal') throw new ProblemError(addressMaybeLocal(url));
   if (url.protocol === 'http:' && place === 'internet') throw new ProblemError(addressNotEncrypted(url));
 
+  const path = url.pathname.replace(/\/+$/, '');
   return {
-    url: url.origin + url.pathname.replace(/\/+$/, ''),
+    url: url.origin + path,
+    name: url.host + path,
     warnUnencrypted: url.protocol === 'http:' && place === 'privateNetwork',
   };
 }

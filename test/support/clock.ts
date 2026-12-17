@@ -2,7 +2,7 @@ import { onTestFinished, vi } from 'vitest';
 
 const realSetTimeout = setTimeout;
 
-/** Stops the server's clock until `vi.advanceTimersByTimeAsync` moves it. The network and other programs keep real time. */
+/** Stops the program's clock until `vi.advanceTimersByTimeAsync` moves it. The network and other programs keep real time. */
 export function controlClock(): void {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   onTestFinished(() => {

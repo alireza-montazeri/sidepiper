@@ -1,7 +1,7 @@
 import { ServerResponse } from 'node:http';
 import type { ServerEvent } from '@sidepiper/protocol';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { controlClock, until } from './support/clock';
+import { controlClock, until } from '../../../test/support/clock';
 import { openStream } from './support/openStream';
 import { startTestServer } from './support/testServer';
 

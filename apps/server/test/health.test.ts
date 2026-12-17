@@ -2,8 +2,8 @@ import { join } from 'node:path';
 import { HealthSchema, type Health } from '@sidepiper/protocol';
 import { expect, test, vi } from 'vitest';
 import { createFakeClaude, type FakeClaude } from '../../../test/fake-claude/createFakeClaude';
+import { controlClock, until } from '../../../test/support/clock';
 import extensionManifest from '../../extension/package.json';
-import { controlClock, until } from './support/clock';
 import { bearer, send } from './support/send';
 import { startTestServer, temporaryFolder, type TestServer } from './support/testServer';
 

@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { connectTo, problemIn } from './support/connectTo';
+import { connectTo, prepareConnection } from './support/connectTo';
+
+/** Opens nothing, because these tests must not reach out to the addresses they name. */
+const serverFor = (typed: string) => prepareConnection({ address: typed }).connection.server;
 
 describe('an address SidePiper can use', () => {
   test.each([
@@ -12,7 +15,7 @@ describe('an address SidePiper can use', () => {
     ['https://raspberrypi:8765', 'https://raspberrypi:8765'],
     ['https://nas.tail1234.ts.net', 'https://nas.tail1234.ts.net'],
   ])('%s is encrypted: %s', (typed, url) => {
-    expect(connectTo({ address: typed }).connection.server).toMatchObject({ url, warnUnencrypted: false });
+    expect(serverFor(typed)).toMatchObject({ url, warnUnencrypted: false });
   });
 
   test.each([
@@ -23,7 +26,7 @@ describe('an address SidePiper can use', () => {
     ['[::1]:8765', 'http://[::1]:8765'],
     ['https://localhost:8765', 'https://localhost:8765'],
   ])('%s is this computer, so it needs no warning: %s', (typed, url) => {
-    expect(connectTo({ address: typed }).connection.server).toMatchObject({ url, warnUnencrypted: false });
+    expect(serverFor(typed)).toMatchObject({ url, warnUnencrypted: false });
   });
 
   test.each([
@@ -38,7 +41,7 @@ describe('an address SidePiper can use', () => {
     ['http://[FC00::20]:8765', 'http://[fc00::20]:8765'],
     ['RaspberryPi.local:8765', 'http://raspberrypi.local:8765'],
   ])('%s is a private network without encryption, so it needs a warning: %s', (typed, url) => {
-    expect(connectTo({ address: typed }).connection.server).toMatchObject({ url, warnUnencrypted: true });
+    expect(serverFor(typed)).toMatchObject({ url, warnUnencrypted: true });
   });
 });
 
@@ -67,16 +70,18 @@ describe('an address SidePiper refuses, with what to type instead', () => {
     ['my server', /can't use/, /my-server\.com/],
     ['my-server.com:port', /can't use/, /my-server\.com/],
     ['https://', /can't use/, /my-server\.com/],
-  ])('%s', (typed, summary, nextStep) => {
-    const { connection, states } = connectTo({ address: typed });
+  ])('%s', async (typed, summary, nextStep) => {
+    const { connection, failure } = connectTo({ address: typed });
+
+    const problem = await failure();
 
     expect(connection.server).toBeNull();
-    expect(states).toEqual([{ status: 'failed', problem: expect.objectContaining({ field: 'address' }) as unknown }]);
-    expect(problemIn(states).summary).toMatch(summary);
-    expect(problemIn(states).nextStep).toMatch(nextStep);
+    expect(problem.summary).toMatch(summary);
+    expect(problem.nextStep).toMatch(nextStep);
+    expect(problem.field).toBe('address');
   });
 
   test.each(['127.0.0.1.example.com', '10.0.example.com'])('%s is a public name, so it is encrypted', (typed) => {
-    expect(connectTo({ address: typed }).connection.server).toMatchObject({ url: `https://${typed}`, warnUnencrypted: false });
+    expect(serverFor(typed)).toMatchObject({ url: `https://${typed}`, warnUnencrypted: false });
   });
 });
