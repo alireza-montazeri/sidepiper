@@ -7,6 +7,7 @@
     "build": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/sidepiper-server.mjs"
   },
   "dependencies": {
-    "@sidepiper/protocol": "*"
+    "@sidepiper/protocol": "*",
+    "zod": "4.6.7"
   }
 }

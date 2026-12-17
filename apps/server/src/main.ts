@@ -1,5 +1,36 @@
 import { PROTOCOL_VERSION } from '@sidepiper/protocol';
-// Both programs share one version. It lives in the extension's manifest because VS Code needs it there.
-import { version } from '../../extension/package.json';
+import { HELP, parseCommand, type ServerOptions } from './options';
+import { startServer } from './server';
+import { StartupError } from './startupError';
+import { VERSION } from './version';
 
-console.log(`SidePiper server ${version} (protocol ${PROTOCOL_VERSION})`);
+async function main(): Promise<void> {
+  const command = parseCommand(process.argv.slice(2), process.env);
+  switch (command.action) {
+    case 'help':
+      console.log(HELP);
+      return;
+    case 'version':
+      console.log(`SidePiper server ${VERSION} (protocol ${PROTOCOL_VERSION})`);
+      return;
+    case 'start':
+      await start(command.options);
+  }
+}
+
+async function start(options: ServerOptions): Promise<void> {
+  const server = await startServer(options);
+  console.log(`SidePiper server ${VERSION} is listening on ${server.url}`);
+  if (!server.thisMachineOnly) {
+    console.warn('Warning: other machines can reach this address, and the connection is not encrypted. Put HTTPS in front of it.');
+  }
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    // Once, so that asking a second time ends a server that is stuck.
+    process.once(signal, () => void server.close());
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof StartupError ? error.message : error);
+  process.exitCode = 1;
+});
