@@ -54,7 +54,7 @@
     }
   },
   "scripts": {
-    "typecheck": "tsc --project tsconfig.json",
+    "typecheck": "tsc --project tsconfig.json && tsc --project test",
     "build": "esbuild src/extension.ts --bundle --platform=node --target=node22 --format=cjs --external:vscode --outfile=dist/extension.js",
     "package": "vsce package --no-dependencies --allow-missing-repository --skip-license"
   },
