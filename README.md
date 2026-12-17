@@ -2,7 +2,7 @@
 
 A VS Code side panel for chatting with Claude and letting it work on your project, through your own server. Unofficial: not made or endorsed by Anthropic.
 
-**In progress.** So far the side panel connects to your server with an address and access key, remembers them, and reconnects by itself. Conversations with Claude come next.
+**In progress.** So far the side panel connects to your server with an address and access key, remembers them, and reconnects by itself. The server can hold conversations with Claude. Showing them in the panel comes next.
 
 ## Build it
 
