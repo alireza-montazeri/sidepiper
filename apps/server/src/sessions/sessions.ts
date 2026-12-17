@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { ProjectId, ServerEvent, SessionMode } from '@sidepiper/protocol';
+import type { ProjectId, ServerEvent, SessionMode, SessionSummary } from '@sidepiper/protocol';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { Session } from './session';
-import { SessionRecord } from './sessionRecord';
+import { loadSessions, type SavedSession } from './sessionFile';
 
 export interface SessionsOptions {
   readonly program: ClaudeProgram;
@@ -11,31 +11,64 @@ export interface SessionsOptions {
   readonly publish: (project: ProjectId, event: ServerEvent) => void;
 }
 
-/** Every conversation on this server. */
+/** Every conversation on this server, the ones from before it started included. */
 export class Sessions {
   readonly #options: SessionsOptions;
+  readonly #folder: string;
   readonly #sessions = new Map<string, Session>();
 
   constructor(options: SessionsOptions) {
     this.#options = options;
+    this.#folder = join(options.dataDir, 'sessions');
+    for (const saved of loadSessions(this.#folder)) this.#add(saved);
+  }
+
+  list(project: ProjectId): SessionSummary[] {
+    return [...this.#sessions.values()].filter((session) => session.project === project).map(({ record }) => record.summary);
+  }
+
+  get workingCount(): number {
+    return [...this.#sessions.values()].filter((session) => session.isWorking).length;
   }
 
   start(project: ProjectId, mode: SessionMode, model: string): Session {
-    const { program, dataDir, publish } = this.#options;
     const id = randomUUID();
-    const record = new SessionRecord({ id, mode, model }, (event) => {
-      publish(project, event);
-    });
-    const session = new Session({ project, record, program, folder: join(dataDir, 'sessions', id) });
-    this.#sessions.set(id, session);
+    const now = Date.now();
+    const summary: SessionSummary = { id, title: '', mode, model, status: 'idle', lastRequest: 'none', created: now, updated: now };
+    const session = this.#add({ project, session: summary, history: [], partial: '', rev: 0 });
+    session.record.announce();
     return session;
   }
 
-  find(id: string): Session | undefined {
-    return this.#sessions.get(id);
+  find(project: ProjectId, id: string): Session | undefined {
+    const session = this.#sessions.get(id);
+    return session?.project === project ? session : undefined;
+  }
+
+  /** Everyone is told at once. Settles when Claude and the files are gone too. */
+  async delete(session: Session): Promise<void> {
+    session.record.delete();
+    this.#sessions.delete(session.record.summary.id);
+    await session.close();
+    await session.removeFolder();
   }
 
   async close(): Promise<void> {
     await Promise.all([...this.#sessions.values()].map((session) => session.close()));
+  }
+
+  #add(saved: SavedSession): Session {
+    const { program, publish } = this.#options;
+    const { id } = saved.session;
+    const session = new Session({
+      saved,
+      program,
+      folder: join(this.#folder, id),
+      publish: (event) => {
+        publish(saved.project, event);
+      },
+    });
+    this.#sessions.set(id, session);
+    return session;
   }
 }

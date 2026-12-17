@@ -1,0 +1,43 @@
+import { createFakeClaude, isRunning, type FakeClaude } from '../../../../test/fake-claude/createFakeClaude';
+import type { Scenario } from '../../../../test/fake-claude/scenario';
+import { Client } from './client';
+import { startTestServer, temporaryFolder, type TestServer } from './testServer';
+
+export type Conversation = Omit<Scenario, 'signIn'>;
+
+export interface Chat {
+  readonly dataDir: string;
+  readonly claude: FakeClaude;
+  readonly server: TestServer;
+  /** Connected for "project-one". */
+  readonly client: Client;
+  imitate(scenario: Conversation): Promise<void>;
+  /** A server with the same conversations and the same Claude, and a new client for it. This one is stopped first. */
+  restart(): Promise<Chat>;
+}
+
+/** A server with a Claude that answers like this. */
+export async function startChat(scenario: Conversation = {}): Promise<Chat> {
+  const claude = await createFakeClaude(await temporaryFolder(), { signIn: 'subscription', ...scenario });
+  return openChat(await temporaryFolder(), claude);
+}
+
+export async function openChat(dataDir: string, claude: FakeClaude): Promise<Chat> {
+  const server = await startTestServer({ dataDir, claude: claude.program });
+  return {
+    dataDir,
+    claude,
+    server,
+    client: await Client.connect(server),
+    imitate: (scenario) => claude.imitate({ signIn: 'subscription', ...scenario }),
+    async restart() {
+      await server.close();
+      return openChat(dataDir, claude);
+    },
+  };
+}
+
+/** How many of its processes are running now. */
+export async function runningClaudes(claude: FakeClaude): Promise<number> {
+  return (await claude.calls()).filter(({ pid }) => isRunning(pid)).length;
+}

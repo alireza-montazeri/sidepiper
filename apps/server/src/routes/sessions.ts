@@ -1,7 +1,8 @@
-import { SendMessageSchema, StartSessionSchema, type SessionAnswer } from '@sidepiper/protocol';
+import { MAX_WORKING_SESSIONS, SendMessageSchema, StartSessionSchema, type SessionAnswer } from '@sidepiper/protocol';
 import { MODELS } from '../claude/models';
 import { HttpError } from '../http/httpError';
 import { parseBody } from '../http/parseBody';
+import { requireProject } from '../http/requireProject';
 import type { Exchange, Route } from '../http/route';
 import { sendJson } from '../http/sendJson';
 import type { Session } from '../sessions/session';
@@ -13,10 +14,22 @@ function requireOffered(model: string = MODELS[0]): string {
 }
 
 export function sessionRoutes(sessions: Sessions): Route[] {
-  const requireSession = ({ id }: Exchange): Session => {
-    const session = sessions.find(id);
+  /** A conversation of another project gets the same answer as one that never existed. */
+  const requireSession = ({ url, id }: Exchange): Session => {
+    const session = sessions.find(requireProject(url), id);
     if (!session) throw new HttpError(404, "This conversation doesn't exist any more. Start a new one.");
     return session;
+  };
+  const requireRoomToWork = (session: Session) => {
+    if (session.isWorking) {
+      throw new HttpError(409, 'Claude is still working on your last message. Wait for the reply, or stop it, then send this message again.');
+    }
+    if (sessions.workingCount >= MAX_WORKING_SESSIONS) {
+      throw new HttpError(
+        429,
+        `${MAX_WORKING_SESSIONS} conversations are already working, and the server can't do more at once. Wait until one is finished, or stop one, then send your message again.`,
+      );
+    }
   };
   const answerWith = ({ response }: Exchange, { record }: Session) => {
     sendJson(response, 200, { session: record.summary } satisfies SessionAnswer);
@@ -45,8 +58,17 @@ export function sessionRoutes(sessions: Sessions): Route[] {
         const session = requireSession(exchange);
         const { text, model } = parseBody(SendMessageSchema, exchange.body);
         requireOffered(model);
+        requireRoomToWork(session);
         session.send(text);
         answerWith(exchange, session);
+      },
+    },
+    {
+      method: 'DELETE',
+      path: '/v1/sessions/:id',
+      async handle(exchange) {
+        await sessions.delete(requireSession(exchange));
+        sendJson(exchange.response, 200, {});
       },
     },
   ];

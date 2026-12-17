@@ -2,18 +2,9 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ErrorAnswerSchema } from '@sidepiper/protocol';
 import { expect, test } from 'vitest';
-import { createFakeClaude, isRunning, type FakeClaude } from '../../../test/fake-claude/createFakeClaude';
-import type { Scenario } from '../../../test/fake-claude/scenario';
 import { until } from '../../../test/support/clock';
-import { Client } from './support/client';
-import { startTestServer, temporaryFolder, type TestServer } from './support/testServer';
-
-/** A server with a Claude that answers like this, and a client for one project. */
-async function startChat(scenario: Omit<Scenario, 'signIn'> = {}): Promise<{ claude: FakeClaude; server: TestServer; client: Client }> {
-  const claude = await createFakeClaude(await temporaryFolder(), { signIn: 'subscription', ...scenario });
-  const server = await startTestServer({ claude: claude.program });
-  return { claude, server, client: await Client.connect(server) };
-}
+import { runningClaudes, startChat } from './support/startChat';
+import { temporaryFolder } from './support/testServer';
 
 test('a reply arrives in pieces, then as one finished entry, and the history holds the same', async () => {
   const { client } = await startChat({ reply: [{ write: 'Hel' }, { write: 'lo ' }, { write: 'there.' }] });
@@ -149,7 +140,7 @@ test('a Claude with more tools than web search is stopped before it answers', as
   const { session, history } = await client.load(id);
   expect(session.lastRequest).toBe('failed');
   expect(history).toEqual([{ kind: 'user', text: 'Hi' }, { kind: 'error', text: expect.stringMatching(/tools.*Bash.*whoever set up the server/is) as string }]);
-  await until(async () => (await claude.calls()).every(({ pid }) => !isRunning(pid)));
+  await until(async () => (await runningClaudes(claude)) === 0);
   expect(await claude.asked()).toEqual([]);
 });
 

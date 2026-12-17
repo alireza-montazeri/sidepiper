@@ -27,7 +27,7 @@ export async function startServer({ host, port, dataDir, claude }: ServerOptions
       events.publish(project, event);
     },
   });
-  const api = { accessKey, routes: [healthRoute(claudeStatus), eventsRoute(events), ...sessionRoutes(sessions)] };
+  const api = { accessKey, routes: [healthRoute(claudeStatus), eventsRoute(events, sessions), ...sessionRoutes(sessions)] };
   const http = createServer((request, response) => void answerRequest(api, request, response));
   const address = await listen(http, host, port);
 

@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProjectId } from '@sidepiper/protocol';
 import { readClaudeOutput } from '../claude/claudeOutput';
@@ -6,14 +7,11 @@ import { ClaudeProcess } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { CHAT_TOOLS } from '../claude/conversationArguments';
 import { unexpectedTools } from './problems';
-import type { SessionRecord } from './sessionRecord';
+import { reasonOf } from './sessionFile';
+import { SessionRecord, type SessionRecordOptions } from './sessionRecord';
 
-export interface SessionOptions {
-  readonly project: ProjectId;
-  readonly record: SessionRecord;
+export interface SessionOptions extends SessionRecordOptions {
   readonly program: ClaudeProgram;
-  /** Holds everything that belongs to this conversation. */
-  readonly folder: string;
 }
 
 /** One conversation, and the Claude that takes part in it. */
@@ -24,11 +22,15 @@ export class Session {
   readonly #folder: string;
   #claude: ClaudeProcess | null = null;
 
-  constructor({ project, record, program, folder }: SessionOptions) {
-    this.project = project;
-    this.record = record;
-    this.#program = program;
-    this.#folder = folder;
+  constructor(options: SessionOptions) {
+    this.project = options.saved.project;
+    this.record = new SessionRecord(options);
+    this.#program = options.program;
+    this.#folder = options.folder;
+  }
+
+  get isWorking(): boolean {
+    return this.record.summary.status === 'working';
   }
 
   send(text: string): void {
@@ -37,10 +39,21 @@ export class Session {
     this.#claude.send(text);
   }
 
-  /** Leaves no Claude running. */
+  /** Leaves no Claude running. Nothing that Claude was still doing counts any more. */
   async close(): Promise<void> {
-    this.#claude?.kill();
-    await this.#claude?.gone;
+    const claude = this.#claude;
+    this.#claude = null;
+    claude?.kill();
+    await claude?.gone;
+  }
+
+  /** Only possible after closing: Windows keeps a folder in which a program runs. */
+  async removeFolder(): Promise<void> {
+    try {
+      await rm(this.#folder, { recursive: true, force: true, maxRetries: 5 });
+    } catch (error) {
+      console.error(`Couldn't delete all files of a deleted conversation (${reasonOf(error)}). Delete ${this.#folder} by hand.`);
+    }
   }
 
   #start(): ClaudeProcess {
