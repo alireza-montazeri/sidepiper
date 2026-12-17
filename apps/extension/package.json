@@ -1,0 +1,63 @@
+{
+  "name": "sidepiper",
+  "displayName": "SidePiper",
+  "description": "Chat with Claude and let it work on your project, through your own server. Unofficial: not made or endorsed by Anthropic.",
+  "version": "0.1.0",
+  "publisher": "sidepiper",
+  "private": true,
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "categories": [
+    "AI",
+    "Chat"
+  ],
+  "keywords": [
+    "ai",
+    "chat",
+    "self-hosted",
+    "agent"
+  ],
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "SidePiper can change files and run commands, so it only works in folders you trust."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "SidePiper needs a folder on this computer."
+    }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "sidepiper",
+          "title": "SidePiper",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "sidepiper": [
+        {
+          "id": "sidepiper.panel",
+          "name": "SidePiper",
+          "type": "webview",
+          "icon": "media/icon.svg"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --project tsconfig.json",
+    "build": "esbuild src/extension.ts --bundle --platform=node --target=node22 --format=cjs --external:vscode --outfile=dist/extension.js"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.101.0"
+  }
+}
