@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ErrorAnswer } from '@sidepiper/protocol';
+import { MAX_REQUEST_BYTES, type ErrorAnswer } from '@sidepiper/protocol';
+import { ConnectionLost, discardBody } from './discardBody';
 import { HttpError } from './httpError';
 import { requireSecret } from './requireSecret';
 import type { Route } from './route';
@@ -12,17 +13,43 @@ export interface Api {
 
 export async function answerRequest(api: Api, request: IncomingMessage, response: ServerResponse): Promise<void> {
   try {
-    const url = new URL(request.url ?? '/', 'http://server');
-    // Before anything else, so that nobody without the key can learn which addresses exist.
-    if (isApiPath(url.pathname)) requireSecret(request, api.accessKey);
+    const url = await receive(request, api.accessKey);
     const route = api.routes.find(({ method, path }) => method === request.method && path === url.pathname);
     if (!route) throw new HttpError(404, 'There is nothing at this address. Check the server address.');
     await route.handle({ url, request, response });
   } catch (error) {
+    if (error instanceof ConnectionLost) return;
     const { status, message } = asHttpError(error);
     if (response.headersSent) response.destroy();
     else sendJson(response, status, { error: message } satisfies ErrorAnswer);
   }
+}
+
+/**
+ * Checks the key before anything else, so that nobody without it can learn which addresses exist. Even a refusal waits
+ * until the whole request has arrived, because a client that is still sending never sees the answer.
+ */
+async function receive(request: IncomingMessage, accessKey: string): Promise<URL> {
+  let url: URL;
+  let size: number;
+  try {
+    url = parseAddress(request.url);
+    if (isApiPath(url.pathname)) requireSecret(request, accessKey);
+  } finally {
+    size = await discardBody(request);
+  }
+  if (size > MAX_REQUEST_BYTES) {
+    throw new HttpError(413, `That is too large to send. The limit is ${MAX_REQUEST_BYTES / 1024 / 1024} MB, including attachments. Send less at once.`);
+  }
+  return url;
+}
+
+function parseAddress(address = ''): URL {
+  // "//name/path" would be read as a different server, and "//" can't be read at all.
+  if (!address.startsWith('/') || address.startsWith('//')) {
+    throw new HttpError(400, "That address isn't valid. Check the server address.");
+  }
+  return new URL(address, 'http://server');
 }
 
 function isApiPath(path: string): boolean {

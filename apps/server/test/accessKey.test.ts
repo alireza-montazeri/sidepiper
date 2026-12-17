@@ -70,8 +70,7 @@ test('nothing the server prints contains the key', async () => {
   const statuses: unknown[] = [];
   for (const [method, path, headers] of requests) statuses.push((await send(server.url, path, { method, headers })).status);
 
-  expect(statuses).toEqual([200, 404, 401, 401, 500]);
-  expect(printed()).toContain('Invalid URL');
+  expect(statuses).toEqual([200, 404, 401, 401, 400]);
   expect(printed()).not.toContain(server.key);
 });
 
