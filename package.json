@@ -14,7 +14,7 @@
     "typecheck": "tsc --project tsconfig.json && npm run typecheck --workspaces",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run --passWithNoTests",
-    "build": "npm run build --workspace sidepiper"
+    "build": "npm run build --workspace @sidepiper/server --workspace sidepiper"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
