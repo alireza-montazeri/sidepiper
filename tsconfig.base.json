@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    // Both programs run on Node.js 22 or newer: the server directly, the extension inside VS Code 1.101.
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "types": ["node"],
+
+    // esbuild and Vitest read the source, so TypeScript only checks it.
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "noEmit": true,
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+
+    // Checks our code, not the type files inside installed packages.
+    "skipLibCheck": true
+  }
+}

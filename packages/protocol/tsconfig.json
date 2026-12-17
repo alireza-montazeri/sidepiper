@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Shared with the panel later, which runs in a browser, so nothing from Node.js belongs here.
+    "types": []
+  },
+  "include": ["src"]
+}

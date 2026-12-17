@@ -1,0 +1,12 @@
+{
+  "name": "@sidepiper/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --project tsconfig.json",
+    "build": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/sidepiper-server.mjs"
+  },
+  "dependencies": {
+    "@sidepiper/protocol": "*"
+  }
+}
