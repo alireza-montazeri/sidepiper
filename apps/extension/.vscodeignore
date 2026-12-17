@@ -1,0 +1,4 @@
+# Package only what the extension runs. A new file stays out until it is listed here.
+**
+!dist/extension.js
+!media/icon.svg
