@@ -156,7 +156,9 @@ const LAST = helloNaming('22222222-2222-4222-8222-222222222222');
 const asData = (event: unknown) => `data: ${JSON.stringify(event)}\n\n`;
 
 test('events that arrive in pieces are put back together, wherever they were cut', async () => {
-  const stream = Buffer.from(`${asData(FIRST)}: keep-alive\n\n${asData(LAST)}`);
+  // Most of these characters take several bytes, so they get cut in the middle too.
+  const written: ServerEvent = { type: 'delta', sessionId: '33333333-3333-4333-8333-333333333333', rev: 1, text: 'Grüße, 日本 👩‍🚀', startsOver: false };
+  const stream = Buffer.from(`${asData(FIRST)}: keep-alive\n\n${asData(written)}${asData(LAST)}`);
   const server = await startOddServer(
     withEvents((_request, response) => {
       void (async () => {
@@ -166,9 +168,9 @@ test('events that arrive in pieces are put back together, wherever they were cut
   );
   const { events, heard } = connectTo({ address: server.url });
 
-  await heard(2);
+  await heard(3);
 
-  expect(events).toEqual([FIRST, LAST]);
+  expect(events).toEqual([FIRST, written, LAST]);
 });
 
 test.each([
