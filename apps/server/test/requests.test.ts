@@ -5,7 +5,7 @@ import { captureOutput } from './support/captureOutput';
 import { bearer, send } from './support/send';
 import { startTestServer } from './support/testServer';
 
-test.each(['//', '//v1/health', '*'])('the address %s is refused as a bad request, not as a server fault', async (path) => {
+test.each(['//', '//v1/health', '/\\', '/\\v1/health', '*'])('the address %s is refused as a bad request, not as a server fault', async (path) => {
   const printed = captureOutput();
   const server = await startTestServer();
 

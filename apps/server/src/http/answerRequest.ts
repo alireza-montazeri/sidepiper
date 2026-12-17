@@ -6,6 +6,9 @@ import { requireSecret } from './requireSecret';
 import type { Route } from './route';
 import { sendJson } from './sendJson';
 
+/** Only there because an address can't be read without one. */
+const THIS_SERVER = 'http://server';
+
 export interface Api {
   readonly accessKey: string;
   readonly routes: readonly Route[];
@@ -45,11 +48,12 @@ async function receive(request: IncomingMessage, accessKey: string): Promise<URL
 }
 
 function parseAddress(address = ''): URL {
-  // "//name/path" would be read as a different server, and "//" can't be read at all.
-  if (!address.startsWith('/') || address.startsWith('//')) {
+  // "//name/path" and "/\\name/path" would be read as a different server, and "//" can't be read at all.
+  const url = address.startsWith('/') && URL.canParse(address, THIS_SERVER) ? new URL(address, THIS_SERVER) : undefined;
+  if (url?.origin !== THIS_SERVER) {
     throw new HttpError(400, "That address isn't valid. Check the server address.");
   }
-  return new URL(address, 'http://server');
+  return url;
 }
 
 function isApiPath(path: string): boolean {
