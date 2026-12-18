@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path';
 import { ProjectIdSchema, SessionHistorySchema } from '@sidepiper/protocol';
 import * as z from 'zod';
+import { isOffered, MODELS } from '../claude/models';
 import { parseJson } from '../parseJson';
 import { StartupError } from '../startupError';
 
@@ -40,10 +41,16 @@ function loadSession(folder: string, id: string): SavedSession | undefined {
   // Either there never was a conversation here, or it was deleted and something else stayed behind.
   if (!existsSync(file)) return undefined;
   const saved = SavedSessionSchema.safeParse(parseJson(readIfPossible(file)));
-  if (saved.success && saved.data.session.id === id) return saved.data;
+  if (saved.success && saved.data.session.id === id) return withOfferedModel(saved.data);
   // Not a word about what is wrong with it, because that would quote the conversation.
   console.warn(`Left out a conversation, because its file is damaged or can't be read: ${file}. Restore it from a backup, or delete it.`);
   return undefined;
+}
+
+/** The model becomes an argument for Claude, and one that an older version offered may be gone. */
+function withOfferedModel(saved: SavedSession): SavedSession {
+  const { session } = saved;
+  return isOffered(session.model) ? saved : { ...saved, session: { ...session, model: MODELS[0] } };
 }
 
 function readIfPossible(file: string): string {

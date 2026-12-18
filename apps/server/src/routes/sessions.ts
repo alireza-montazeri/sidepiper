@@ -10,7 +10,7 @@ import {
   type ProjectId,
   type SessionAnswer,
 } from '@sidepiper/protocol';
-import { MODELS } from '../claude/models';
+import { isOffered, MODELS } from '../claude/models';
 import { HttpError } from '../http/httpError';
 import { parseBody } from '../http/parseBody';
 import { requireProject } from '../http/requireProject';
@@ -20,7 +20,7 @@ import type { Session } from '../sessions/session';
 import type { Sessions } from '../sessions/sessions';
 
 function requireOffered(model: string = MODELS[0]): string {
-  if (MODELS.some((offered) => offered === model)) return model;
+  if (isOffered(model)) return model;
   throw new HttpError(400, `This server doesn't offer the model "${model}". Choose another one, then try again.`);
 }
 
