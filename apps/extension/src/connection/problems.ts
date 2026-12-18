@@ -151,6 +151,12 @@ export const noLiveEvents = ({ name }: ServerAddress): Problem => ({
   field: null,
 });
 
+export const notConnected = (): Problem => ({
+  summary: "SidePiper isn't connected to a server.",
+  nextStep: 'Connect to your server, then try again.',
+  field: null,
+});
+
 export const serverFault = ({ name }: ServerAddress): Problem => ({
   summary: `The SidePiper server at ${name} ran into a problem.`,
   nextStep: 'Try again. If it keeps happening, restart the server and look at what it prints.',

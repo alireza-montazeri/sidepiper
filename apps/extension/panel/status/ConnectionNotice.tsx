@@ -16,14 +16,11 @@ export function ConnectionNotice({ connection }: { readonly connection: Connecti
     case 'connecting':
       return null;
     case 'connected':
-      return (
+      return connection.isKeySaved ? null : (
         <div className="notice">
-          {!connection.isKeySaved && (
-            <Warning>
-              <ProblemText problem={KEY_NOT_SAVED} />
-            </Warning>
-          )}
-          <p>SidePiper is ready. Conversations arrive in a later version.</p>
+          <Warning>
+            <ProblemText problem={KEY_NOT_SAVED} />
+          </Warning>
         </div>
       );
     case 'reconnecting':

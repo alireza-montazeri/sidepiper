@@ -1,0 +1,69 @@
+.conversation {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.entries {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding-bottom: 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* A long word or address breaks rather than making the panel wider. */
+  overflow-wrap: anywhere;
+}
+
+.welcome,
+.loading {
+  display: grid;
+  gap: 8px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.welcome h2 {
+  color: var(--vscode-foreground);
+}
+
+.entry {
+  display: grid;
+  gap: 4px;
+}
+
+.entry .speaker {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+  font-weight: 600;
+}
+
+.entry.user .text {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--vscode-input-background);
+  white-space: pre-wrap;
+}
+
+.entry.assistant .text {
+  white-space: pre-wrap;
+}
+
+.entry.note {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+.entry.error {
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-inputValidation-errorBorder);
+  border-radius: var(--radius);
+  background: var(--vscode-inputValidation-errorBackground);
+  color: var(--vscode-inputValidation-errorForeground, var(--vscode-foreground));
+}

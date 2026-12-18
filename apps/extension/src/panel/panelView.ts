@@ -1,16 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import { PanelMessageSchema, type ExtensionMessage, type PanelMessage, type PanelState } from './messages';
+import type { ExtensionMessage } from './messages';
 
 export interface PanelViewOptions {
   readonly extensionUri: vscode.Uri;
-  /** Null while SidePiper is still starting. */
-  readonly currentState: () => PanelState | null;
-  readonly onMessage: (message: UserMessage) => void;
+  /** Unchecked: whatever the panel sent. */
+  readonly onMessage: (message: unknown) => void;
 }
-
-/** What the user did. "ready" is answered here. */
-export type UserMessage = Exclude<PanelMessage, { type: 'ready' }>;
 
 /** The side panel as VS Code sees it. */
 export class PanelView implements vscode.WebviewViewProvider {
@@ -27,7 +23,7 @@ export class PanelView implements vscode.WebviewViewProvider {
       if (this.#webview === webview) this.#webview = undefined;
     });
     webview.onDidReceiveMessage((message: unknown) => {
-      this.#receive(message);
+      this.#options.onMessage(message);
     });
 
     const folder = vscode.Uri.joinPath(this.#options.extensionUri, 'dist', 'panel');
@@ -36,19 +32,8 @@ export class PanelView implements vscode.WebviewViewProvider {
     webview.html = page(webview, folder);
   }
 
-  /** Does nothing while the panel is hidden. It asks for the state when it is shown again. */
-  update(): void {
-    const state = this.#options.currentState();
-    if (state) this.#send({ type: 'state', state });
-  }
-
-  #receive(message: unknown): void {
-    const { data } = PanelMessageSchema.safeParse(message);
-    if (data?.type === 'ready') this.update();
-    else if (data) this.#options.onMessage(data);
-  }
-
-  #send(message: ExtensionMessage): void {
+  /** Lost while the panel is hidden. It asks for everything when it is shown again. */
+  post(message: ExtensionMessage): void {
     void this.#webview?.postMessage(message);
   }
 }

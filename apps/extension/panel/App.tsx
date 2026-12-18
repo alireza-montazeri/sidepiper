@@ -1,26 +1,29 @@
-import { useEffect, useState } from 'react';
-import type { PanelState } from '../src/panel/messages';
 import { ConnectScreen } from './connect/ConnectScreen';
-import { listen } from './host';
+import { usePanel } from './host';
 import { ConnectionNotice } from './status/ConnectionNotice';
 import { StatusHeader } from './status/StatusHeader';
+import { Tabs } from './tabs/Tabs';
 
 /** Draws what the extension says. Whatever has to survive hiding the panel is kept by the extension. */
 export function App() {
-  const [state, setState] = useState<PanelState | null>(null);
-  useEffect(
-    () =>
-      listen((message) => {
-        setState(message.state);
-      }),
-    [],
-  );
-
+  const { state } = usePanel();
   if (!state) return <p className="starting">Starting…</p>;
+
+  const { connection, connectForm, projectName } = state;
   return (
     <>
-      <StatusHeader connection={state.connection} projectName={state.projectName} />
-      <main>{state.connectForm ? <ConnectScreen form={state.connectForm} /> : <ConnectionNotice connection={state.connection} />}</main>
+      <StatusHeader connection={connection} projectName={projectName} />
+      {connectForm ? (
+        <main className="scrolls">
+          <ConnectScreen form={connectForm} />
+        </main>
+      ) : (
+        <main>
+          <ConnectionNotice connection={connection} />
+          {/* While the connection is lost, the conversation so far stays readable. */}
+          {connection.status !== 'notConnected' && <Tabs />}
+        </main>
+      )}
     </>
   );
 }

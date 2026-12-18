@@ -1,12 +1,13 @@
 import type { IncomingMessage } from 'node:http';
 import type { ServerEvent } from '@sidepiper/protocol';
-import { requireAccepted } from './answers';
+import type * as z from 'zod';
+import { readJson, requireAccepted } from './answers';
 import { ask } from './ask';
 import { checkHealth } from './checkHealth';
 import { EventReader } from './eventReader';
 import { explainFailure } from './explainFailure';
 import { readLogin, type Login } from './login';
-import { noAnswer, noLiveEvents, ProblemError, type Problem } from './problems';
+import { noAnswer, noLiveEvents, ProblemError, serverFault, type Problem } from './problems';
 import type { ServerAddress } from './serverAddress';
 import { TimeLimit } from './timeLimit';
 
@@ -32,6 +33,19 @@ export type ConnectionState =
   | { readonly status: 'reconnecting'; readonly problem: Problem | null }
   /** Over for good. Nothing changes until the user does something. */
   | { readonly status: 'failed'; readonly problem: Problem };
+
+export interface Request<Answer> {
+  readonly method: 'GET' | 'POST' | 'DELETE';
+  /** Starts with "/v1/". */
+  readonly path: string;
+  readonly body?: object;
+  readonly answer: z.ZodType<Answer>;
+  /** Most answers are small, and anything longer is refused. A conversation's history is not. */
+  readonly maxLength?: number;
+}
+
+/** No answer came, so the server may or may not have received the request. */
+export class UnansweredError extends ProblemError {}
 
 export interface ConnectionOptions {
   /** As the user typed it. */
@@ -72,10 +86,40 @@ export class Connection {
     else this.#options.onState({ status: 'failed', problem: this.#login });
   }
 
-  /** Nothing is reported after this. */
+  /** Nothing is reported after this, and every request still waiting ends. */
   close(): void {
     this.#closing.abort();
     clearTimeout(this.#retry);
+  }
+
+  /**
+   * Sends one request and reads its answer. Throws a ProblemError: a RefusedError if the server said no, and an
+   * UnansweredError if there was no answer, so the request may or may not have arrived.
+   */
+  async request<Answer>({ method, path, body, answer: schema, maxLength }: Request<Answer>): Promise<Answer> {
+    if (!('server' in this.#login)) throw new ProblemError(this.#login);
+    const login = this.#login;
+    const limit = new TimeLimit();
+    let hasAnswer = false;
+    try {
+      limit.restart(ANSWER_LIMIT_MS);
+      const answer = await ask(login, path, AbortSignal.any([this.#closing.signal, limit.signal]), { method, ...(body && { body }) });
+      hasAnswer = true;
+      await requireAccepted(answer, login.server);
+      const contents = schema.safeParse(
+        await readJson(answer, maxLength, () => {
+          limit.restart(ANSWER_LIMIT_MS);
+        }),
+      );
+      if (!contents.success) throw new ProblemError(serverFault(login.server));
+      return contents.data;
+    } catch (error) {
+      if (error instanceof ProblemError) throw error;
+      const problem = limit.expired ? noAnswer(login.server) : explainFailure(error, login.server);
+      throw hasAnswer ? new ProblemError(problem) : new UnansweredError(problem);
+    } finally {
+      limit.stop();
+    }
   }
 
   async #stayConnected(login: Login): Promise<void> {

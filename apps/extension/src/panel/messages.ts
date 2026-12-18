@@ -3,6 +3,7 @@
  *
  * The panel is built for a browser, so this file can't import anything from Node.js or VS Code.
  */
+import { HistoryItemSchema } from '@sidepiper/protocol';
 import * as z from 'zod';
 
 /** What happened, and what to do about it. Never a raw error code. */
@@ -40,6 +41,35 @@ const ConnectFormSchema = z.object({
   canCancel: z.boolean(),
 });
 
+/** The conversation that the Chat tab shows. Its finished entries come in messages of their own, because they can be large. */
+const OpenConversationSchema = z.object({
+  id: z.string(),
+  status: z.enum(['idle', 'working']),
+  /** What Claude has written so far of the entry it is working on. */
+  partial: z.string(),
+  /** False until it has been loaded once. Until then there are no entries to show. */
+  isLoaded: z.boolean(),
+});
+
+/** What happened to the message the panel sent last, under the name the panel gave it. */
+const SendViewSchema = z.discriminatedUnion('status', [
+  z.object({ id: z.string(), status: z.literal('sending') }),
+  /** The panel empties the message box only now. */
+  z.object({ id: z.string(), status: z.literal('accepted') }),
+  /** The typed text stays, so it can be sent again. */
+  z.object({ id: z.string(), status: z.literal('failed'), problem: ProblemSchema }),
+]);
+
+const ChatViewSchema = z.object({
+  /** Null until the first message, and after New conversation. */
+  conversation: OpenConversationSchema.nullable(),
+  /** About the conversation: it couldn't be loaded, it was deleted elsewhere, or it couldn't be stopped. */
+  notice: ProblemSchema.nullable(),
+  send: SendViewSchema.nullable(),
+  /** From pressing Stop until the reply has ended. */
+  isStopping: z.boolean(),
+});
+
 /**
  * All that the panel needs to draw itself. VS Code throws the panel away whenever it is hidden or moved, so anything
  * that must survive that belongs here. A new part of the panel gets its own field.
@@ -50,11 +80,17 @@ export const PanelStateSchema = z.object({
   connection: ConnectionViewSchema,
   /** Null while the user has nothing to enter. */
   connectForm: ConnectFormSchema.nullable(),
+  chat: ChatViewSchema,
 });
 
 /** From the extension to the panel. */
 export const ExtensionMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('state'), state: PanelStateSchema }),
+  /**
+   * The finished entries of a loaded conversation, from this position on. Sent whole when the panel starts and after
+   * each load, and then only what changed.
+   */
+  z.object({ type: z.literal('entries'), conversationId: z.string(), from: z.int().min(0), entries: z.array(HistoryItemSchema) }),
 ]);
 
 /** From the panel to the extension. */
@@ -68,11 +104,20 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('changeServer') }),
   /** Starts again after SidePiper stopped trying. */
   z.object({ type: z.literal('tryAgain') }),
+  /** The panel names each message, so that a panel drawn again later can learn what became of it. */
+  z.object({ type: z.literal('send'), id: z.string().max(100), text: z.string() }),
+  z.object({ type: z.literal('stop') }),
+  z.object({ type: z.literal('newConversation') }),
+  /** A link in one of Claude's replies. The extension checks it again before VS Code opens it. */
+  z.object({ type: z.literal('openLink'), url: z.string() }),
 ]);
 
 export type Problem = z.infer<typeof ProblemSchema>;
 export type ConnectionView = z.infer<typeof ConnectionViewSchema>;
 export type ConnectForm = z.infer<typeof ConnectFormSchema>;
+export type OpenConversation = z.infer<typeof OpenConversationSchema>;
+export type SendView = z.infer<typeof SendViewSchema>;
+export type ChatView = z.infer<typeof ChatViewSchema>;
 export type PanelState = z.infer<typeof PanelStateSchema>;
 export type ExtensionMessage = z.infer<typeof ExtensionMessageSchema>;
 export type PanelMessage = z.infer<typeof PanelMessageSchema>;
