@@ -457,6 +457,8 @@ export class ChatControl {
     if (this.#shown?.id === id) {
       this.#close();
       this.#forgetIfLast(id);
+      // A message on its way to it can't arrive any more, and its outcome would show in the next conversation.
+      this.#sending = null;
       this.#options.onDraft();
     }
     this.#options.onChange();
@@ -475,10 +477,10 @@ function unloaded(id: string): Shown {
   return { id, isRestoring: false, status: 'idle', entries: [], partial: '', rev: null, waiting: null, latestLoad: 0 };
 }
 
-/** Those in which nothing was sent are left out: they have nothing to show. */
+/** Those in which nothing was sent are left out: they have nothing to show. Every conversation is a chat until Code mode. */
 function listed(conversations: ReadonlyMap<string, SessionSummary>): ListedConversation[] {
   return [...conversations.values()]
-    .filter(({ mode, status, lastRequest }) => mode === 'chat' && (status === 'working' || lastRequest !== 'none'))
+    .filter(({ status, lastRequest }) => status === 'working' || lastRequest !== 'none')
     .sort((one, other) => other.updated - one.updated)
     .map(({ id, title, updated, status, lastRequest }) => ({ id, title, updated, status, lastRequest }));
 }

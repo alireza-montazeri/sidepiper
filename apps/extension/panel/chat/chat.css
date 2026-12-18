@@ -322,3 +322,99 @@
   width: auto;
   box-shadow: 0 0 6px var(--vscode-widget-shadow);
 }
+
+/* The list of past conversations takes the place of the conversation while it is open. */
+.conversation-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding-bottom: 12px;
+  overflow-y: auto;
+}
+
+.conversation-list .list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.conversation-list .list-head button {
+  width: auto;
+}
+
+.conversation-list .list-note {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}
+
+.conversations {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conversations li {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+/* Looks like a row of a VS Code list, not like a button. */
+.conversations .open {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-color: transparent;
+  background: none;
+  color: var(--vscode-foreground);
+  font-size: inherit;
+  text-align: left;
+}
+
+.conversations .open:hover {
+  background: var(--vscode-list-hoverBackground);
+  color: var(--vscode-list-hoverForeground, var(--vscode-foreground));
+}
+
+.conversations .open[aria-current='true'] {
+  background: var(--vscode-list-inactiveSelectionBackground);
+  color: var(--vscode-list-inactiveSelectionForeground, var(--vscode-foreground));
+  outline: 1px solid var(--vscode-list-inactiveFocusOutline, transparent);
+}
+
+.conversations .title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversations .details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}
+
+.conversations .state.working {
+  color: var(--vscode-progressBar-background, var(--vscode-descriptionForeground));
+}
+
+.conversations .delete {
+  flex: none;
+  width: auto;
+  align-self: center;
+}
+
+.composer-frame {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}

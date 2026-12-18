@@ -3,7 +3,7 @@ import './support/fakeVsCode';
 import { cleanup, render, screen } from '@testing-library/react';
 import { userEvent, type UserEvent } from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
-import { until } from '../../../../test/support/clock';
+import { settle, until } from '../../../../test/support/clock';
 import { Conversation } from '../../panel/chat/Conversation';
 import { shownEntries, untilSame } from './support/onScreen';
 import { openSidePiper } from './support/openSidePiper';
@@ -131,6 +131,30 @@ test('deleting the open conversation leads to the empty state and discards its u
   expect(messageBox().value).toBe('');
   expect(running.kept.conversation).toBeNull();
   await until(() => running.kept.drafts[cats.id] === undefined);
+});
+
+test('deleting the open conversation while a message to it is on its way leaves nothing behind in the empty one', async () => {
+  const user = userEvent.setup();
+  const { server, cats } = await openTwo();
+  messageBox().focus();
+  await user.keyboard('One more thing');
+  await until(() => mainButton().getAttribute('aria-disabled') === 'false');
+  await user.keyboard('{Enter}');
+  const message = await server.next('POST', `/v1/sessions/${cats.id}/messages`);
+  await user.click(listButton());
+
+  await user.click(screen.getByRole('button', { name: 'Delete "About cats"' }));
+  const deleting = await server.next('DELETE', `/v1/sessions/${cats.id}`);
+  cats.delete();
+  deleting.answer(200, {});
+  message.answer(404, { error: "This conversation doesn't exist any more. Start a new one." });
+  await until(() => screen.queryAllByRole('listitem').length === 1);
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+
+  await settle();
+  expect(screen.getByText(/Ask Claude anything/)).toBeDefined();
+  expect(screen.getByRole('alert').textContent).toBe('');
+  expect(mainButton().textContent).toBe('Send');
 });
 
 test('a conversation left working by New conversation can be found in the list and stopped', async () => {
