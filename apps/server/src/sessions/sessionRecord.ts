@@ -1,0 +1,193 @@
+import type { HistoryItem, LastRequest, ServerEvent, SessionHistory, SessionSummary } from '@sidepiper/protocol';
+import { deleteSession, reasonOf, saveSession, type SavedSession } from './sessionFile';
+
+type KnownToClaude = SavedSession['knownToClaude'];
+
+const LONGEST_TITLE = 60;
+
+/**
+ * Pieces of text count too, and are far too many to save each one. So the file always has a number that hasn't been
+ * reached yet. Only a server that crashes ever goes on from there, and leaves out the numbers in between.
+ */
+const REVS_SET_ASIDE = 10_000;
+
+/** While saving fails, every piece of text would write the whole file again and say so in the log. */
+const SAVE_RETRY_MS = 5_000;
+
+type WithoutNumber<Event> = Event extends { sessionId: string; rev: number } ? Omit<Event, 'sessionId' | 'rev'> : never;
+type Change = WithoutNumber<ServerEvent>;
+
+export interface SessionRecordOptions {
+  readonly saved: SavedSession;
+  /** Holds everything that belongs to this conversation. */
+  readonly folder: string;
+  readonly publish: (event: ServerEvent) => void;
+}
+
+/** What the user sees of one conversation. Every change goes out as an event with the next revision number. */
+export class SessionRecord {
+  readonly #folder: string;
+  readonly #publish: (event: ServerEvent) => void;
+  readonly #saved: SavedSession;
+  #revOnDisk: number;
+  /** The next piece takes the place of the ones before it. */
+  #startsOver = false;
+  /** About what the file takes. The text Claude is still writing isn't counted until it is finished. */
+  #storedBytes: number;
+  /** Set while saving fails: no change tries again before this time. */
+  #retryAt: number | undefined;
+
+  constructor({ saved, folder, publish }: SessionRecordOptions) {
+    this.#saved = saved;
+    this.#revOnDisk = saved.rev;
+    this.#storedBytes = Buffer.byteLength(JSON.stringify(saved));
+    this.#folder = folder;
+    this.#publish = publish;
+  }
+
+  get summary(): SessionSummary {
+    return this.#saved.session;
+  }
+
+  /** Read in one go, so it fits the events that were sent before and after it. */
+  get contents(): SessionHistory {
+    const { session, history, partial, rev } = this.#saved;
+    return { session, history, partial, rev };
+  }
+
+  /** Whether Claude Code has saved this conversation. Only starting it shows whether that is true. */
+  get knownToClaude(): KnownToClaude {
+    return this.#saved.knownToClaude;
+  }
+
+  set knownToClaude(known: KnownToClaude) {
+    this.#saved.knownToClaude = known;
+  }
+
+  get lostText(): string {
+    return this.#saved.lostText;
+  }
+
+  get storedBytes(): number {
+    return this.#storedBytes;
+  }
+
+  announce(): void {
+    this.#commit({ type: 'session', session: this.summary });
+  }
+
+  beginRequest(text: string, model: string): void {
+    const title = this.summary.title || titleOf(text);
+    this.#commit(this.#add({ kind: 'user', text }), this.#change({ status: 'working', model, title }));
+  }
+
+  /** Pieces that are still there belong to a text that Claude writes again. They stay until then, so nothing flickers. */
+  beginText(): void {
+    this.#startsOver = this.#saved.partial !== '';
+  }
+
+  addPiece(text: string): void {
+    const startsOver = this.#startsOver;
+    this.#startsOver = false;
+    this.#saved.partial = startsOver ? text : this.#saved.partial + text;
+    // Claude Code saves a new conversation about when the first text comes, but it may not have written it yet.
+    if (this.#saved.knownToClaude === 'no') this.#saved.knownToClaude = 'likely';
+    this.#saved.lostText = '';
+    this.#tell({ type: 'delta', text, startsOver });
+  }
+
+  /** The whole text, which takes the place of its pieces. */
+  addReply(text: string): void {
+    this.#saved.partial = '';
+    this.#commit(this.#add({ kind: 'assistant', text }));
+  }
+
+  addNote(text: string): void {
+    this.#commit(this.#add({ kind: 'note', text }));
+  }
+
+  /** A text that Claude won't finish stays, because the user has read it. Claude has to be told about it later. */
+  endRequest(how: Exclude<LastRequest, 'none'>, lastItem?: HistoryItem): void {
+    const { partial } = this.#saved;
+    const changes: Change[] = [];
+    if (partial.trim() !== '') {
+      this.#saved.lostText = partial;
+      changes.push(this.#add({ kind: 'assistant', text: partial }));
+    }
+    this.#saved.partial = '';
+    // The text that would have started over is gone, so the next request starts afresh.
+    this.#startsOver = false;
+    if (lastItem) changes.push(this.#add(lastItem));
+    this.#commit(...changes, this.#change({ status: 'idle', lastRequest: how }));
+  }
+
+  /** Throws if the file can't be deleted, because the conversation would be back after a restart. */
+  delete(): void {
+    deleteSession(this.#folder);
+    // Saving again would bring it back.
+    this.#revOnDisk = Infinity;
+    this.#tell({ type: 'session_deleted' });
+  }
+
+  /** Nothing changes after this. */
+  close(): void {
+    if (this.#revOnDisk !== this.#saved.rev) this.#save(this.#saved.rev);
+  }
+
+  #add(item: HistoryItem): Change {
+    const { history } = this.#saved;
+    history.push(item);
+    // Counted as it is written, also while saving fails. One more for the comma.
+    this.#storedBytes += Buffer.byteLength(JSON.stringify(item)) + 1;
+    return { type: 'item', index: history.length - 1, item };
+  }
+
+  #change(details: Partial<SessionSummary>): Change {
+    this.#saved.session = { ...this.summary, ...details, updated: Date.now() };
+    return { type: 'session', session: this.summary };
+  }
+
+  /** Saved first, so that nobody sees something that a crash could undo. */
+  #commit(...changes: readonly Change[]): void {
+    this.#saveSoon();
+    for (const change of changes) this.#tell(change);
+  }
+
+  #tell(change: Change): void {
+    this.#saved.rev += 1;
+    if (this.#saved.rev > this.#revOnDisk) this.#saveSoon();
+    this.#publish({ ...change, sessionId: this.summary.id, rev: this.#saved.rev });
+  }
+
+  #saveSoon(): void {
+    if (this.#retryAt === undefined || Date.now() >= this.#retryAt) this.#save();
+  }
+
+  /** A full disk must not end a conversation, so a failure is only reported to the owner, once until saving works again. */
+  #save(rev = this.#saved.rev + REVS_SET_ASIDE): void {
+    try {
+      saveSession(this.#folder, { ...this.#saved, rev });
+      this.#revOnDisk = rev;
+      this.#retryAt = undefined;
+    } catch (error) {
+      if (this.#retryAt === undefined) {
+        console.error(
+          `Couldn't save a conversation (${reasonOf(error)}). It goes on, and saving is tried again every few seconds, but what is new is lost if the server stops now. Check that the disk has space and that this user owns that folder.`,
+        );
+      }
+      this.#retryAt = Date.now() + SAVE_RETRY_MS;
+    }
+  }
+}
+
+/** The start of the first line that says something. Counts what people call characters, so that no emoji is cut in half. */
+function titleOf(text: string): string {
+  const [line = ''] = text.trim().split('\n');
+  let title = '';
+  let length = 0;
+  for (const { segment } of new Intl.Segmenter().segment(line.trimEnd())) {
+    if (++length > LONGEST_TITLE) break;
+    title += segment;
+  }
+  return title;
+}

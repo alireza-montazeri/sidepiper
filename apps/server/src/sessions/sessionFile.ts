@@ -1,0 +1,79 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ProjectIdSchema, SessionHistorySchema } from '@sidepiper/protocol';
+import * as z from 'zod';
+import { isOffered, MODELS } from '../claude/models';
+import { parseJson } from '../parseJson';
+import { StartupError } from '../startupError';
+
+/** Everything that is kept of one conversation. It is "working" in here if the server stopped in the middle of a reply. */
+export const SavedSessionSchema = SessionHistorySchema.extend({
+  project: ProjectIdSchema,
+  /**
+   * Whether Claude Code has saved the conversation too. "likely" once it began to answer, because it saves the
+   * conversation about then. "surely" once it finished a reply, or said that it had the conversation.
+   */
+  knownToClaude: z.enum(['no', 'likely', 'surely']),
+  /** What the user saw of the last reply if it was cut off and Claude doesn't know it. Claude is told with the next message. */
+  lostText: z.string(),
+});
+
+export type SavedSession = z.infer<typeof SavedSessionSchema>;
+
+const FILE = 'session.json';
+
+/** Finds every conversation in its own folder. One that can't be read is left alone, so that the owner can still save it. */
+export function loadSessions(folder: string): SavedSession[] {
+  let names: string[];
+  try {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    names = readdirSync(folder);
+  } catch (error) {
+    throw new StartupError(
+      `Couldn't open the conversations in ${folder} (${reasonOf(error)}). Check that this user owns that folder, or choose another one with --data.`,
+    );
+  }
+  return names.flatMap((name) => loadSession(join(folder, name), name) ?? []);
+}
+
+function loadSession(folder: string, id: string): SavedSession | undefined {
+  const file = join(folder, FILE);
+  // Either there never was a conversation here, or it was deleted and something else stayed behind.
+  if (!existsSync(file)) return undefined;
+  const saved = SavedSessionSchema.safeParse(parseJson(readIfPossible(file)));
+  if (saved.success && saved.data.session.id === id) return withOfferedModel(saved.data);
+  // Not a word about what is wrong with it, because that would quote the conversation.
+  console.warn(`Left out a conversation, because its file is damaged or can't be read: ${file}. Restore it from a backup, or delete it.`);
+  return undefined;
+}
+
+/** The model becomes an argument for Claude, and one that an older version offered may be gone. */
+function withOfferedModel(saved: SavedSession): SavedSession {
+  const { session } = saved;
+  return isOffered(session.model) ? saved : { ...saved, session: { ...session, model: MODELS[0] } };
+}
+
+function readIfPossible(file: string): string {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+export function saveSession(folder: string, session: SavedSession): void {
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const file = join(folder, FILE);
+  // Written next to it first, so that a crash halfway leaves the last whole version. Renaming replaces it in one go.
+  writeFileSync(`${file}.new`, JSON.stringify(session), { mode: 0o600, flush: true });
+  renameSync(`${file}.new`, file);
+}
+
+/** Without this file the conversation doesn't exist any more, whatever else is still in its folder. */
+export function deleteSession(folder: string): void {
+  rmSync(join(folder, FILE), { force: true });
+}
+
+export function reasonOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

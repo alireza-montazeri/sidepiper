@@ -7,6 +7,8 @@ import { listen, type ListeningAddress } from './http/listen';
 import type { ServerOptions } from './options';
 import { eventsRoute } from './routes/events';
 import { healthRoute } from './routes/health';
+import { sessionRoutes } from './routes/sessions';
+import { Sessions } from './sessions/sessions';
 
 export interface RunningServer extends ListeningAddress {
   readonly events: EventStreams;
@@ -17,10 +19,15 @@ export interface RunningServer extends ListeningAddress {
 export async function startServer({ host, port, dataDir, claude }: ServerOptions): Promise<RunningServer> {
   const claudeStatus = new ClaudeStatusCheck(claude, dataDir);
   const events = new EventStreams();
-  const api = {
-    accessKey: loadAccessKey(dataDir),
-    routes: [healthRoute(claudeStatus), eventsRoute(events)],
-  };
+  const accessKey = loadAccessKey(dataDir);
+  const sessions = new Sessions({
+    program: claude,
+    dataDir,
+    publish: (project, event) => {
+      events.publish(project, event);
+    },
+  });
+  const api = { accessKey, routes: [healthRoute(claudeStatus), eventsRoute(events, sessions), ...sessionRoutes(sessions)] };
   const http = createServer((request, response) => void answerRequest(api, request, response));
   const address = await listen(http, host, port);
 
@@ -32,7 +39,7 @@ export async function startServer({ host, port, dataDir, claude }: ServerOptions
       events.stop();
       const closed = new Promise((resolve) => http.close(resolve));
       http.closeAllConnections();
-      await closed;
+      await Promise.all([closed, sessions.close()]);
     },
   };
 }

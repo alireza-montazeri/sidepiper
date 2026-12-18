@@ -1,5 +1,6 @@
 import type { Billing, ClaudeStatus } from '@sidepiper/protocol';
 import * as z from 'zod';
+import { parseJson } from '../parseJson';
 import { askClaude } from './askClaude';
 import type { ClaudeProgram } from './claudeProgram';
 
@@ -81,13 +82,5 @@ function billingOf({ authMethod, subscriptionType }: z.infer<typeof SignInSchema
       return 'apiKey';
     default:
       return 'other';
-  }
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
   }
 }

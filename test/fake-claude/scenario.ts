@@ -9,10 +9,46 @@ export interface Scenario {
    * hangs: never answers anything.
    */
   readonly fault?: 'notJson' | 'otherFormat' | 'hangs';
+  /** What Claude does after each message. Looked up again for every message. */
+  readonly reply?: readonly Step[];
+  /** slow: holds before it says that it is ready. crashesAfterSaving: ends before that, but already knows the message. */
+  readonly start?: 'slow' | 'crashesAfterSaving';
+  /** Reported instead of the tools that were asked for. */
+  readonly tools?: readonly string[];
+  readonly ignoresInterrupts?: boolean;
+  /** Takes longer to end than a new one takes to start. */
+  readonly endsSlowly?: boolean;
+  /** Saves the conversation only when the reply ends. Claude Code may not have written it yet right after its first text. */
+  readonly savesLate?: boolean;
+  /** One of the two things that keep Claude from reading a file named in a message, switched off. */
+  readonly brokenFileBlock?: 'setting' | 'rule';
 }
+
+/**
+ * One thing that happens during a reply. A text that is still open at the end, or before a search, is finished first.
+ *
+ * write: the next piece of text. search: one web search. hold: waits for `goOn`, or for an interrupt.
+ * retry: the connection to Anthropic failed, so an open text starts over. error: Claude gives up with this message.
+ * print: a line as it is, or the start of one that never ends. crash: the program ends in the middle.
+ */
+export type Step =
+  | { readonly write: string }
+  | { readonly search: string }
+  | { readonly error: string }
+  | { readonly print: string; readonly isUnended?: boolean }
+  | 'hold'
+  | 'retry'
+  | 'crash';
 
 /** One start of the fake Claude. */
 export interface Call {
   readonly pid: number;
   readonly args: readonly string[];
+}
+
+/** One question that Claude would have sent to Anthropic. */
+export interface Asked {
+  readonly model: string;
+  /** Everything Claude still knew, oldest first, such as "user: Hello" and "assistant: Hi". */
+  readonly known: readonly string[];
 }

@@ -15,7 +15,7 @@ test('a new stream starts with hello at once', async () => {
   expect(await stream.next()).toEqual({ type: 'hello', sessions: [], unansweredCallIds: [] });
 });
 
-/** No other event exists yet, so the tests tell these apart by the call they name. */
+/** The tests tell these apart by the call they name. */
 function eventNaming(callId: string): ServerEvent {
   return { type: 'hello', sessions: [], unansweredCallIds: [callId] };
 }
@@ -74,4 +74,26 @@ test('a client that goes away is forgotten, and the others still get their event
     return write.mock.calls.length === 1;
   });
   expect(await here.next()).toEqual(FOR_ONE);
+});
+
+test('a client that stops reading is cut off and can come back, while another misses nothing', async () => {
+  const server = await startTestServer();
+  const slow = await openStream(server, 'project-one');
+  const quick = await openStream(server, 'project-one');
+  await slow.next();
+  await quick.next();
+  const megabyte = 'a'.repeat(1024 * 1024);
+  const revs = Array.from({ length: 120 }, (_, index) => index + 1);
+
+  for (const rev of revs) {
+    const event: ServerEvent = { type: 'delta', sessionId: '11111111-1111-4111-8111-111111111111', rev, text: megabyte, startsOver: false };
+    server.events.publish('project-one', event);
+    expect(await quick.next()).toEqual(event);
+  }
+
+  const readAll = async () => {
+    for (const rev of revs) expect(await slow.next()).toMatchObject({ rev });
+  };
+  await expect(readAll()).rejects.toThrow(/aborted|reset|ended/);
+  expect(await (await openStream(server, 'project-one')).next()).toMatchObject({ type: 'hello' });
 });
