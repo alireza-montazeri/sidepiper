@@ -4,6 +4,7 @@ import { openProject } from './project';
 import { SavedConversation } from './savedConversation';
 import { SavedServer } from './savedServer';
 import { SidePiper } from './sidePiper';
+import { isThisComputer } from './thisComputer';
 
 /** Returns at once. VS Code waits for this while it starts, so nothing slow may hold it up. */
 export function activate(context: vscode.ExtensionContext): void {
@@ -69,11 +70,6 @@ async function openLink(url: string): Promise<void> {
     if (answer !== 'Open') return;
   }
   await vscode.env.openExternal(vscode.Uri.parse(url, true));
-}
-
-/** As VS Code decides it, and a little more: it is only a question too many. */
-function isThisComputer(host: string): boolean {
-  return host === 'localhost' || host.endsWith('.localhost') || host === '0.0.0.0' || host === '[::1]' || host.startsWith('127.');
 }
 
 /** Asks first, because the user may not have the key any more. */
