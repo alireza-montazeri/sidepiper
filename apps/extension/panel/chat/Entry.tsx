@@ -1,6 +1,7 @@
 import type { HistoryItem } from '@sidepiper/protocol';
 import { memo } from 'react';
 import { ErrorIcon } from '../shared/icons';
+import { Markdown } from './Markdown';
 
 const SPEAKERS = { user: 'You', assistant: 'Claude' } as const;
 
@@ -14,7 +15,8 @@ export const Entry = memo(function Entry({ item, id }: { readonly item: HistoryI
           <p id={id} className="speaker">
             {SPEAKERS[item.kind]}
           </p>
-          <div className="text">{item.text}</div>
+          {/* What the user typed is shown as typed. */}
+          <div className="text">{item.kind === 'assistant' ? <Markdown text={item.text} /> : item.text}</div>
         </article>
       );
     case 'note':

@@ -50,7 +50,8 @@
 }
 
 .entry.assistant .text {
-  white-space: pre-wrap;
+  /* A reply that is wider than the panel scrolls inside its own boxes. */
+  min-width: 0;
 }
 
 .entry.note {
@@ -125,4 +126,134 @@
   justify-self: end;
   width: auto;
   min-width: 80px;
+}
+
+.plain-text {
+  white-space: pre-wrap;
+}
+
+/* Claude's Markdown. Lines and backgrounds are the ones VS Code uses for Markdown in its own views. */
+.markdown {
+  --rule: var(--vscode-textSeparator-foreground, var(--border));
+  display: flow-root;
+}
+
+.markdown > * + *,
+.markdown li > * + *,
+.markdown blockquote > * + * {
+  margin-top: 8px;
+}
+
+.markdown :is(h3, h4, h5, h6, ul, ol, blockquote, pre, table, hr) {
+  margin-bottom: 0;
+}
+
+.markdown :is(h3, h4, h5, h6) {
+  margin-top: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.markdown > :is(h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+
+.markdown h3 {
+  font-size: 1.25em;
+}
+
+.markdown h4 {
+  font-size: 1.1em;
+}
+
+.markdown :is(h5, h6) {
+  font-size: 1em;
+}
+
+.markdown :is(ul, ol) {
+  padding-left: 20px;
+}
+
+.markdown li.task {
+  list-style: none;
+}
+
+.markdown li.task > input {
+  margin: 0 6px 0 -18px;
+  vertical-align: middle;
+}
+
+.markdown blockquote {
+  margin-left: 0;
+  margin-right: 0;
+  padding: 2px 8px;
+  border-left: 3px solid var(--vscode-textBlockQuote-border);
+  background: var(--vscode-textBlockQuote-background);
+}
+
+.markdown code {
+  padding: 1px 3px;
+  border-radius: var(--radius);
+  background: var(--vscode-textCodeBlock-background);
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.95em;
+}
+
+.markdown pre.code-block,
+.markdown .scroll-box {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.markdown pre.code-block {
+  margin-left: 0;
+  margin-right: 0;
+  padding: 8px;
+  border-radius: var(--radius);
+  background: var(--vscode-textCodeBlock-background);
+  /* Code keeps its long lines. They scroll instead. */
+  overflow-wrap: normal;
+}
+
+.markdown pre.code-block code {
+  padding: 0;
+  background: none;
+}
+
+.markdown :is(pre.code-block, .scroll-box):focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.markdown table {
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+
+.markdown :is(th, td) {
+  padding: 3px 8px;
+  border: 1px solid var(--rule);
+  text-align: left;
+}
+
+.markdown th {
+  font-weight: 600;
+}
+
+.markdown .align-center {
+  text-align: center;
+}
+
+.markdown .align-right {
+  text-align: right;
+}
+
+.markdown hr {
+  border: none;
+  border-top: 1px solid var(--rule);
+}
+
+.markdown .image {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
 }

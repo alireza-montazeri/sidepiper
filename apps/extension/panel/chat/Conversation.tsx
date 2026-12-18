@@ -1,7 +1,9 @@
+import { useDeferredValue } from 'react';
 import { tell, usePanel } from '../host';
 import { ProblemText } from '../shared/ProblemText';
 import { Composer } from './Composer';
 import { Entry } from './Entry';
+import { Markdown } from './Markdown';
 
 /** The Chat tab: one conversation. Everything in it comes from the extension, which keeps it while the panel is hidden. */
 export function Conversation() {
@@ -51,12 +53,16 @@ export function Conversation() {
 
 /** The reply that Claude is writing right now. */
 function Writing({ text }: { readonly text: string }) {
+  // Words can arrive faster than the screen is drawn. Then React may skip the text in between.
+  const shown = useDeferredValue(text);
   return (
     <article className="entry assistant" aria-labelledby="entry-writing" aria-busy="true">
       <p id="entry-writing" className="speaker">
         Claude
       </p>
-      <div className="text">{text}</div>
+      <div className="text">
+        <Markdown text={shown} />
+      </div>
     </article>
   );
 }
