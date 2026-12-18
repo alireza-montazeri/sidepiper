@@ -3,7 +3,6 @@ import {
   MAX_SESSION_BYTES,
   MAX_SESSIONS,
   MAX_STORED_BYTES,
-  MAX_TEXT_BYTES,
   MAX_WORKING_SESSIONS,
   SendMessageSchema,
   StartSessionSchema,
@@ -16,6 +15,7 @@ import { parseBody } from '../http/parseBody';
 import { requireProject } from '../http/requireProject';
 import type { Exchange, Route } from '../http/route';
 import { sendJson } from '../http/sendJson';
+import { checkMessage } from '../sessions/message';
 import type { Session } from '../sessions/session';
 import type { Sessions } from '../sessions/sessions';
 
@@ -91,14 +91,12 @@ export function sessionRoutes(sessions: Sessions): Route[] {
       path: '/v1/sessions/:id/messages',
       handle(exchange) {
         const session = requireSession(exchange);
-        const { text, model } = parseBody(SendMessageSchema, exchange.body);
+        const { text, attachments, model } = parseBody(SendMessageSchema, exchange.body);
         if (model !== undefined) requireOffered(model);
-        if (Buffer.byteLength(text) > MAX_TEXT_BYTES) {
-          throw new HttpError(413, `This message is too long. The limit is ${MAX_TEXT_BYTES / 1024} KB of text. Shorten it, or send it in parts.`);
-        }
+        const message = checkMessage(text, attachments);
         requireRoomToKeep(session);
         requireRoomToWork(session);
-        session.send(text, model);
+        session.send(message, model);
         answerWith(exchange, session);
       },
     },

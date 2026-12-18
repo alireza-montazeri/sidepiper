@@ -7,8 +7,17 @@ export const KEEP_ALIVE_MS = 15_000;
 /** Counts every project on the server, because they all use the same Claude account. */
 export const MAX_WORKING_SESSIONS = 4;
 
-/** Typed text in one message, counted in UTF-8. More uses up the plan quickly, and Claude can't keep much more in mind. */
+/**
+ * Typed text and attached text files in one message together, counted in UTF-8. More uses up the plan quickly, and too
+ * much breaks a conversation for good: Claude refuses every later message in it.
+ */
 export const MAX_TEXT_BYTES = 500 * 1024;
+
+/** Files attached to one message. */
+export const MAX_ATTACHMENTS = 10;
+
+/** The name of an attached file, in UTF-16 code units as JavaScript counts them. The extension shortens a longer one before sending it. */
+export const MAX_ATTACHMENT_NAME = 100;
 
 /**
  * One conversation as saved. The server keeps it in memory and writes all of it again with every entry, so this keeps

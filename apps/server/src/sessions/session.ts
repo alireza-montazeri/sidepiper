@@ -7,6 +7,7 @@ import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { CHAT_TOOLS } from '../claude/conversationArguments';
 import { FORGOTTEN, inPlainWords, LOST_CLAUDE, STOPPED, UNREADABLE, unexpectedTools } from './problems';
+import type { Message } from './message';
 import { reasonOf } from './sessionFile';
 import { SessionRecord, type SessionRecordOptions } from './sessionRecord';
 
@@ -22,7 +23,7 @@ const STOP_LIMIT_MS = 5_000;
 
 /** What Claude is working on: from the user's message until the reply ended, one way or another. */
 interface Request {
-  readonly text: string;
+  readonly message: Message;
   /** Claude has reported for work. Before that, nothing it says is about this request. */
   isReady: boolean;
   /** Claude was started as if it knew the conversation, and as if it didn't. */
@@ -60,13 +61,13 @@ export class Session {
     return this.record.summary.status === 'working';
   }
 
-  send(text: string, model = this.record.summary.model): void {
+  send(message: Message, model = this.record.summary.model): void {
     clearTimeout(this.#idleTimer);
     if (model !== this.record.summary.model) this.#dismiss();
-    const request = { text, isReady: false, hasTriedBoth: false, waiting: [] };
+    const request = { message, isReady: false, hasTriedBoth: false, waiting: [] };
     this.#request = request;
-    this.record.beginRequest(text, model);
-    if (this.#claude) this.#claude.send(text, this.record.lostText);
+    this.record.beginRequest(message.text, model);
+    if (this.#claude) this.#claude.send(message, this.record.lostText);
     else void this.#start(request);
   }
 
@@ -133,7 +134,7 @@ export class Session {
     void claude.gone.then((ending) => {
       if (claude === this.#claude) this.#onGone(ending);
     });
-    claude.send(request.text, this.record.lostText);
+    claude.send(request.message, this.record.lostText);
   }
 
   #startClaude(): ClaudeProcess | undefined {

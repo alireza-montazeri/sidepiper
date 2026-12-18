@@ -40,11 +40,30 @@ export const StartSessionSchema = z.strictObject({
   model: z.string().optional(),
 });
 
-export const SendMessageSchema = z.strictObject({
-  text: z.string().refine((text) => text.trim() !== '', { error: 'The message is empty. Write something, then send it.' }),
-  /** Counts from this message on. The conversation keeps its model if this is missing. */
-  model: z.string().optional(),
-});
+/** The kinds of picture Claude can look at. */
+export const PictureTypeSchema = z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+
+/**
+ * A file that goes with a message. The server checks each name and what each file holds, and one that isn't right
+ * refuses the whole message.
+ */
+export const AttachmentSchema = z.discriminatedUnion('kind', [
+  /** "data" holds the picture in base64. */
+  z.strictObject({ kind: z.literal('picture'), name: z.string(), type: PictureTypeSchema, data: z.string() }),
+  /** Already read as text by the extension, whatever encoding the file had. */
+  z.strictObject({ kind: z.literal('text'), name: z.string(), text: z.string() }),
+]);
+
+export const SendMessageSchema = z
+  .strictObject({
+    /** May be empty if files are attached. */
+    text: z.string(),
+    /** Claude gets them before the text, in this order. */
+    attachments: z.array(AttachmentSchema).optional(),
+    /** Counts from this message on. The conversation keeps its model if this is missing. */
+    model: z.string().optional(),
+  })
+  .refine(({ text, attachments = [] }) => text.trim() !== '' || attachments.length > 0, { error: 'The message is empty. Write something, then send it.' });
 
 /** The answer to starting a conversation, to a message, and to a stop. */
 export const SessionAnswerSchema = z.object({ session: SessionSummarySchema });
@@ -64,5 +83,7 @@ export type SessionSummary = z.infer<typeof SessionSummarySchema>;
 export type HistoryItem = z.infer<typeof HistoryItemSchema>;
 export type StartSession = z.infer<typeof StartSessionSchema>;
 export type SendMessage = z.infer<typeof SendMessageSchema>;
+export type PictureType = z.infer<typeof PictureTypeSchema>;
+export type Attachment = z.infer<typeof AttachmentSchema>;
 export type SessionAnswer = z.infer<typeof SessionAnswerSchema>;
 export type SessionHistory = z.infer<typeof SessionHistorySchema>;

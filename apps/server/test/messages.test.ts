@@ -146,7 +146,6 @@ test('a Claude with more tools than web search is stopped before it answers', as
 
 test.each([
   ['without text', { text: ' \n' }, /empty.*write something/i],
-  ['with attachments', { text: 'Look at this', attachments: [] }, /"attachments".*update/i],
   ['for a model that is not offered', { text: 'Hi', model: 'gpt' }, /"gpt".*choose another/i],
   ['that is not an object', ['Hi'], /damaged.*try again/i],
 ])('a message %s is refused with what to do, and changes nothing', async (_description, body, reason) => {

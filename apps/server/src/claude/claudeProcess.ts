@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import type { Message, MessageFile } from '../sessions/message';
 import { readClaudeOutput, type ClaudeOutput } from './claudeOutput';
 import type { ClaudeProgram } from './claudeProgram';
 import { CONVERSATION_ENVIRONMENT, conversationArguments, type ConversationStart } from './conversationArguments';
@@ -24,6 +25,15 @@ export interface ClaudeEnding {
 /** The user may well refer to it, for example with "go on". */
 function aboutLostText(lostText: string): string {
   return `Your last reply was cut off, and you no longer know what it said. The user could read this much of it:\n\n${lostText}`;
+}
+
+/** Each file comes with its name, so that the user can refer to it. */
+function partsOf(file: MessageFile): object[] {
+  if (file.kind === 'text') return [{ type: 'text', text: `File "${file.name}":\n\n${file.text}` }];
+  return [
+    { type: 'text', text: `Picture "${file.name}":` },
+    { type: 'image', source: { type: 'base64', media_type: file.type, data: file.bytes.toString('base64') } },
+  ];
 }
 
 /** One running Claude, holding one conversation. */
@@ -56,11 +66,15 @@ export class ClaudeProcess {
 
   /**
    * Claude Code runs a message that begins with "/" as a command, such as "/clear", which makes Claude forget everything.
-   * The empty line in front turns it into text. It has to be in front of the last part, whatever comes before that.
+   * The empty line in front turns it into text. With a file attached it was seen to look at other parts too, so no part
+   * starts with "/": each file comes after a line with its name.
    */
-  send(typed: string, lostText: string): void {
-    const content = [{ type: 'text', text: `\n${typed}` }];
-    if (lostText !== '') content.unshift({ type: 'text', text: aboutLostText(lostText) });
+  send({ text, files }: Message, lostText: string): void {
+    const content: object[] = [];
+    if (lostText !== '') content.push({ type: 'text', text: aboutLostText(lostText) });
+    for (const file of files) content.push(...partsOf(file));
+    // Anthropic refuses a text that is only spaces.
+    if (text.trim() !== '' || files.length === 0) content.push({ type: 'text', text: `\n${text}` });
     this.#write({ type: 'user', message: { role: 'user', content } });
   }
 
