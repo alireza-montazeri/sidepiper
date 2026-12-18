@@ -22,7 +22,7 @@ const DrawnSchema = z.object({ conversationId: z.string(), from: z.number().int(
 type Drawn = z.infer<typeof DrawnSchema>;
 
 /** Until the extension has said otherwise. It always does with its first message. */
-const NO_DRAFT: DraftView = { key: 'new', text: '', textRevision: 0 };
+const NO_DRAFT: DraftView = { key: 'new', text: '', textRevision: 0, files: [], lostFiles: [] };
 
 /**
  * The Chat tab: one conversation. Everything in it comes from the extension, which keeps it while the panel is hidden.

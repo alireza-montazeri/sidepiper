@@ -2,6 +2,8 @@ import {
   MAX_ATTACHMENT_NAME,
   MAX_ATTACHMENTS,
   MAX_TEXT_BYTES,
+  PICTURE_NAMES,
+  pictureTypeOf,
   type Attachment,
   type PictureType,
 } from '@sidepiper/protocol';
@@ -17,16 +19,6 @@ export interface Message {
   readonly text: string;
   readonly files: readonly MessageFile[];
 }
-
-const PICTURE_KINDS: Record<PictureType, { readonly name: string; readonly matches: (bytes: Buffer) => boolean }> = {
-  'image/png': { name: 'PNG', matches: (bytes) => bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
-  'image/jpeg': { name: 'JPEG', matches: (bytes) => bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff },
-  'image/gif': { name: 'GIF', matches: (bytes) => /^GIF8[79]a$/.test(bytes.subarray(0, 6).toString('latin1')) },
-  'image/webp': {
-    name: 'WebP',
-    matches: (bytes) => bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP',
-  },
-};
 
 /**
  * A name goes to Claude in quotes, next to the file. A quote or a line break in it could make the rest look like
@@ -76,9 +68,8 @@ function checkFile(attachment: Attachment): MessageFile {
     throw new HttpError(400, `"${name}" arrived damaged. Attach it again, then send your message again.`);
   }
   const bytes = Buffer.from(data, 'base64');
-  const kind = PICTURE_KINDS[type];
-  if (!kind.matches(bytes)) {
-    throw new HttpError(400, `"${name}" isn't a ${kind.name} picture, or it is damaged. Attach it again, or a screenshot of it instead.`);
+  if (pictureTypeOf(bytes) !== type) {
+    throw new HttpError(400, `"${name}" isn't a ${PICTURE_NAMES[type]} picture, or it is damaged. Attach it again, or a screenshot of it instead.`);
   }
   return { kind: 'picture', name, type, bytes };
 }

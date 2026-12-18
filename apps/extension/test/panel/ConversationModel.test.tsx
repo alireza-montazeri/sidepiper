@@ -110,7 +110,8 @@ test('a last choice that the server no longer offers gives way to its first mode
   await until(() => screen.queryByRole('combobox', { name: 'Model' }) !== null && picker().value !== '');
 
   expect(picker().value).toBe('sonnet');
-  expect(screen.getByRole('status').textContent).toMatch(/Opus isn't offered by your server any more\. New conversations use Sonnet/);
+  const note = screen.getAllByRole('status').find(({ textContent }) => textContent.includes('Opus'));
+  expect(note?.textContent).toMatch(/Opus isn't offered by your server any more\. New conversations use Sonnet/);
   await typeReady(user, 'Hello');
   await user.keyboard('{Enter}');
   expect((await server.next('POST', '/v1/sessions')).body).toEqual({ project: 'project-one', mode: 'chat', model: 'sonnet' });

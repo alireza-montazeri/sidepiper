@@ -3,7 +3,7 @@
  *
  * The panel is built for a browser, so this file can't import anything from Node.js or VS Code.
  */
-import { HistoryItemSchema, LastRequestSchema } from '@sidepiper/protocol';
+import { AttachmentSchema, HistoryItemSchema, LastRequestSchema, MAX_ATTACHMENTS, PictureTypeSchema } from '@sidepiper/protocol';
 import * as z from 'zod';
 
 /** What happened, and what to do about it. Never a raw error code. */
@@ -95,6 +95,17 @@ const ChatViewSchema = z.object({
   unofferedModel: z.string().nullable(),
 });
 
+/** Only the letters of base64, so that it can go into a data address as it is. */
+const Base64Schema = z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/);
+
+/** A file attached to the unsent message. A picture comes with what it holds, so that the panel can show it small. */
+const DraftFileSchema = z.discriminatedUnion('kind', [
+  /** The extension has checked that it is the kind of picture it says. */
+  z.object({ kind: z.literal('picture'), id: z.string(), name: z.string(), type: PictureTypeSchema, size: z.int(), data: Base64Schema }),
+  /** The size is that of the text as it is sent, in UTF-8. */
+  z.object({ kind: z.literal('text'), id: z.string(), name: z.string(), size: z.int() }),
+]);
+
 /**
  * The unsent message of one conversation. The extension keeps it, so that it survives hiding the panel and switching to
  * another conversation. It comes in a message part of its own, because it can be large.
@@ -108,6 +119,10 @@ const DraftViewSchema = z.object({
    * until then, because the extension may not have heard of the last key that was pressed yet.
    */
   textRevision: z.int(),
+  /** Kept while VS Code runs. They stay until the server has accepted the message, as the text does. */
+  files: z.array(DraftFileSchema),
+  /** Of files that were attached before VS Code closed. They weren't kept, so they have to be attached again. */
+  lostFiles: z.array(z.string()),
 });
 
 /**
@@ -151,6 +166,9 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('tryAgain') }),
   /** What is typed now, in the message box of this conversation. */
   z.object({ type: z.literal('draft'), key: z.string().max(100), text: z.string() }),
+  /** Files the panel has read and checked, for the message box of this conversation. */
+  z.object({ type: z.literal('attach'), key: z.string().max(100), files: z.array(AttachmentSchema).max(MAX_ATTACHMENTS) }),
+  z.object({ type: z.literal('detach'), key: z.string().max(100), id: z.string().max(100) }),
   /** Applies from the next message of this conversation, and to new ones. */
   z.object({ type: z.literal('chooseModel'), key: z.string().max(100), model: z.string().max(100) }),
   /** The panel names each message, so that it can tell when the extension has it. */
@@ -173,6 +191,7 @@ export type SendView = z.infer<typeof SendViewSchema>;
 export type ListedConversation = z.infer<typeof ListedConversationSchema>;
 export type ChatView = z.infer<typeof ChatViewSchema>;
 export type DraftView = z.infer<typeof DraftViewSchema>;
+export type DraftFile = z.infer<typeof DraftFileSchema>;
 export type PanelState = z.infer<typeof PanelStateSchema>;
 export type EntriesChange = z.infer<typeof EntriesSchema>;
 export type ExtensionMessage = z.infer<typeof ExtensionMessageSchema>;

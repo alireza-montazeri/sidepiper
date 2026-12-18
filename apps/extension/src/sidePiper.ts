@@ -117,6 +117,12 @@ export class SidePiper {
       case 'draft':
         this.#chat.type(data.key, data.text);
         break;
+      case 'attach':
+        this.#chat.attach(data.key, data.files);
+        break;
+      case 'detach':
+        this.#chat.detach(data.key, data.id);
+        break;
       case 'chooseModel':
         this.#chat.chooseModel(data.key, data.model);
         break;

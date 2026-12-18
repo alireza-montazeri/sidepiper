@@ -454,3 +454,112 @@
   color: var(--vscode-descriptionForeground);
   font-size: var(--small-text);
 }
+
+.composer .problems {
+  display: grid;
+  gap: 6px;
+}
+
+/* The files that go with the next message. */
+.attached {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attached li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 2px 2px 4px;
+  border: 1px solid var(--vscode-input-border, var(--border));
+  border-radius: var(--radius);
+  background: var(--vscode-input-background);
+  font-size: var(--small-text);
+}
+
+.attached img {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  object-fit: cover;
+}
+
+/* A page, drawn with lines, for a text file. */
+.attached .text-mark {
+  flex: none;
+  width: 12px;
+  height: 16px;
+  border: 1px solid var(--vscode-descriptionForeground);
+  border-radius: 1px;
+}
+
+.attached .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attached .size {
+  flex: none;
+  color: var(--vscode-descriptionForeground);
+}
+
+.attached .remove {
+  flex: none;
+  width: auto;
+  min-height: 20px;
+  padding: 0 6px;
+}
+
+.composer-actions {
+  flex-wrap: wrap;
+}
+
+.composer-actions select {
+  flex: 1 1 0;
+}
+
+/* The file window opens from the input inside, which stays in the order of the keyboard. */
+.attach-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 26px;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 1px solid var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
+  border-radius: var(--radius);
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+  font-size: var(--small-text);
+  cursor: pointer;
+}
+
+.attach-button:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+  outline: 1px dashed var(--vscode-contrastActiveBorder);
+  outline-offset: 2px;
+}
+
+.attach-button:focus-within {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}
+
+.attach-button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.composer-hint {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}

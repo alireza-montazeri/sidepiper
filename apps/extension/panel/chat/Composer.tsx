@@ -1,16 +1,18 @@
 import { MAX_TEXT_BYTES } from '@sidepiper/protocol';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ChatView, DraftView, Problem } from '../../src/panel/messages';
 import { tell } from '../host';
 import { ErrorIcon } from '../shared/icons';
 import { ProblemText } from '../shared/ProblemText';
+import { AttachedFiles } from './AttachedFiles';
+import { readFiles, type Picked } from './attachments';
 import { describeModel, nameModel } from './models';
 
 const PROBLEM_ID = 'message-problem';
 
 const TOO_LONG: Problem = {
   summary: 'This message is too long.',
-  nextStep: `The limit is ${MAX_TEXT_BYTES / 1024} KB of text. Shorten it, or send it in parts.`,
+  nextStep: `The limit is ${MAX_TEXT_BYTES / 1024} KB of text, attached text files included. Shorten it, or send it in parts.`,
   field: null,
 };
 
@@ -34,6 +36,11 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
   const [textRevision, setTextRevision] = useState(draft.textRevision);
   /** A message that the extension hasn't mentioned yet. Until then it may not have read it. */
   const [unheardId, setUnheardId] = useState<string | null>(null);
+  /** Files that were refused, and why. The others are attached. */
+  const [refusals, setRefusals] = useState<readonly Problem[]>([]);
+  /** For a screen reader: what was just added or removed. */
+  const [filesSaid, setFilesSaid] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
 
   if (draft.textRevision !== textRevision) {
     setTextRevision(draft.textRevision);
@@ -43,8 +50,10 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
 
   const isSending = unheardId !== null || chat.send?.status === 'sending';
   const isWorking = chat.conversation?.status === 'working';
-  const isTooLong = byteLength(text) > MAX_TEXT_BYTES;
-  const canSend = isConnected && !isWorking && !isSending && !isTooLong && text.trim() !== '';
+  const { files } = draft;
+  const textFileBytes = files.reduce((total, file) => total + (file.kind === 'text' ? file.size : 0), 0);
+  const isTooLong = byteLength(text) + textFileBytes > MAX_TEXT_BYTES;
+  const canSend = isConnected && !isWorking && !isSending && !isTooLong && (text.trim() !== '' || files.length > 0);
   const send = () => {
     if (!canSend) return;
     const id = crypto.randomUUID();
@@ -53,20 +62,66 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
     onSend();
   };
   const mode = isSending ? 'sending' : isWorking ? (chat.isStopping ? 'stopping' : 'stop') : 'send';
-  const problem = isTooLong ? TOO_LONG : chat.send?.status === 'failed' ? chat.send.problem : null;
+  const sendProblem = isTooLong ? TOO_LONG : chat.send?.status === 'failed' ? chat.send.problem : null;
+  const problems = [...refusals, ...(sendProblem ? [sendProblem] : [])];
+
+  const attach = async (picked: readonly Picked[]) => {
+    if (picked.length === 0) return;
+    const read = await readFiles(picked);
+    setRefusals(read.problems);
+    if (read.files.length === 0) return;
+    tell({ type: 'attach', key: draft.key, files: read.files });
+    setFilesSaid(`Added ${listed(read.files.map(({ name }) => name))}.`);
+  };
 
   return (
-    <div className="composer">
+    <div
+      className="composer"
+      // VS Code keeps a drop for itself unless Shift is held, and then the panel isn't told about the drag at all.
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        // Each item can only be asked during the drop itself.
+        const picked = Array.from(event.dataTransfer.items).flatMap((item) => {
+          const file = item.kind === 'file' ? item.getAsFile() : null;
+          return file ? [{ file, isFolder: item.webkitGetAsEntry()?.isDirectory === true }] : [];
+        });
+        void attach(picked);
+      }}
+    >
       {/* Always there, because a screen reader only announces what changes inside it. */}
       <div id={PROBLEM_ID} role="alert">
-        {problem && (
+        {problems.length > 0 && (
           <>
             <ErrorIcon />
-            <ProblemText problem={problem} />
+            <div className="problems">
+              {problems.map((problem, index) => (
+                <ProblemText key={index} problem={problem} />
+              ))}
+            </div>
           </>
         )}
       </div>
+      <AttachedFiles
+        files={files}
+        onRemove={
+          isSending
+            ? null
+            : (file) => {
+                tell({ type: 'detach', key: draft.key, id: file.id });
+                setFilesSaid(`Removed ${file.name}.`);
+              }
+        }
+        afterLast={() => box.current?.focus()}
+      />
+      <div className="visually-hidden" role="status" aria-label="Files">
+        {filesSaid}
+      </div>
       <textarea
+        ref={box}
         aria-label="Message to Claude"
         placeholder="Ask Claude"
         value={text}
@@ -76,10 +131,17 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
         rows={2}
         spellCheck
         aria-invalid={isTooLong}
-        aria-describedby={problem ? PROBLEM_ID : undefined}
+        aria-describedby={problems.length > 0 ? PROBLEM_ID : undefined}
         onChange={(event) => {
           setText(event.target.value);
           tell({ type: 'draft', key: draft.key, text: event.target.value });
+        }}
+        onPaste={(event) => {
+          // Excel and Word put a picture of what was copied next to its text, and the text is what the user wants.
+          const { clipboardData } = event;
+          if (clipboardData.getData('text/plain') !== '' || clipboardData.files.length === 0) return;
+          event.preventDefault();
+          void attach(Array.from(clipboardData.files, (file) => ({ file, isFolder: false })));
         }}
         onKeyDown={(event) => {
           // An Enter that confirms a word in an input method, as for Japanese or Chinese, belongs to that word.
@@ -89,6 +151,23 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
         }}
       />
       <div className="composer-actions">
+        <label className="attach-button" aria-disabled={isSending}>
+          <input
+            type="file"
+            multiple
+            className="visually-hidden"
+            aria-label="Attach files"
+            aria-describedby="drop-hint"
+            disabled={isSending}
+            onChange={(event) => {
+              const picked = Array.from(event.target.files ?? [], (file) => ({ file, isFolder: false }));
+              // So that the same file can be picked again.
+              event.target.value = '';
+              void attach(picked);
+            }}
+          />
+          Attach
+        </label>
         <ModelPicker chat={chat} draftKey={draft.key} isSending={isSending} />
         {/* Not "disabled", which would take the keyboard focus away. */}
         <button
@@ -104,6 +183,14 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
           {LABELS[mode]}
         </button>
       </div>
+      <p id="drop-hint" className="composer-hint">
+        To drop files here, hold Shift.
+      </p>
+      {draft.lostFiles.length > 0 && (
+        <p className="composer-note">
+          VS Code closed before your message was sent, and files aren't kept: {listed(draft.lostFiles)}. Attach them again.
+        </p>
+      )}
       {/* Always there, because a screen reader only announces what changes inside it. */}
       <p className="composer-note" role="status">
         {chat.unofferedModel !== null && chat.model !== null && (
@@ -143,6 +230,11 @@ function ModelPicker({ chat: { models, model }, draftKey, isSending }: ModelPick
       ))}
     </select>
   );
+}
+
+/** "a, b and c". */
+function listed(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 }
 
 const encoder = new TextEncoder();

@@ -192,9 +192,8 @@ test('Stop shows that it is stopping until the reply has ended, with the keyboar
   const { server, conversation } = await openWorking();
   messageBox().focus();
 
-  // Past the model.
-  await user.tab();
-  await user.tab();
+  // Past Attach and the model.
+  for (let tabs = 0; tabs < 3; tabs++) await user.tab();
   expect(document.activeElement).toBe(mainButton());
   await user.keyboard('{Enter}');
   const stop = await server.next('POST', `/v1/sessions/${conversation.id}/stop`);

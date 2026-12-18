@@ -2,6 +2,7 @@ import {
   MAX_SESSION_BYTES,
   SessionAnswerSchema,
   SessionHistorySchema,
+  type Attachment,
   type HistoryItem,
   type ProjectId,
   type ServerEvent,
@@ -95,6 +96,7 @@ interface Sending {
   /** Given by the panel. */
   readonly id: string;
   readonly text: string;
+  readonly files: readonly Attachment[];
   /** How many entries were shown when it was sent. The message can only be after them. */
   readonly after: number;
   /** "unsure" means that no answer came, so only the history can tell whether it arrived. */
@@ -230,6 +232,19 @@ export class ChatControl {
     if (!this.#isSending) this.#drafts.type(key, text);
   }
 
+  /** Not while a message is on its way, because what is attached then goes with it. */
+  attach(key: string, files: readonly Attachment[]): void {
+    if (this.#isSending && key === this.#key) return;
+    this.#drafts.attach(key, files);
+    if (key === this.#key) this.#options.onDraft();
+  }
+
+  detach(key: string, id: string): void {
+    if (this.#isSending && key === this.#key) return;
+    this.#drafts.detach(key, id);
+    if (key === this.#key) this.#options.onDraft();
+  }
+
   /** Counts from the next message of that conversation, and for new conversations from now on. */
   chooseModel(key: string, model: string): void {
     if (!this.#models.includes(model)) return;
@@ -240,12 +255,13 @@ export class ChatControl {
 
   /** The key says which conversation the panel showed. A message for one that isn't open any more stays where it is. */
   async send(id: string, key: string, text: string): Promise<void> {
-    if (this.#isSending || key !== this.#key || text.trim() === '') return;
+    const files = this.#drafts.filesOf(key);
+    if (this.#isSending || key !== this.#key || (text.trim() === '' && files.length === 0)) return;
     const { project, request } = this.#options;
     this.#drafts.type(key, text);
     const model = this.#model;
     let shown = this.#shown;
-    const sending: Sending = { id, text, after: shown?.entries.length ?? 0, status: 'sending', problem: NOT_SENT };
+    const sending: Sending = { id, text, files, after: shown?.entries.length ?? 0, status: 'sending', problem: NOT_SENT };
     this.#sending = sending;
     this.#notice = null;
     this.#options.onChange();
@@ -267,7 +283,7 @@ export class ChatControl {
       const { session } = await request({
         method: 'POST',
         path: `/v1/sessions/${shown.id}/messages?project=${project}`,
-        body: { text, ...changed },
+        body: { text, ...(files.length > 0 && { attachments: files }), ...changed },
         answer: SessionAnswerSchema,
       });
       if (sending !== this.#sending) return;
@@ -478,7 +494,10 @@ export class ChatControl {
     const sending = this.#sending;
     const shown = this.#shown;
     if (sending?.status !== 'unsure' || !shown) return;
-    const hasArrived = shown.entries.slice(sending.after).some(({ kind, text }) => kind === 'user' && text === sending.text);
+    const names = sending.files.map(({ name }) => name).join('\n');
+    const hasArrived = shown.entries
+      .slice(sending.after)
+      .some((item) => item.kind === 'user' && item.text === sending.text && (item.attachments ?? []).map(({ name }) => name).join('\n') === names);
     if (hasArrived) this.#accept(sending, shown);
     else if (isFinal) sending.status = 'failed';
   }
