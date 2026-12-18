@@ -8,8 +8,11 @@ import { StartupError } from '../startupError';
 /** Everything that is kept of one conversation. It is "working" in here if the server stopped in the middle of a reply. */
 export const SavedSessionSchema = SessionHistorySchema.extend({
   project: ProjectIdSchema,
-  /** Whether Claude Code has most likely saved the conversation too. */
-  isKnownToClaude: z.boolean(),
+  /**
+   * Whether Claude Code has saved the conversation too. "likely" once it began to answer, because it saves the
+   * conversation about then. "surely" once it finished a reply, or said that it had the conversation.
+   */
+  knownToClaude: z.enum(['no', 'likely', 'surely']),
   /** What the user saw of the last reply if it was cut off and Claude doesn't know it. Claude is told with the next message. */
   lostText: z.string(),
 });

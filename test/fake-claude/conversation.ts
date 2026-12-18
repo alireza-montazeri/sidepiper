@@ -97,7 +97,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
     setTimeout(() => process.exit(0), readScenario(folder).endsSlowly === true ? 300 : 0);
   }
 
-  async function reply({ reply: steps = HELLO }: Scenario, message: string): Promise<void> {
+  async function reply({ reply: steps = HELLO, savesLate = false }: Scenario, message: string): Promise<void> {
     let isSaved = false;
     /** Claude Code saves the message only when the reply starts. Ended before that, it doesn't know the conversation. */
     const save = () => {
@@ -120,7 +120,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
       if (step === 'hold') await hold();
       if (interrupted) break;
       if (step === 'hold') continue;
-      save();
+      if (!savesLate) save();
       if (step === 'crash') {
         console.error('CRASH OUTPUT: something inside Claude broke');
         // Waits until everything before it has been written, because ending the process could cut that off.
@@ -146,6 +146,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
       } else if ('print' in step) {
         process.stdout.write(step.isUnended === true ? step.print : `${step.print}\n`);
       } else {
+        save();
         printAssistant([{ type: 'text', text: step.error }], { error: 'unknown', is_api_error_message: true });
         // Really labelled "success".
         print({ type: 'result', subtype: 'success', is_error: true, result: step.error, terminal_reason: 'api_error', session_id: id });

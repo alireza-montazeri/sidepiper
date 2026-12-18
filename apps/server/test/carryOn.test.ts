@@ -90,6 +90,22 @@ test('a conversation that Claude saved without getting to answer goes on from th
   expect((await claude.asked()).at(-1)?.known[0]).toContain('My number is 7');
 });
 
+test('a first reply that ended before Claude saved it goes on, and is not taken for a forgotten one', async () => {
+  const { claude, client, imitate } = await startChat({ savesLate: true, reply: [{ write: 'One ' }, 'crash'] });
+  const id = await client.start();
+  await client.say(id, 'Count');
+  await client.ended(id);
+  await imitate({});
+
+  await client.say(id, 'Go on');
+  await client.ended(id, 2);
+
+  const { session, history } = await client.load(id);
+  expect(session.lastRequest).toBe('completed');
+  expect(history.map(({ kind }) => kind)).toEqual(['user', 'assistant', 'error', 'user', 'assistant']);
+  expect((await claude.asked()).at(-1)?.known).toEqual([expect.stringMatching(/^user: .*cut off.*One \n\nGo on$/s)]);
+});
+
 test('a conversation that Claude has forgotten keeps its history, says so, and goes on', async () => {
   const chat = await startChat();
   const id = await chat.client.start();

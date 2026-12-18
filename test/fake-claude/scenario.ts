@@ -18,6 +18,8 @@ export interface Scenario {
   readonly ignoresInterrupts?: boolean;
   /** Takes longer to end than a new one takes to start. */
   readonly endsSlowly?: boolean;
+  /** Saves the conversation only when the reply ends. Claude Code may not have written it yet right after its first text. */
+  readonly savesLate?: boolean;
   /** One of the two things that keep Claude from reading a file named in a message, switched off. */
   readonly brokenFileBlock?: 'setting' | 'rule';
 }

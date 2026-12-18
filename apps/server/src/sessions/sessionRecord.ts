@@ -1,6 +1,8 @@
 import type { HistoryItem, LastRequest, ServerEvent, SessionHistory, SessionSummary } from '@sidepiper/protocol';
 import { deleteSession, reasonOf, saveSession, type SavedSession } from './sessionFile';
 
+type KnownToClaude = SavedSession['knownToClaude'];
+
 const LONGEST_TITLE = 60;
 
 /**
@@ -48,13 +50,13 @@ export class SessionRecord {
     return { session, history, partial, rev };
   }
 
-  /** Whether Claude Code has most likely saved this conversation. Only starting it shows whether that is true. */
-  get isKnownToClaude(): boolean {
-    return this.#saved.isKnownToClaude;
+  /** Whether Claude Code has saved this conversation. Only starting it shows whether that is true. */
+  get knownToClaude(): KnownToClaude {
+    return this.#saved.knownToClaude;
   }
 
-  set isKnownToClaude(isKnown: boolean) {
-    this.#saved.isKnownToClaude = isKnown;
+  set knownToClaude(known: KnownToClaude) {
+    this.#saved.knownToClaude = known;
   }
 
   get lostText(): string {
@@ -83,8 +85,8 @@ export class SessionRecord {
     const startsOver = this.#startsOver;
     this.#startsOver = false;
     this.#saved.partial = startsOver ? text : this.#saved.partial + text;
-    // Claude Code saves a new conversation just before the first text.
-    this.#saved.isKnownToClaude = true;
+    // Claude Code saves a new conversation about when the first text comes, but it may not have written it yet.
+    if (this.#saved.knownToClaude === 'no') this.#saved.knownToClaude = 'likely';
     this.#saved.lostText = '';
     this.#tell({ type: 'delta', text, startsOver });
   }

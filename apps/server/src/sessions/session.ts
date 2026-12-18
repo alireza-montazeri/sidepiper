@@ -142,7 +142,7 @@ export class Session {
     const { id, model } = this.record.summary;
     try {
       mkdirSync(cwd, { recursive: true, mode: 0o700 });
-      const claude = new ClaudeProcess(this.#program, { id, model, isKnown: this.record.isKnownToClaude }, cwd, (output) => {
+      const claude = new ClaudeProcess(this.#program, { id, model, isKnown: this.record.knownToClaude !== 'no' }, cwd, (output) => {
         // One that was ended can still have something to say.
         if (claude === this.#claude) this.#onOutput(output);
       });
@@ -163,8 +163,10 @@ export class Session {
       return;
     }
     request.hasTriedBoth = true;
-    if (this.record.isKnownToClaude) this.record.addNote(FORGOTTEN);
-    this.record.isKnownToClaude = !this.record.isKnownToClaude;
+    const known = this.record.knownToClaude;
+    // A conversation that Claude only likely had may never have been saved, and then nothing was forgotten.
+    if (known === 'surely') this.record.addNote(FORGOTTEN);
+    this.record.knownToClaude = known === 'no' ? 'surely' : 'no';
     void this.#start(request);
   }
 
@@ -235,9 +237,13 @@ export class Session {
           this.#claude?.finish();
           break;
         }
-        this.record.isKnownToClaude = true;
-        if (!output.isError) this.#end('completed');
-        else if (request.waiting.length > 0) this.#endStopped();
+        if (!output.isError) {
+          this.record.knownToClaude = 'surely';
+          this.#end('completed');
+          break;
+        }
+        if (this.record.knownToClaude === 'no') this.record.knownToClaude = 'likely';
+        if (request.waiting.length > 0) this.#endStopped();
         else this.#end('failed', { kind: 'error', text: output.text || GAVE_UP });
         break;
       case 'unreadable':
