@@ -246,3 +246,28 @@ test('New conversation starts again, and the next message goes to a new one', as
   const next = await acceptStart(server);
   expect(next.id).not.toBe(conversation.id);
 });
+
+test('a message to a conversation deleted elsewhere says so, keeps the text, and sending again starts a new one', async () => {
+  const user = userEvent.setup();
+  const { server, conversation, running } = await openRemembered([
+    { kind: 'user', text: 'Hi' },
+    { kind: 'assistant', text: 'Hello!' },
+  ]);
+  messageBox().focus();
+  await typeReady(user, 'Hello');
+  await user.keyboard('{Enter}');
+
+  (await server.next('POST', `/v1/sessions/${conversation.id}/messages`)).answer(404, {
+    error: "This conversation doesn't exist any more. Start a new one.",
+  });
+
+  await until(() => screen.queryByText(/no longer on the server/) !== null);
+  expect(alertText()).toContain('Send it again to start a new conversation.');
+  expect(messageBox().value).toBe('Hello');
+  expect(running.kept.conversation).toBeNull();
+
+  await user.keyboard('{Enter}');
+  const next = await acceptStart(server);
+  expect(next.id).not.toBe(conversation.id);
+  expect((await server.next('POST', `/v1/sessions/${next.id}/messages`)).body).toEqual({ text: 'Hello' });
+});

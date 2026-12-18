@@ -56,6 +56,13 @@ const GONE: Problem = {
   field: null,
 };
 
+/** Next to GONE, which says why. */
+const SENT_TO_GONE: Problem = {
+  summary: "Your message wasn't sent.",
+  nextStep: 'Send it again to start a new conversation.',
+  field: null,
+};
+
 const NOT_SENT: Problem = {
   summary: "Your message didn't reach the server.",
   nextStep: 'Send it again.',
@@ -172,6 +179,11 @@ export class ChatControl {
       if (error instanceof UnansweredError && shown === this.#shown && shown) {
         sending.status = 'unsure';
         void this.#load(shown);
+      } else if (error instanceof RefusedError && error.status === 404 && shown) {
+        // Otherwise each message after it would go to the same missing conversation.
+        this.#onGone(shown);
+        sending.status = 'failed';
+        sending.problem = SENT_TO_GONE;
       } else {
         sending.status = 'failed';
         sending.problem = problemOf(error);
