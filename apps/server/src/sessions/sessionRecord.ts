@@ -11,6 +11,9 @@ const LONGEST_TITLE = 60;
  */
 const REVS_SET_ASIDE = 10_000;
 
+/** While saving fails, every piece of text would write the whole file again and say so in the log. */
+const SAVE_RETRY_MS = 5_000;
+
 type WithoutNumber<Event> = Event extends { sessionId: string; rev: number } ? Omit<Event, 'sessionId' | 'rev'> : never;
 type Change = WithoutNumber<ServerEvent>;
 
@@ -31,6 +34,8 @@ export class SessionRecord {
   #startsOver = false;
   /** About what the file takes. The text Claude is still writing isn't counted until it is finished. */
   #storedBytes: number;
+  /** Set while saving fails: no change tries again before this time. */
+  #retryAt: number | undefined;
 
   constructor({ saved, folder, publish }: SessionRecordOptions) {
     this.#saved = saved;
@@ -142,25 +147,33 @@ export class SessionRecord {
 
   /** Saved first, so that nobody sees something that a crash could undo. */
   #commit(...changes: readonly Change[]): void {
-    this.#save();
+    this.#saveSoon();
     for (const change of changes) this.#tell(change);
   }
 
   #tell(change: Change): void {
     this.#saved.rev += 1;
-    if (this.#saved.rev > this.#revOnDisk) this.#save();
+    if (this.#saved.rev > this.#revOnDisk) this.#saveSoon();
     this.#publish({ ...change, sessionId: this.summary.id, rev: this.#saved.rev });
   }
 
-  /** A full disk must not end a conversation, so a failure is only reported to the owner. The next change tries again. */
+  #saveSoon(): void {
+    if (this.#retryAt === undefined || Date.now() >= this.#retryAt) this.#save();
+  }
+
+  /** A full disk must not end a conversation, so a failure is only reported to the owner, once until saving works again. */
   #save(rev = this.#saved.rev + REVS_SET_ASIDE): void {
     try {
       saveSession(this.#folder, { ...this.#saved, rev });
       this.#revOnDisk = rev;
+      this.#retryAt = undefined;
     } catch (error) {
-      console.error(
-        `Couldn't save a conversation (${reasonOf(error)}). It goes on, but is lost if the server stops now. Check that the disk has space and that this user owns that folder.`,
-      );
+      if (this.#retryAt === undefined) {
+        console.error(
+          `Couldn't save a conversation (${reasonOf(error)}). It goes on, and saving is tried again every few seconds, but what is new is lost if the server stops now. Check that the disk has space and that this user owns that folder.`,
+        );
+      }
+      this.#retryAt = Date.now() + SAVE_RETRY_MS;
     }
   }
 }

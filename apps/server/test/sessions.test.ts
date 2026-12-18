@@ -1,8 +1,8 @@
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ErrorAnswerSchema } from '@sidepiper/protocol';
-import { expect, test } from 'vitest';
-import { until } from '../../../test/support/clock';
+import { expect, test, vi } from 'vitest';
+import { controlClock, until } from '../../../test/support/clock';
 import { captureOutput } from './support/captureOutput';
 import { Client } from './support/client';
 import { runningClaudes, startChat } from './support/startChat';
@@ -112,6 +112,30 @@ test('a save that fails halfway keeps the last whole version, and the conversati
   expect(printed()).not.toContain('secret');
   const { client } = await chat.restart();
   expect((await client.load(id)).history).toEqual(history);
+});
+
+test('while saving fails, the owner is told once, and it is tried again a few seconds later', async () => {
+  controlClock();
+  const chat = await startChat({ reply: Array.from({ length: 20 }, () => ({ write: 'a' })) });
+  const id = await chat.client.start();
+  // Stopped properly, the file holds the exact revision number, so every change after this has to be saved.
+  const restarted = await chat.restart();
+  const blocker = join(restarted.dataDir, 'sessions', id, 'session.json.new');
+  await mkdir(blocker);
+  const printed = captureOutput();
+  const complaints = () => printed().match(/couldn't save/gi) ?? [];
+
+  await restarted.client.say(id, 'Hi');
+  await restarted.client.ended(id);
+  expect(complaints()).toHaveLength(1);
+
+  await rm(blocker, { recursive: true });
+  await vi.advanceTimersByTimeAsync(5_000);
+  await restarted.client.say(id, 'Again');
+  await restarted.client.ended(id, 2);
+  const { client } = await restarted.restartAfterCrash();
+  expect((await client.load(id)).history).toHaveLength(4);
+  expect(complaints()).toHaveLength(1);
 });
 
 // Windows ignores these permissions. The files get the ones of their folder there.
