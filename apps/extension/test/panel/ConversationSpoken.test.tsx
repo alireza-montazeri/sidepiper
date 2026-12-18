@@ -2,9 +2,9 @@
 import './support/fakeVsCode';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { settle, until } from '../../../../test/support/clock';
+import { controlClock, settle, until } from '../../../../test/support/clock';
 import { Conversation } from '../../panel/chat/Conversation';
-import { openRemembered, shownEntries, untilSame } from './support/onScreen';
+import { openRemembered, reconnect, shownEntries, untilSame } from './support/onScreen';
 
 afterEach(cleanup);
 
@@ -68,4 +68,21 @@ test('a reply of long runs of spaces is announced at once', async () => {
   await until(() => announced().length === 1);
   expect(announced()).toEqual(['Claude: a']);
   expect(performance.now() - start).toBeLessThan(250);
+});
+
+test('many entries that arrive together, as after a reconnect, are announced at once', async () => {
+  controlClock();
+  const { server, conversation } = await openRemembered([]);
+  const reply = '## Part\n\nSome **bold** and *italic* text with `code`.\n\n- one\n- two\n\n'.repeat(150);
+  conversation.miss(() => {
+    for (let index = 0; index < 200; index++) conversation.add({ kind: 'assistant', text: `Reply ${index}.\n\n${reply}` });
+  });
+  await reconnect(server);
+
+  const start = performance.now();
+  await server.answerLoad(conversation);
+  await until(() => announced().length > 0);
+  expect(performance.now() - start).toBeLessThan(250);
+  expect(announced()).toHaveLength(5);
+  expect(announced().at(-1)).toMatch(/^Claude: Reply 199\./);
 });

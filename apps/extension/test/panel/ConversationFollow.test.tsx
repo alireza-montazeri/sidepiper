@@ -4,9 +4,11 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import type { HistoryItem } from '@sidepiper/protocol';
 import { afterEach, beforeAll, expect, test } from 'vitest';
-import { settle, until } from '../../../../test/support/clock';
+import { controlClock, settle, until } from '../../../../test/support/clock';
 import { Conversation } from '../../panel/chat/Conversation';
-import { openRemembered, untilSame } from './support/onScreen';
+import { openSidePiper } from './support/openSidePiper';
+import { openRemembered, reconnect, serverShows, shownEntries, untilSame } from './support/onScreen';
+import { startScriptedServer } from './support/scriptedServer';
 
 afterEach(cleanup);
 
@@ -193,4 +195,75 @@ test('after the user scrolled up, a reply that grows while the Chat tab is hidde
 
   expect(scroller().scrollTop).toBe(100);
   await until(() => toNewest() !== null);
+});
+
+/** 120,000 characters, and the panel draws 50,000 at first. */
+const VERY_LONG_HISTORY: HistoryItem[] = Array.from({ length: 12 }, (_item, index) => ({
+  kind: index % 2 === 0 ? 'user' : 'assistant',
+  text: `Entry ${index}. ${'x'.repeat(9_990)}`,
+}));
+
+/** Like openRemembered, without waiting for every entry. */
+async function openVeryLong() {
+  const server = await startScriptedServer();
+  const conversation = server.conversation(VERY_LONG_HISTORY);
+  await openSidePiper(server, { remembered: conversation.id });
+  render(<Conversation />);
+  await server.answerLoad(conversation);
+  await until(() => shownEntries().length > 0);
+  return { server, conversation, newest: (count: number) => serverShows(conversation.contents()).slice(-count) };
+}
+
+const showEarlier = () => screen.queryByRole('button', { name: 'Show earlier messages' });
+
+test('a very long conversation opens with its newest entries, and draws earlier ones when asked', async () => {
+  const user = userEvent.setup();
+  const { newest } = await openVeryLong();
+  expect(shownEntries()).toEqual(newest(5));
+
+  await user.click(showEarlier() ?? document.body);
+  expect(shownEntries()).toEqual(newest(10));
+  await user.click(showEarlier() ?? document.body);
+  expect(shownEntries()).toEqual(newest(12));
+
+  expect(showEarlier()).toBeNull();
+  // The button is gone, and the keyboard focus would be nowhere.
+  expect(document.activeElement).toBe(scroller());
+});
+
+test('drawing earlier entries leaves the entries on screen where they were', async () => {
+  const user = userEvent.setup();
+  await openVeryLong();
+  scroller().scrollTop = 0;
+  const fromEnd = distanceToEnd();
+
+  await user.click(showEarlier() ?? document.body);
+
+  expect(scroller().scrollTop).toBeGreaterThan(0);
+  expect(distanceToEnd()).toBe(fromEnd);
+});
+
+test('a panel drawn again still shows the earlier entries the user asked for', async () => {
+  const user = userEvent.setup();
+  const { newest } = await openVeryLong();
+  await user.click(showEarlier() ?? document.body);
+
+  cleanup();
+  render(<Conversation />);
+  await until(() => shownEntries().length > 0);
+  expect(shownEntries()).toEqual(newest(10));
+});
+
+test('a very long conversation that comes back shorter, as after a server crash, shows its newest entries', async () => {
+  controlClock();
+  const { server, conversation } = await openVeryLong();
+  conversation.miss(() => {
+    conversation.history.splice(0, 9);
+    conversation.rev += 10;
+  });
+
+  await reconnect(server);
+  await server.answerLoad(conversation);
+
+  await untilSame(conversation);
 });

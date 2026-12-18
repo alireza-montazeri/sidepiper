@@ -25,6 +25,8 @@ export function useFollowing(conversationId: string | null, growth: string, isSh
   const [saved] = useState(() => SavedScrollSchema.nullable().catch(null).parse(loadDraft('scroll') ?? null));
   const toRestore = useRef<SavedScroll | null>(saved);
   const [isBehind, setIsBehind] = useState(false);
+  /** How far the end was below the top of the view, while entries are added above what is on screen. */
+  const endBelowTop = useRef<number | null>(null);
 
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -40,7 +42,9 @@ export function useFollowing(conversationId: string | null, growth: string, isSh
       isFollowing.current = restore?.following ?? true;
       if (restore && !restore.following) element.scrollTop = restore.top;
     }
-    if (isFollowing.current) element.scrollTop = element.scrollHeight;
+    if (endBelowTop.current !== null) element.scrollTop = element.scrollHeight - endBelowTop.current;
+    else if (isFollowing.current) element.scrollTop = element.scrollHeight;
+    endBelowTop.current = null;
     // Measured here as well, because text that grows moves the end without a scroll event.
     setIsBehind(!atEnd(element));
   }, [conversationId, growth, isShown]);
@@ -61,5 +65,11 @@ export function useFollowing(conversationId: string | null, growth: string, isSh
     setIsBehind(false);
   }, []);
 
-  return { scroller, isBehind: conversationId !== null && isBehind, onScroll, follow };
+  /** Call before entries are added above, so that what is on screen stays where it is. */
+  const keepPlace = useCallback(() => {
+    const element = scroller.current;
+    if (element) endBelowTop.current = element.scrollHeight - element.scrollTop;
+  }, []);
+
+  return { scroller, isBehind: conversationId !== null && isBehind, onScroll, follow, keepPlace };
 }

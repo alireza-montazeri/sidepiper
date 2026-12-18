@@ -88,7 +88,7 @@ function apply(current: PanelSnapshot, message: ExtensionMessage): PanelSnapshot
       if (!known) return from === 0 ? { ...current, entries: { conversationId, items: entries } } : current;
       if (from > known.length) return current;
       const items = [...known.slice(0, from), ...entries];
-      const added = items.slice(known.length).flatMap(spoken);
+      const added = newestSpoken(items, known.length);
       return {
         ...current,
         entries: { conversationId, items },
@@ -96,6 +96,19 @@ function apply(current: PanelSnapshot, message: ExtensionMessage): PanelSnapshot
       };
     }
   }
+}
+
+/**
+ * Only the newest announcements are kept, so only they are made. Each reply is read as Markdown for it, and after a
+ * reconnect hundreds can arrive at once.
+ */
+function newestSpoken(items: readonly HistoryItem[], from: number): Announcement[] {
+  let first = items.length;
+  for (let spokenCount = 0; first > from && spokenCount < ANNOUNCEMENTS_KEPT; ) {
+    first -= 1;
+    if (items[first]?.kind !== 'user') spokenCount += 1;
+  }
+  return items.slice(first).flatMap(spoken);
 }
 
 /** What the user wrote is not read back to them. */

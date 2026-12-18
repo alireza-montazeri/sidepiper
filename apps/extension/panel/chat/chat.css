@@ -309,6 +309,12 @@
   outline-offset: -1px;
 }
 
+.show-earlier {
+  display: block;
+  width: auto;
+  margin: 0 auto 12px;
+}
+
 .to-newest {
   position: absolute;
   right: 0;
