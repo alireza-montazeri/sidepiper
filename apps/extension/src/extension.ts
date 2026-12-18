@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { PanelView } from './panel/panelView';
 import { openProject } from './project';
-import { SavedConversation, savedInWorkspace } from './savedConversation';
+import { SavedConversation, savedGlobally, savedInWorkspace } from './savedConversation';
 import { SavedServer } from './savedServer';
 import { SidePiper } from './sidePiper';
 import { isThisComputer } from './thisComputer';
@@ -38,6 +38,7 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     servers: new SavedServer(context),
     conversations: new SavedConversation(context),
     drafts: savedInWorkspace(context, 'sidepiper.drafts', {}),
+    lastModel: savedGlobally(context, 'sidepiper.lastModel', null),
     post: (message) => {
       panel.post(message);
     },

@@ -4,6 +4,7 @@ import type { ChatView, DraftView, Problem } from '../../src/panel/messages';
 import { tell } from '../host';
 import { ErrorIcon } from '../shared/icons';
 import { ProblemText } from '../shared/ProblemText';
+import { describeModel, nameModel } from './models';
 
 const PROBLEM_ID = 'message-problem';
 
@@ -87,20 +88,60 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
           send();
         }}
       />
-      {/* Not "disabled", which would take the keyboard focus away. */}
-      <button
-        type="button"
-        className="main-action"
-        aria-disabled={mode === 'send' ? !canSend : mode !== 'stop'}
-        onClick={(event) => {
-          if (mode === 'send') send();
-          // Stop takes the place of Send at once, so the second click of a double click on Send lands here.
-          else if (mode === 'stop' && event.detail < 2) tell({ type: 'stop' });
-        }}
-      >
-        {LABELS[mode]}
-      </button>
+      <div className="composer-actions">
+        <ModelPicker chat={chat} draftKey={draft.key} isSending={isSending} />
+        {/* Not "disabled", which would take the keyboard focus away. */}
+        <button
+          type="button"
+          className="main-action"
+          aria-disabled={mode === 'send' ? !canSend : mode !== 'stop'}
+          onClick={(event) => {
+            if (mode === 'send') send();
+            // Stop takes the place of Send at once, so the second click of a double click on Send lands here.
+            else if (mode === 'stop' && event.detail < 2) tell({ type: 'stop' });
+          }}
+        >
+          {LABELS[mode]}
+        </button>
+      </div>
+      {/* Always there, because a screen reader only announces what changes inside it. */}
+      <p className="composer-note" role="status">
+        {chat.unofferedModel !== null && chat.model !== null && (
+          <>
+            {nameModel(chat.unofferedModel)} isn't offered by your server any more. New conversations use {nameModel(chat.model)}. Choose another
+            model if you like.
+          </>
+        )}
+      </p>
     </div>
+  );
+}
+
+interface ModelPickerProps {
+  readonly chat: ChatView;
+  readonly draftKey: string;
+  readonly isSending: boolean;
+}
+
+/** Applies from the next message, so the reply being written goes on with the model it has. */
+function ModelPicker({ chat: { models, model }, draftKey, isSending }: ModelPickerProps) {
+  // One the server doesn't offer can't be chosen again, but a conversation may still have it.
+  const offered = model === null || models.includes(model) ? models : [...models, model];
+  return (
+    <select
+      aria-label="Model"
+      value={model ?? ''}
+      disabled={model === null || isSending}
+      onChange={(event) => {
+        tell({ type: 'chooseModel', key: draftKey, model: event.target.value });
+      }}
+    >
+      {offered.map((name) => (
+        <option key={name} value={name}>
+          {describeModel(name)}
+        </option>
+      ))}
+    </select>
   );
 }
 

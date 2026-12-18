@@ -30,6 +30,8 @@ export interface ChatControlOptions {
   readonly project: ProjectId;
   readonly memory: ConversationMemory;
   readonly drafts: Kept<SavedDrafts>;
+  /** The model chosen last, in any folder. New conversations start with it. */
+  readonly lastModel: Kept<string | null>;
   /** Throws a ProblemError. */
   readonly request: <Answer>(request: Request<Answer>) => Promise<Answer>;
   /** Something that the panel shows is different now. */
@@ -110,6 +112,8 @@ export class ChatControl {
   /** The server whose conversations these are. */
   #server: string | null = null;
   #isConnected = false;
+  /** Offered by the server, the first being its default. */
+  #models: readonly string[] = [];
   /** Every conversation of this project. Null until the server has said which there are. */
   #listed: Map<string, SessionSummary> | null = null;
   #shown: Shown | null = null;
@@ -134,7 +138,31 @@ export class ChatControl {
       send: this.#sending && sendView(this.#sending),
       isStopping: this.#isStopping,
       conversations: this.#listed && listed(this.#listed),
+      models: [...this.#models],
+      model: this.#model,
+      unofferedModel: this.#shown ? null : this.#unofferedModel,
     };
+  }
+
+  /** What the next message in the open conversation uses. Null until the server has said which models it offers. */
+  get #model(): string | null {
+    const shown = this.#shown;
+    if (!shown) return this.#newModel;
+    const chosen = this.#drafts.modelOf(shown.id);
+    if (chosen !== undefined && this.#models.includes(chosen)) return chosen;
+    return this.#listed?.get(shown.id)?.model ?? null;
+  }
+
+  /** The last choice, if the server still offers it. */
+  get #newModel(): string | null {
+    const last = this.#options.lastModel.load();
+    return last !== null && this.#models.includes(last) ? last : (this.#models[0] ?? null);
+  }
+
+  /** The last choice, if the server doesn't offer it any more. */
+  get #unofferedModel(): string | null {
+    const last = this.#options.lastModel.load();
+    return last !== null && this.#models.length > 0 && !this.#models.includes(last) ? last : null;
   }
 
   /** The unsent message of the open conversation. */
@@ -158,8 +186,9 @@ export class ChatControl {
   }
 
   /** Call after every change of the connection. Another server has other conversations. */
-  useServer(address: string | null, isConnected: boolean): void {
+  useServer(address: string | null, isConnected: boolean, models: readonly string[]): void {
     this.#isConnected = isConnected;
+    this.#models = models;
     if (!isConnected) clearTimeout(this.#retry);
     if (address === this.#server) return;
     this.#server = address;
@@ -201,11 +230,20 @@ export class ChatControl {
     if (!this.#isSending) this.#drafts.type(key, text);
   }
 
+  /** Counts from the next message of that conversation, and for new conversations from now on. */
+  chooseModel(key: string, model: string): void {
+    if (!this.#models.includes(model)) return;
+    this.#options.lastModel.save(model);
+    if (key !== NEW) this.#drafts.choose(key, model === this.#listed?.get(key)?.model ? undefined : model);
+    this.#options.onChange();
+  }
+
   /** The key says which conversation the panel showed. A message for one that isn't open any more stays where it is. */
   async send(id: string, key: string, text: string): Promise<void> {
     if (this.#isSending || key !== this.#key || text.trim() === '') return;
     const { project, request } = this.#options;
     this.#drafts.type(key, text);
+    const model = this.#model;
     let shown = this.#shown;
     const sending: Sending = { id, text, after: shown?.entries.length ?? 0, status: 'sending', problem: NOT_SENT };
     this.#sending = sending;
@@ -213,15 +251,28 @@ export class ChatControl {
     this.#options.onChange();
     try {
       if (!shown) {
-        const { session } = await request({ method: 'POST', path: '/v1/sessions', body: { project, mode: 'chat' }, answer: SessionAnswerSchema });
+        const { session } = await request({
+          method: 'POST',
+          path: '/v1/sessions',
+          body: { project, mode: 'chat', ...(model !== null && { model }) },
+          answer: SessionAnswerSchema,
+        });
         if (sending !== this.#sending) return;
         this.#listed?.set(session.id, session);
         shown = this.#open(session.id);
         this.#drafts.move(NEW, session.id);
         this.#options.onDraft();
       }
-      await request({ method: 'POST', path: `/v1/sessions/${shown.id}/messages?project=${project}`, body: { text }, answer: SessionAnswerSchema });
+      const changed = model !== null && model !== this.#listed?.get(shown.id)?.model ? { model } : {};
+      const { session } = await request({
+        method: 'POST',
+        path: `/v1/sessions/${shown.id}/messages?project=${project}`,
+        body: { text, ...changed },
+        answer: SessionAnswerSchema,
+      });
       if (sending !== this.#sending) return;
+      // Before the event about it, so that the model it now has shows at once.
+      this.#listed?.set(session.id, session);
       this.#accept(sending, shown);
     } catch (error) {
       if (sending !== this.#sending) return;
@@ -435,7 +486,7 @@ export class ChatControl {
   /** The message has left the box. */
   #accept(sending: Sending, shown: Shown): void {
     sending.status = 'accepted';
-    this.#drafts.replace(shown.id, '');
+    this.#drafts.sent(shown.id);
     if (shown === this.#shown) this.#options.onDraft();
   }
 

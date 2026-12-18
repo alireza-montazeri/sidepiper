@@ -37,7 +37,7 @@ async function openEmpty() {
 /** Lets the server create the conversation that the first message asked for. */
 async function acceptStart(server: ScriptedServer): Promise<ScriptedConversation> {
   const start = await server.next('POST', '/v1/sessions');
-  expect(start.body, "the server's first model, until a model can be chosen").toEqual({ project: 'project-one', mode: 'chat' });
+  expect(start.body, "the server's first model, when none was chosen").toEqual({ project: 'project-one', mode: 'chat', model: 'haiku' });
   const conversation = server.conversation();
   start.answer(200, { session: conversation.summary });
   return conversation;
@@ -192,6 +192,8 @@ test('Stop shows that it is stopping until the reply has ended, with the keyboar
   const { server, conversation } = await openWorking();
   messageBox().focus();
 
+  // Past the model.
+  await user.tab();
   await user.tab();
   expect(document.activeElement).toBe(mainButton());
   await user.keyboard('{Enter}');

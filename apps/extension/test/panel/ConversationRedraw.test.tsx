@@ -183,7 +183,7 @@ test('nothing is kept for a server the user has disconnected from', async () => 
 
   await until(() => screen.queryByText(/Ask Claude anything/) !== null);
   await until(() => Object.keys(running.kept.drafts).length === 0);
-  expect(running.kept).toEqual({ server: null, conversation: null, drafts: {} });
+  expect(running.kept).toEqual({ server: null, conversation: null, drafts: {}, lastModel: null });
 });
 
 test('a new conversation that the user starts is the one that opens after a restart', async () => {

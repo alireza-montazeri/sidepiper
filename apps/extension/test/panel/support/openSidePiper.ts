@@ -12,6 +12,8 @@ export interface Kept {
   server: Credentials | null;
   conversation: LastConversation | null;
   drafts: SavedDrafts;
+  /** The model chosen last, in any folder. */
+  lastModel: string | null;
 }
 
 export interface RunningSidePiper {
@@ -31,11 +33,15 @@ export interface RunningSidePiper {
  * Runs the real extension, apart from VS Code itself, and joins it to the panel that a test draws. Messages take turns
  * as they do in VS Code, so nothing arrives at once. The server and its conversation are what the test decides.
  */
-export async function openSidePiper(server: { readonly url: string; readonly key: string }, { remembered }: { remembered?: string } = {}) {
+export async function openSidePiper(
+  server: { readonly url: string; readonly key: string },
+  { remembered, lastModel = null }: { remembered?: string; lastModel?: string | null } = {},
+) {
   return start({
     server: { address: server.url, key: server.key },
     conversation: remembered === undefined ? null : { server: server.url, id: remembered },
     drafts: {},
+    lastModel,
   });
 }
 
@@ -74,6 +80,12 @@ async function start(kept: Kept): Promise<RunningSidePiper> {
       load: () => structuredClone(kept.drafts),
       save(drafts) {
         kept.drafts = structuredClone(drafts);
+      },
+    },
+    lastModel: {
+      load: () => kept.lastModel,
+      save(model) {
+        kept.lastModel = model;
       },
     },
     post(message) {

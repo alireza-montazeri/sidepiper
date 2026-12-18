@@ -75,6 +75,11 @@ export class ConnectionControl {
     return this.#current?.credentials.address ?? null;
   }
 
+  /** Offered by the server this window works with, the first being its default. Empty until it has connected once. */
+  get models(): readonly string[] {
+    return this.#current?.connection.models ?? [];
+  }
+
   get isConnected(): boolean {
     return this.#current?.state.status === 'connected';
   }

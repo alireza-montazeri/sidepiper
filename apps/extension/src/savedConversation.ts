@@ -25,6 +25,16 @@ export class SavedConversation implements ConversationMemory {
   }
 }
 
+/** Something VS Code keeps for every folder. It is written to a file unencrypted, so it must never be a secret. Check it after loading. */
+export function savedGlobally<Value>({ globalState }: vscode.ExtensionContext, key: string, fallback: Value): Kept<Value> {
+  return {
+    load: () => globalState.get<Value>(key) ?? fallback,
+    save(value) {
+      globalState.update(key, value).then(undefined, () => undefined);
+    },
+  };
+}
+
 /** Something VS Code keeps for this folder. It is written to a file unencrypted, so it must never be a secret. Check it after loading. */
 export function savedInWorkspace<Value>({ workspaceState }: vscode.ExtensionContext, key: string, fallback: Value): Kept<Value> {
   return {

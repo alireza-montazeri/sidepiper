@@ -10,6 +10,8 @@ export interface SidePiperOptions {
   readonly conversations: ConversationMemory;
   /** The unsent message of each conversation in this folder. */
   readonly drafts: Kept<SavedDrafts>;
+  /** The model chosen last, in any folder. */
+  readonly lastModel: Kept<string | null>;
   /** To the panel. Lost while it is hidden: it asks for everything again when it is shown. */
   readonly post: (message: ExtensionMessage) => void;
   /** Only ever gets an http or https address. VS Code shows it, and asks, before it opens a browser. */
@@ -44,7 +46,7 @@ export class SidePiper {
       project: options.project.id,
       store: options.servers,
       onChange: () => {
-        this.#chat.useServer(this.#control.serverAddress, this.#control.isConnected);
+        this.#chat.useServer(this.#control.serverAddress, this.#control.isConnected, this.#control.models);
         options.onServerChange();
         this.#showState();
       },
@@ -59,6 +61,7 @@ export class SidePiper {
       project: options.project.id,
       memory: options.conversations,
       drafts: options.drafts,
+      lastModel: options.lastModel,
       request: (request) => this.#control.request(request),
       onChange: () => {
         this.#showState();
@@ -113,6 +116,9 @@ export class SidePiper {
         break;
       case 'draft':
         this.#chat.type(data.key, data.text);
+        break;
+      case 'chooseModel':
+        this.#chat.chooseModel(data.key, data.model);
         break;
       case 'send':
         void this.#chat.send(data.id, data.key, data.text);

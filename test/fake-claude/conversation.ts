@@ -97,7 +97,12 @@ export function holdConversation(folder: string, given: readonly string[]): void
     setTimeout(() => process.exit(0), readScenario(folder).endsSlowly === true ? 300 : 0);
   }
 
-  async function reply({ reply: steps = HELLO, savesLate = false }: Scenario, message: string): Promise<void> {
+  async function reply({ reply: replySteps = HELLO, savesLate = false, refusedModels = [] }: Scenario, message: string): Promise<void> {
+    const model = valueOf('--model') ?? '';
+    // What Claude Code 2.1.351 printed for a model that the account can't use.
+    const steps = refusedModels.includes(model)
+      ? [{ error: `There's an issue with the selected model (${model}). It may not exist or you may not have access to it. Run --model to pick a different model.` }]
+      : replySteps;
     let isSaved = false;
     /** Claude Code saves the message only when the reply starts. Ended before that, it doesn't know the conversation. */
     const save = () => {

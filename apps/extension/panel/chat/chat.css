@@ -418,3 +418,39 @@
   flex: none;
   flex-direction: column;
 }
+
+.composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* As narrow as it can be, so that Send keeps its place in a narrow panel. */
+.composer-actions select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 2px 4px;
+  border: 1px solid var(--vscode-dropdown-border, transparent);
+  border-radius: var(--radius);
+  background: var(--vscode-dropdown-background);
+  color: var(--vscode-dropdown-foreground);
+  font: inherit;
+  font-size: var(--small-text);
+  text-overflow: ellipsis;
+}
+
+.composer-actions select:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.composer-note:empty {
+  display: none;
+}
+
+.composer-note {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}

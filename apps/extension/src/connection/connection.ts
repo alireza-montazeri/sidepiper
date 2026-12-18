@@ -65,6 +65,7 @@ export class Connection {
   readonly #login: Login | Problem;
   readonly #closing = new AbortController();
   #retry: NodeJS.Timeout | undefined;
+  #models: readonly string[] = [];
 
   constructor(options: ConnectionOptions) {
     const unlessClosed =
@@ -79,6 +80,11 @@ export class Connection {
   /** Null if what the user typed can't be used. */
   get server(): ServerAddress | null {
     return 'server' in this.#login ? this.#login.server : null;
+  }
+
+  /** Offered by the server when it was last connected, the first being its default. Empty until then. */
+  get models(): readonly string[] {
+    return this.#models;
   }
 
   open(): void {
@@ -162,7 +168,7 @@ export class Connection {
     let isConnected = false;
     try {
       limit.restart(ANSWER_LIMIT_MS);
-      await checkHealth(login, signal);
+      const { models } = await checkHealth(login, signal);
 
       tooSlow = noLiveEvents(login.server);
       limit.restart(ANSWER_LIMIT_MS);
@@ -173,6 +179,7 @@ export class Connection {
         for (const event of reader.read(text)) {
           if (!isConnected) {
             isConnected = true;
+            this.#models = models;
             limit.restart(SILENCE_LIMIT_MS);
             onConnected();
           }

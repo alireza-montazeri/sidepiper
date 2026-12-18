@@ -6,7 +6,7 @@ import type { ClaudeOutput } from '../claude/claudeOutput';
 import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { CHAT_TOOLS } from '../claude/conversationArguments';
-import { FORGOTTEN, GAVE_UP, LOST_CLAUDE, STOPPED, UNREADABLE, unexpectedTools } from './problems';
+import { FORGOTTEN, inPlainWords, LOST_CLAUDE, STOPPED, UNREADABLE, unexpectedTools } from './problems';
 import { reasonOf } from './sessionFile';
 import { SessionRecord, type SessionRecordOptions } from './sessionRecord';
 
@@ -244,7 +244,7 @@ export class Session {
         }
         if (this.record.knownToClaude === 'no') this.record.knownToClaude = 'likely';
         if (request.waiting.length > 0) this.#endStopped();
-        else this.#end('failed', { kind: 'error', text: output.text || GAVE_UP });
+        else this.#end('failed', { kind: 'error', text: inPlainWords(output.text, this.record.summary.model) });
         break;
       case 'unreadable':
         this.#fail(UNREADABLE);

@@ -30,3 +30,15 @@ export function unexpectedTools(tools: readonly string[]): string {
     'Ask whoever set up the server to check the Claude Code settings there, then send your message again.'
   );
 }
+
+/** Claude Code's own words for a model the account can't use tell the user to run a command they can't run here. */
+const REFUSED_MODEL = /issue with the selected model/i;
+
+/** Claude's message when a request fails, unless SidePiper can say it more plainly. */
+export function inPlainWords(said: string, model: string): string {
+  if (said.trim() === '') return GAVE_UP;
+  if (REFUSED_MODEL.test(said)) {
+    return `Claude can't use the model "${model}" with the account on the server. It may not exist, or the account may not include it. Choose another model, then send your message again.`;
+  }
+  return said;
+}

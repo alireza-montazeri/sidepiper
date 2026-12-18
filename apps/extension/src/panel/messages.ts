@@ -87,6 +87,12 @@ const ChatViewSchema = z.object({
    * are.
    */
   conversations: z.array(ListedConversationSchema).nullable(),
+  /** Offered by the server, the first being its default. Empty until it has said which. */
+  models: z.array(z.string()),
+  /** What the next message in the open conversation uses. Null while no model is known. */
+  model: z.string().nullable(),
+  /** Chosen last, but not offered by the server any more, so a new conversation uses the first model instead. */
+  unofferedModel: z.string().nullable(),
 });
 
 /**
@@ -145,6 +151,8 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('tryAgain') }),
   /** What is typed now, in the message box of this conversation. */
   z.object({ type: z.literal('draft'), key: z.string().max(100), text: z.string() }),
+  /** Applies from the next message of this conversation, and to new ones. */
+  z.object({ type: z.literal('chooseModel'), key: z.string().max(100), model: z.string().max(100) }),
   /** The panel names each message, so that it can tell when the extension has it. */
   z.object({ type: z.literal('send'), id: z.string().max(100), key: z.string().max(100), text: z.string() }),
   z.object({ type: z.literal('stop') }),

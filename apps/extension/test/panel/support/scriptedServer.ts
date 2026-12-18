@@ -42,7 +42,8 @@ export interface ScriptedServer {
   readonly asked: HeldRequest[];
 }
 
-export async function startScriptedServer(): Promise<ScriptedServer> {
+/** The models in health, which the panel offers. */
+export async function startScriptedServer({ models = HEALTHY.models }: { readonly models?: readonly string[] } = {}): Promise<ScriptedServer> {
   const streams = new Set<ServerResponse>();
   const waiting: HeldRequest[] = [];
   const asked: HeldRequest[] = [];
@@ -54,7 +55,7 @@ export async function startScriptedServer(): Promise<ScriptedServer> {
   const { url } = await startOddServer((request, response) => {
     const address = new URL(request.url ?? '/', 'http://server');
     if (address.pathname === '/v1/health') {
-      response.writeHead(200).end(JSON.stringify(HEALTHY));
+      response.writeHead(200).end(JSON.stringify({ ...HEALTHY, models }));
     } else if (address.pathname === '/v1/events') {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       streams.add(response);

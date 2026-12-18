@@ -5,7 +5,7 @@ import type { DraftView } from '../panel/messages';
 export const NEW = 'new';
 
 /** What is kept of the unsent messages between starts of VS Code. */
-export const SavedDraftsSchema = z.record(z.string(), z.object({ text: z.string() }));
+export const SavedDraftsSchema = z.record(z.string(), z.object({ text: z.string(), model: z.string().optional() }));
 export type SavedDrafts = z.infer<typeof SavedDraftsSchema>;
 
 /** Something kept between starts of VS Code. */
@@ -20,6 +20,8 @@ const SAVE_DELAY_MS = 300;
 
 interface Draft {
   text: string;
+  /** Chosen for the next message of a conversation that has a model of its own. */
+  model: string | undefined;
 }
 
 /**
@@ -34,11 +36,16 @@ export class Drafts {
 
   constructor(kept: Kept<SavedDrafts>) {
     this.#kept = kept;
-    for (const [key, { text }] of Object.entries(SavedDraftsSchema.catch({}).parse(kept.load()))) this.#drafts.set(key, { text });
+    for (const [key, { text, model }] of Object.entries(SavedDraftsSchema.catch({}).parse(kept.load()))) this.#drafts.set(key, { text, model });
   }
 
   view(key: string): DraftView {
     return { key, text: this.#drafts.get(key)?.text ?? '', textRevision: this.#textRevision };
+  }
+
+  /** Undefined if none was chosen for it. */
+  modelOf(key: string): string | undefined {
+    return this.#drafts.get(key)?.model;
   }
 
   /** From the panel, which has the text already. */
@@ -46,22 +53,28 @@ export class Drafts {
     this.#change(key, { text });
   }
 
-  /** The extension changes the text, so the panel has to take it over. */
-  replace(key: string, text: string): void {
-    this.#change(key, { text });
+  /** Undefined goes back to the conversation's own model. */
+  choose(key: string, model: string | undefined): void {
+    this.#change(key, { model });
+  }
+
+  /** The message has left the box, so the next one starts empty. */
+  sent(key: string): void {
+    this.#change(key, { text: '', model: undefined });
     this.#textRevision += 1;
   }
 
   /**
-   * The draft belongs to another conversation now, as when the first message started one, or the conversation is gone.
-   * Text that is already there stays first.
+   * The text belongs to another conversation now, as when the first message started one, or the conversation is gone.
+   * Text that is already there stays first. A model chosen for the old one doesn't count for the other.
    */
   move(from: string, to: string): void {
     const moving = this.#drafts.get(from);
     if (from === to || !moving) return;
     const there = this.#drafts.get(to)?.text ?? '';
     this.#drafts.delete(from);
-    this.replace(to, [there, moving.text].filter((text) => text.trim() !== '').join('\n\n'));
+    this.#change(to, { text: [there, moving.text].filter((text) => text.trim() !== '').join('\n\n') });
+    this.#textRevision += 1;
   }
 
   drop(key: string): void {
@@ -80,8 +93,9 @@ export class Drafts {
     this.#save();
   }
 
-  #change(key: string, draft: Draft): void {
-    if (draft.text === '') this.#drafts.delete(key);
+  #change(key: string, change: Partial<Draft>): void {
+    const draft = { text: '', model: undefined, ...this.#drafts.get(key), ...change };
+    if (draft.text === '' && draft.model === undefined) this.#drafts.delete(key);
     else this.#drafts.set(key, draft);
     this.#saveSoon();
   }
@@ -95,6 +109,6 @@ export class Drafts {
 
   #save(): void {
     this.#saveTimer = undefined;
-    this.#kept.save(Object.fromEntries([...this.#drafts].map(([key, { text }]) => [key, { text }])));
+    this.#kept.save(Object.fromEntries([...this.#drafts].map(([key, { text, model }]) => [key, model === undefined ? { text } : { text, model }])));
   }
 }
