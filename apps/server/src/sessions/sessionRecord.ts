@@ -27,10 +27,13 @@ export class SessionRecord {
   #revOnDisk: number;
   /** The next piece takes the place of the ones before it. */
   #startsOver = false;
+  /** About what the file takes. The text Claude is still writing isn't counted until it is finished. */
+  #storedBytes: number;
 
   constructor({ saved, folder, publish }: SessionRecordOptions) {
     this.#saved = saved;
     this.#revOnDisk = saved.rev;
+    this.#storedBytes = Buffer.byteLength(JSON.stringify(saved));
     this.#folder = folder;
     this.#publish = publish;
   }
@@ -56,6 +59,10 @@ export class SessionRecord {
 
   get lostText(): string {
     return this.#saved.lostText;
+  }
+
+  get storedBytes(): number {
+    return this.#storedBytes;
   }
 
   announce(): void {
@@ -121,6 +128,8 @@ export class SessionRecord {
   #add(item: HistoryItem): Change {
     const { history } = this.#saved;
     history.push(item);
+    // Counted as it is written, also while saving fails. One more for the comma.
+    this.#storedBytes += Buffer.byteLength(JSON.stringify(item)) + 1;
     return { type: 'item', index: history.length - 1, item };
   }
 

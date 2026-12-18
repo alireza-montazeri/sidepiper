@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ErrorAnswerSchema } from '@sidepiper/protocol';
+import { ErrorAnswerSchema, MAX_SESSION_BYTES, MAX_TEXT_BYTES } from '@sidepiper/protocol';
 import { expect, test } from 'vitest';
 import { until } from '../../../test/support/clock';
 import { runningClaudes, startChat } from './support/startChat';
@@ -160,6 +160,41 @@ test.each([
   expect(ErrorAnswerSchema.parse(answer.body).error).toMatch(reason);
   expect(await client.load(id)).toEqual(before);
   expect(await claude.calls()).toEqual([]);
+});
+
+test('a message with more text than allowed is refused with the limit, and one at the limit is sent', async () => {
+  const { claude, client } = await startChat();
+  const id = await client.start();
+  const before = await client.load(id);
+  // Two bytes each, so counting characters instead would let twice as much through.
+  const atLimit = 'é'.repeat(MAX_TEXT_BYTES / 2);
+
+  const tooLong = await client.ask('POST', `/v1/sessions/${id}/messages`, { text: `${atLimit}!` });
+
+  expect(tooLong.status).toBe(413);
+  expect(ErrorAnswerSchema.parse(tooLong.body).error).toMatch(/too long.*500 KB.*shorten/is);
+  expect(await client.load(id)).toEqual(before);
+  expect(await claude.calls()).toEqual([]);
+  await client.say(id, atLimit);
+  await client.ended(id);
+  expect((await client.load(id)).session.lastRequest).toBe('completed');
+});
+
+test('a conversation that has grown too large takes no more messages, and says to start a new one', async () => {
+  const { client } = await startChat({ reply: [{ write: 'x'.repeat(MAX_SESSION_BYTES) }] });
+  const id = await client.start();
+  await client.say(id, 'Write a lot');
+  await client.ended(id);
+  const before = await client.load(id);
+  expect(before.session.lastRequest, 'the reply that goes past the limit may finish').toBe('completed');
+
+  const answer = await client.ask('POST', `/v1/sessions/${id}/messages`, { text: 'More' });
+
+  expect(answer.status).toBe(409);
+  expect(ErrorAnswerSchema.parse(answer.body).error).toMatch(/too long.*start a new conversation/is);
+  expect(await client.load(id)).toEqual(before);
+  const other = await client.start();
+  await client.say(other, 'Hi');
 });
 
 test.each([

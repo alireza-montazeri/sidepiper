@@ -1,4 +1,15 @@
-import { MAX_WORKING_SESSIONS, SendMessageSchema, StartSessionSchema, type SessionAnswer } from '@sidepiper/protocol';
+import {
+  MAX_PROJECT_SESSIONS,
+  MAX_SESSION_BYTES,
+  MAX_SESSIONS,
+  MAX_STORED_BYTES,
+  MAX_TEXT_BYTES,
+  MAX_WORKING_SESSIONS,
+  SendMessageSchema,
+  StartSessionSchema,
+  type ProjectId,
+  type SessionAnswer,
+} from '@sidepiper/protocol';
 import { MODELS } from '../claude/models';
 import { HttpError } from '../http/httpError';
 import { parseBody } from '../http/parseBody';
@@ -19,6 +30,29 @@ export function sessionRoutes(sessions: Sessions): Route[] {
     const session = sessions.find(requireProject(url), id);
     if (!session) throw new HttpError(404, "This conversation doesn't exist any more. Start a new one.");
     return session;
+  };
+  /** What is kept has limits, because someone with the access key could otherwise fill the server's disk and memory. */
+  const requireRoomForSession = (project: ProjectId) => {
+    if (sessions.count(project) >= MAX_PROJECT_SESSIONS) {
+      throw new HttpError(409, `This project already has ${MAX_PROJECT_SESSIONS} conversations, the most the server keeps for one. Delete some you no longer need, then start a new one.`);
+    }
+    if (sessions.count() >= MAX_SESSIONS) {
+      throw new HttpError(
+        409,
+        `The server already keeps ${MAX_SESSIONS.toLocaleString('en')} conversations from all your projects, the most it can. Delete some you no longer need, here or in another project, then start a new one.`,
+      );
+    }
+  };
+  const requireRoomToKeep = (session: Session) => {
+    if (session.record.storedBytes >= MAX_SESSION_BYTES) {
+      throw new HttpError(409, 'This conversation is too long to go on. Start a new conversation, and tell Claude there what still matters.');
+    }
+    if (sessions.storedBytes >= MAX_STORED_BYTES) {
+      throw new HttpError(
+        409,
+        `The server has no room for more messages: all conversations together hold ${MAX_STORED_BYTES / 1024 / 1024} MB, the most it keeps. Delete some you no longer need, here or in another project, then send your message again.`,
+      );
+    }
   };
   const requireRoomToWork = (session: Session) => {
     if (session.isWorking) {
@@ -41,6 +75,7 @@ export function sessionRoutes(sessions: Sessions): Route[] {
       path: '/v1/sessions',
       handle(exchange) {
         const { project, mode, model } = parseBody(StartSessionSchema, exchange.body);
+        requireRoomForSession(project);
         answerWith(exchange, sessions.start(project, mode, requireOffered(model)));
       },
     },
@@ -58,6 +93,10 @@ export function sessionRoutes(sessions: Sessions): Route[] {
         const session = requireSession(exchange);
         const { text, model } = parseBody(SendMessageSchema, exchange.body);
         if (model !== undefined) requireOffered(model);
+        if (Buffer.byteLength(text) > MAX_TEXT_BYTES) {
+          throw new HttpError(413, `This message is too long. The limit is ${MAX_TEXT_BYTES / 1024} KB of text. Shorten it, or send it in parts.`);
+        }
+        requireRoomToKeep(session);
         requireRoomToWork(session);
         session.send(text, model);
         answerWith(exchange, session);

@@ -27,6 +27,19 @@ export class Sessions {
     return [...this.#sessions.values()].filter((session) => session.project === project).map(({ record }) => record.summary);
   }
 
+  /** In this project, or on the whole server. */
+  count(project?: ProjectId): number {
+    if (project === undefined) return this.#sessions.size;
+    return [...this.#sessions.values()].filter((session) => session.project === project).length;
+  }
+
+  /** Of all conversations together. */
+  get storedBytes(): number {
+    let bytes = 0;
+    for (const { record } of this.#sessions.values()) bytes += record.storedBytes;
+    return bytes;
+  }
+
   get workingCount(): number {
     return [...this.#sessions.values()].filter((session) => session.isWorking).length;
   }
