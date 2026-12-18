@@ -19,29 +19,32 @@ function heightOf(element: Element): number {
 }
 
 const isScroller = (element: Element) => element.getAttribute('aria-label') === 'Conversation';
+/** As in a browser, a hidden element has no size, and keeps where it was scrolled to for when it is shown again. */
+const isHidden = (element: Element) => element.closest('[hidden]') !== null;
 
 beforeAll(() => {
   Object.defineProperties(HTMLElement.prototype, {
     clientHeight: {
       configurable: true,
       get(this: HTMLElement) {
-        return isScroller(this) ? VIEW_HEIGHT : 0;
+        return isScroller(this) && !isHidden(this) ? VIEW_HEIGHT : 0;
       },
     },
     scrollHeight: {
       configurable: true,
       get(this: HTMLElement) {
-        if (!isScroller(this)) return 0;
+        if (!isScroller(this) || isHidden(this)) return 0;
         return Math.max(VIEW_HEIGHT, [...this.children].reduce((sum, child) => sum + heightOf(child), 0));
       },
     },
     scrollTop: {
       configurable: true,
       get(this: HTMLElement) {
-        return tops.get(this) ?? 0;
+        return isHidden(this) ? 0 : (tops.get(this) ?? 0);
       },
       // As in a browser: never past either end, and a scroll event when it moves.
       set(this: HTMLElement, value: number) {
+        if (isHidden(this)) return;
         const top = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight));
         if (top === this.scrollTop) return;
         tops.set(this, top);
@@ -144,4 +147,50 @@ test('a panel drawn again keeps where the user had scrolled to, or keeps followi
   await untilSame(conversation);
   expect(distanceToEnd()).toBe(0);
   await until(() => toNewest() === null);
+});
+
+const WHILE_AWAY = 'Written while on another tab. '.repeat(20);
+
+/** A hidden tab has no roles to find it by. */
+const untilDrawnWhileHidden = (text: string) => until(() => document.body.textContent.includes(text.trim()));
+
+/** As the tabs do it. */
+function ChatTab({ isShown }: { readonly isShown: boolean }) {
+  return (
+    <div hidden={!isShown}>
+      <Conversation isShown={isShown} />
+    </div>
+  );
+}
+
+test('a reply that grows while the Chat tab is hidden is at its end when the tab is shown again', async () => {
+  const { conversation } = await openWorking();
+  cleanup();
+  const { rerender } = render(<ChatTab isShown />);
+  await untilSame(conversation);
+  expect(distanceToEnd()).toBe(0);
+
+  rerender(<ChatTab isShown={false} />);
+  conversation.write(WHILE_AWAY);
+  await untilDrawnWhileHidden(WHILE_AWAY);
+  rerender(<ChatTab isShown />);
+
+  expect(distanceToEnd()).toBe(0);
+  expect(toNewest()).toBeNull();
+});
+
+test('after the user scrolled up, a reply that grows while the Chat tab is hidden leaves the view where it was', async () => {
+  const { conversation } = await openWorking();
+  cleanup();
+  const { rerender } = render(<ChatTab isShown />);
+  await untilSame(conversation);
+  scroller().scrollTop = 100;
+
+  rerender(<ChatTab isShown={false} />);
+  conversation.write(WHILE_AWAY);
+  await untilDrawnWhileHidden(WHILE_AWAY);
+  rerender(<ChatTab isShown />);
+
+  expect(scroller().scrollTop).toBe(100);
+  await until(() => toNewest() !== null);
 });

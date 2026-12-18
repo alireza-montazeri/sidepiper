@@ -7,24 +7,33 @@ import { Entry } from './Entry';
 import { useFollowing } from './following';
 import { Markdown } from './Markdown';
 
-/** The Chat tab: one conversation. Everything in it comes from the extension, which keeps it while the panel is hidden. */
-export function Conversation() {
+/**
+ * The Chat tab: one conversation. Everything in it comes from the extension, which keeps it while the panel is hidden.
+ *
+ * @param isShown False while another tab is in front. Chat stays drawn then, but can't be measured or scrolled.
+ */
+export function Conversation({ isShown = true }: { readonly isShown?: boolean }) {
   const { state, entries, announcements } = usePanel();
-  return state && <Chat state={state} entries={entries} announcements={announcements} />;
+  return state && <Chat state={state} entries={entries} announcements={announcements} isShown={isShown} />;
 }
 
 interface ChatProps extends Omit<PanelSnapshot, 'state'> {
   readonly state: PanelState;
+  readonly isShown: boolean;
 }
 
-function Chat({ state: { chat, connection }, entries, announcements }: ChatProps) {
+function Chat({ state: { chat, connection }, entries, announcements, isShown }: ChatProps) {
   const { conversation, notice } = chat;
   const items = conversation && entries?.conversationId === conversation.id ? entries.items : null;
   // Words can arrive faster than the screen is drawn. Then React may skip the text in between.
   const partial = useDeferredValue(items ? (conversation?.partial ?? '') : '');
   // A reply can take minutes to start, and the user must see that something is happening.
   const isThinking = items !== null && conversation?.status === 'working' && partial === '';
-  const { scroller, isBehind, onScroll, follow } = useFollowing(items && conversation ? conversation.id : null, `${items?.length}:${partial.length}:${isThinking}`);
+  const { scroller, isBehind, onScroll, follow } = useFollowing(
+    items && conversation ? conversation.id : null,
+    `${items?.length}:${partial.length}:${isThinking}`,
+    isShown,
+  );
 
   return (
     <div className="conversation">

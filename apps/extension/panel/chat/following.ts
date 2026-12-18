@@ -16,8 +16,9 @@ const atEnd = (element: HTMLElement) => element.scrollHeight - element.scrollTop
  *
  * @param conversationId Of the entries on screen, or null while there are none.
  * @param growth Changes whenever the entries on screen grow.
+ * @param isShown False while hidden. Then the entries have no size, so where they are is measured again once shown.
  */
-export function useFollowing(conversationId: string | null, growth: string) {
+export function useFollowing(conversationId: string | null, growth: string, isShown: boolean) {
   const scroller = useRef<HTMLDivElement>(null);
   const isFollowing = useRef(true);
   const shownId = useRef<string | null>(null);
@@ -31,6 +32,7 @@ export function useFollowing(conversationId: string | null, growth: string) {
       shownId.current = null;
       return;
     }
+    if (!isShown) return;
     if (shownId.current !== conversationId) {
       shownId.current = conversationId;
       const restore = toRestore.current?.conversationId === conversationId ? toRestore.current : null;
@@ -41,7 +43,7 @@ export function useFollowing(conversationId: string | null, growth: string) {
     if (isFollowing.current) element.scrollTop = element.scrollHeight;
     // Measured here as well, because text that grows moves the end without a scroll event.
     setIsBehind(!atEnd(element));
-  }, [conversationId, growth]);
+  }, [conversationId, growth, isShown]);
 
   const onScroll = () => {
     const element = scroller.current;

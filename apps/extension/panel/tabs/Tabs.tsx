@@ -58,7 +58,7 @@ export function Tabs() {
       </div>
       {/* Chat stays drawn while hidden, so that switching back keeps its place and what was typed. */}
       <div className="tab-panel chat" role="tabpanel" id="tab-panel-chat" aria-labelledby="tab-chat" hidden={selected !== 'chat'}>
-        <Conversation />
+        <Conversation isShown={selected === 'chat'} />
       </div>
       <div className="tab-panel" role="tabpanel" id="tab-panel-code" aria-labelledby="tab-code" hidden={selected !== 'code'}>
         <p className="not-yet">Here Claude will work on the files of your project. This comes in a later version of SidePiper.</p>
