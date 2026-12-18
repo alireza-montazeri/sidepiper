@@ -1,0 +1,60 @@
+// @vitest-environment jsdom
+import './support/fakeVsCode';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, expect, test } from 'vitest';
+import { settle, until } from '../../../../test/support/clock';
+import { Conversation } from '../../panel/chat/Conversation';
+import { openRemembered, shownEntries, untilSame } from './support/onScreen';
+
+afterEach(cleanup);
+
+/** What a screen reader has been given to say, oldest first. */
+const announced = () => [...screen.getByRole('log', { name: 'New messages' }).children].map(({ textContent }) => textContent);
+
+test('each finished reply, note and error is announced once, as words without Markdown, and pieces are not', async () => {
+  const { conversation } = await openRemembered([]);
+  conversation.begin('Count to three');
+  conversation.write('**One**, ');
+  conversation.write('two and `three`.');
+  await until(() => shownEntries().at(-1)?.text === 'One, two and three.');
+  expect(announced(), 'not what the user wrote, nor a reply still being written').toEqual([]);
+
+  conversation.end('stopped', { kind: 'note', text: 'Stopped.' });
+  conversation.add({ kind: 'error', text: 'Claude stopped unexpectedly. Send your message again.' });
+  await until(() => shownEntries().length === 4);
+
+  expect(announced()).toEqual(['Claude: One, two and three.', 'Note: Stopped.', 'Problem: Claude stopped unexpectedly. Send your message again.']);
+});
+
+test('a reply in several parts, as with a web search, is announced part by part', async () => {
+  const { conversation } = await openRemembered([]);
+  conversation.begin('Search for it');
+  conversation.write("I'll look that up.");
+  conversation.add({ kind: 'assistant', text: "I'll look that up." });
+  conversation.write('# Found\n\n- [The page](https://example.com)');
+  conversation.end('completed');
+
+  await until(() => shownEntries().length === 3 && screen.queryByRole('button', { name: 'Send' }) !== null);
+  expect(announced()).toEqual(["Claude: I'll look that up.", 'Claude: Found\nThe page']);
+});
+
+test('nothing is announced when history loads, or when the panel is drawn again', async () => {
+  const { conversation } = await openRemembered([
+    { kind: 'user', text: 'Hi' },
+    { kind: 'assistant', text: 'Hello!' },
+    { kind: 'note', text: 'Stopped.' },
+  ]);
+  expect(announced()).toEqual([]);
+
+  cleanup();
+  conversation.begin('And now?');
+  conversation.write('Now this.');
+  await settle();
+  render(<Conversation />);
+  await untilSame(conversation);
+  expect(announced()).toEqual([]);
+
+  conversation.end('completed');
+  await until(() => screen.queryByRole('button', { name: 'Send' }) !== null);
+  expect(announced()).toEqual(['Claude: Now this.']);
+});

@@ -120,3 +120,44 @@ export function decodeEntities(text: string): string {
     return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : entity;
   });
 }
+
+const BLOCKS = new Set<MarkedToken['type']>(['paragraph', 'heading', 'list', 'list_item', 'blockquote', 'table', 'code', 'hr', 'space']);
+
+/** A reply as a screen reader should say it: the words, without the marks around them. */
+export function plainText(text: string): string {
+  const tokens = readMarkdown(text);
+  if (!tokens) return text;
+  return words(tokens)
+    .replace(/[ \t]*\n\s*/g, '\n')
+    .trim();
+}
+
+function words(tokens: readonly MarkedToken[]): string {
+  return tokens.map((token) => wordsOf(token) + (BLOCKS.has(token.type) ? '\n' : '')).join('');
+}
+
+function wordsOf(token: MarkedToken): string {
+  switch (token.type) {
+    case 'text':
+      return token.tokens ? words(inside(token)) : decodeEntities(token.text);
+    case 'escape':
+      return decodeEntities(token.text);
+    case 'codespan':
+    case 'code':
+    case 'html':
+      return token.text;
+    case 'image':
+      return `Image: ${decodeEntities(token.text)}`;
+    case 'br':
+      return '\n';
+    case 'table':
+      return [token.header, ...token.rows].map((row) => row.map(({ tokens }) => words(tokens as MarkedToken[])).join(', ')).join('\n');
+    case 'checkbox':
+    case 'hr':
+    case 'space':
+    case 'def':
+      return '';
+    default:
+      return words(inside(token));
+  }
+}

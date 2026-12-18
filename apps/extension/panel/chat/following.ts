@@ -1,0 +1,63 @@
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import * as z from 'zod';
+import { loadDraft, saveDraft } from '../host';
+
+/** This close to the end counts as at the end. A browser can stop a fraction of a pixel short. */
+const SLACK_PX = 24;
+
+const SavedScrollSchema = z.object({ conversationId: z.string(), top: z.number(), following: z.boolean() });
+type SavedScroll = z.infer<typeof SavedScrollSchema>;
+
+const atEnd = (element: HTMLElement) => element.scrollHeight - element.scrollTop - element.clientHeight <= SLACK_PX;
+
+/**
+ * Keeps the newest text in view while the user is at the end, and leaves the view alone once they scroll up. Where
+ * they were is kept while the panel is hidden. Scrolling jumps rather than glides, so nothing moves by itself.
+ *
+ * @param conversationId Of the entries on screen, or null while there are none.
+ * @param growth Changes whenever the entries on screen grow.
+ */
+export function useFollowing(conversationId: string | null, growth: string) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const isFollowing = useRef(true);
+  const shownId = useRef<string | null>(null);
+  const [saved] = useState(() => SavedScrollSchema.nullable().catch(null).parse(loadDraft('scroll') ?? null));
+  const toRestore = useRef<SavedScroll | null>(saved);
+  const [isBehind, setIsBehind] = useState(false);
+
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element || conversationId === null) {
+      shownId.current = null;
+      return;
+    }
+    if (shownId.current !== conversationId) {
+      shownId.current = conversationId;
+      const restore = toRestore.current?.conversationId === conversationId ? toRestore.current : null;
+      toRestore.current = null;
+      isFollowing.current = restore?.following ?? true;
+      if (restore && !restore.following) element.scrollTop = restore.top;
+    }
+    if (isFollowing.current) element.scrollTop = element.scrollHeight;
+    // Measured here as well, because text that grows moves the end without a scroll event.
+    setIsBehind(!atEnd(element));
+  }, [conversationId, growth]);
+
+  const onScroll = () => {
+    const element = scroller.current;
+    if (!element || shownId.current === null) return;
+    isFollowing.current = atEnd(element);
+    setIsBehind(!isFollowing.current);
+    saveDraft('scroll', { conversationId: shownId.current, top: element.scrollTop, following: isFollowing.current } satisfies SavedScroll);
+  };
+
+  const follow = useCallback(() => {
+    const element = scroller.current;
+    if (!element) return;
+    isFollowing.current = true;
+    element.scrollTop = element.scrollHeight;
+    setIsBehind(false);
+  }, []);
+
+  return { scroller, isBehind: conversationId !== null && isBehind, onScroll, follow };
+}

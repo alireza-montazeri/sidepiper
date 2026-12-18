@@ -29,10 +29,12 @@ interface Sending {
 interface ComposerProps {
   readonly chat: ChatView;
   readonly isConnected: boolean;
+  /** The user has sent a message, and wants to see what follows. */
+  readonly onSend: () => void;
 }
 
 /** The message box. What is typed stays until the server has accepted it, also while the panel is hidden. */
-export function Composer({ chat, isConnected }: ComposerProps) {
+export function Composer({ chat, isConnected, onSend }: ComposerProps) {
   const [resumed] = useState(() => resume(MessageDraftSchema.catch({ text: '', sentAs: null }).parse(loadDraft('message')), chat));
   const [text, setText] = useState(resumed.text);
   const [sending, setSending] = useState<Sending | null>(resumed.sending);
@@ -64,6 +66,7 @@ export function Composer({ chat, isConnected }: ComposerProps) {
     const id = crypto.randomUUID();
     setSending({ id, isKnown: false });
     tell({ type: 'send', id, text });
+    onSend();
   };
   const mode = sending ? 'sending' : isWorking ? (chat.isStopping ? 'stopping' : 'stop') : 'send';
   const problem = isTooLong ? TOO_LONG : chat.send?.status === 'failed' ? chat.send.problem : null;

@@ -285,3 +285,24 @@
   min-height: 22px;
   padding: 1px 8px;
 }
+
+.entries-frame {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.entries:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.to-newest {
+  position: absolute;
+  right: 0;
+  bottom: 8px;
+  width: auto;
+  box-shadow: 0 0 6px var(--vscode-widget-shadow);
+}
