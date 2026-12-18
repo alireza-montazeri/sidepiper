@@ -21,6 +21,8 @@ export class SidePiper {
   readonly #control: ConnectionControl;
   readonly #chat: ChatControl;
   #isStatePending = false;
+  /** Entries from here on have changed since the panel was last told. */
+  #changedFrom: number | null = null;
 
   constructor(options: SidePiperOptions) {
     this.#options = options;
@@ -113,8 +115,8 @@ export class SidePiper {
 
   /** For a panel that has just started. */
   showAll(): void {
-    this.#showEntries(0);
-    this.#options.post({ type: 'state', state: this.#state() });
+    this.#changedFrom = 0;
+    this.#post();
   }
 
   #state(): PanelState {
@@ -127,12 +129,20 @@ export class SidePiper {
     this.#isStatePending = true;
     queueMicrotask(() => {
       this.#isStatePending = false;
-      this.#options.post({ type: 'state', state: this.#state() });
+      this.#post();
     });
   }
 
   #showEntries(from: number): void {
+    this.#changedFrom = Math.min(this.#changedFrom ?? from, from);
+    this.#showState();
+  }
+
+  #post(): void {
+    const from = this.#changedFrom;
+    this.#changedFrom = null;
     const loaded = this.#chat.entries;
-    if (loaded) this.#options.post({ type: 'entries', conversationId: loaded.conversationId, from, entries: loaded.entries.slice(from) });
+    const entries = from !== null && loaded ? { conversationId: loaded.conversationId, from, entries: loaded.entries.slice(from) } : null;
+    this.#options.post({ type: 'state', state: this.#state(), entries });
   }
 }

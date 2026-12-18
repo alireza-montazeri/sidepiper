@@ -39,8 +39,11 @@ function Chat({ state: { chat, connection }, entries, announcements, isShown }: 
   const { conversation, notice } = chat;
   const items = conversation && entries?.conversationId === conversation.id ? entries.items : null;
   const { from, drawEarlier } = useDrawn(conversation && items ? { conversationId: conversation.id, items } : null);
-  // Words can arrive faster than the screen is drawn. Then React may skip the text in between.
-  const partial = useDeferredValue(items ? (conversation?.partial ?? '') : '');
+  const writing = items ? (conversation?.partial ?? '') : '';
+  // Words can arrive faster than the screen is drawn. Then React may skip the text in between. But a finished reply
+  // comes with no text being written, and the old text must go at once, or the reply shows twice.
+  const deferredWriting = useDeferredValue(writing);
+  const partial = writing === '' ? '' : deferredWriting;
   // A reply can take minutes to start, and the user must see that something is happening.
   const isThinking = items !== null && conversation?.status === 'working' && partial === '';
   const { scroller, isBehind, onScroll, follow, keepPlace } = useFollowing(

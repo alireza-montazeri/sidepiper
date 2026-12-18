@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { fakeVsCode } from './support/fakeVsCode';
 import { cleanup, render, screen } from '@testing-library/react';
+import { Profiler } from 'react';
 import type { HistoryItem } from '@sidepiper/protocol';
 import { afterEach, expect, test, vi } from 'vitest';
 import { controlClock, settle, until } from '../../../../test/support/clock';
@@ -172,4 +173,31 @@ test('without a conversation, the Chat tab says what to do', async () => {
   await until(() => screen.queryByText(/Ask Claude anything/) !== null);
   expect(shownEntries()).toEqual([]);
   expect(fakeVsCode.told.filter(({ type }) => type !== 'ready')).toEqual([]);
+});
+
+test('a finished reply is never shown twice, not even for a moment', async () => {
+  const { conversation } = await openRemembered([]);
+  // Each time React changes the screen. Within one message, that can be more than once.
+  const seen: string[][] = [];
+  cleanup();
+  render(
+    <Profiler
+      id="chat"
+      onRender={() => {
+        seen.push(shownEntries().map(({ text }) => text));
+      }}
+    >
+      <Conversation />
+    </Profiler>,
+  );
+  conversation.begin('Count to three');
+  conversation.write('One, two, three.');
+  await untilSame(conversation);
+
+  conversation.end('completed');
+  await untilSame(conversation);
+  await settle();
+
+  expect(seen.length, 'the reply was drawn').toBeGreaterThan(0);
+  expect(seen.filter((texts) => texts.filter((text) => text === 'One, two, three.').length > 1)).toEqual([]);
 });

@@ -83,14 +83,16 @@ export const PanelStateSchema = z.object({
   chat: ChatViewSchema,
 });
 
+/**
+ * The finished entries of a loaded conversation, from this position on. Sent whole when the panel starts and after each
+ * load, and then only what changed.
+ */
+const EntriesSchema = z.object({ conversationId: z.string(), from: z.int().min(0), entries: z.array(HistoryItemSchema) });
+
 /** From the extension to the panel. */
 export const ExtensionMessageSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('state'), state: PanelStateSchema }),
-  /**
-   * The finished entries of a loaded conversation, from this position on. Sent whole when the panel starts and after
-   * each load, and then only what changed.
-   */
-  z.object({ type: z.literal('entries'), conversationId: z.string(), from: z.int().min(0), entries: z.array(HistoryItemSchema) }),
+  /** Entries that changed come with the state, so the panel never draws a finished reply next to the same text being written. */
+  z.object({ type: z.literal('state'), state: PanelStateSchema, entries: EntriesSchema.nullable() }),
 ]);
 
 /** From the panel to the extension. */
@@ -119,5 +121,6 @@ export type OpenConversation = z.infer<typeof OpenConversationSchema>;
 export type SendView = z.infer<typeof SendViewSchema>;
 export type ChatView = z.infer<typeof ChatViewSchema>;
 export type PanelState = z.infer<typeof PanelStateSchema>;
+export type EntriesChange = z.infer<typeof EntriesSchema>;
 export type ExtensionMessage = z.infer<typeof ExtensionMessageSchema>;
 export type PanelMessage = z.infer<typeof PanelMessageSchema>;

@@ -2,7 +2,7 @@ import type { HistoryItem } from '@sidepiper/protocol';
 import { useSyncExternalStore } from 'react';
 import * as z from 'zod';
 import { plainText } from './chat/readMarkdown';
-import { ExtensionMessageSchema, type ExtensionMessage, type PanelMessage, type PanelState } from '../src/panel/messages';
+import { ExtensionMessageSchema, type EntriesChange, type ExtensionMessage, type PanelMessage, type PanelState } from '../src/panel/messages';
 
 /** All that a panel can reach of VS Code. */
 interface VsCodeApi {
@@ -78,24 +78,22 @@ export function usePanel(): PanelSnapshot {
 }
 
 function apply(current: PanelSnapshot, message: ExtensionMessage): PanelSnapshot {
-  switch (message.type) {
-    case 'state':
-      return { ...current, state: message.state };
-    case 'entries': {
-      const { conversationId, from, entries } = message;
-      const known = current.entries?.conversationId === conversationId ? current.entries.items : null;
-      // What was there when the conversation opened, or when the panel was drawn again, is old.
-      if (!known) return from === 0 ? { ...current, entries: { conversationId, items: entries } } : current;
-      if (from > known.length) return current;
-      const items = [...known.slice(0, from), ...entries];
-      const added = newestSpoken(items, known.length);
-      return {
-        ...current,
-        entries: { conversationId, items },
-        announcements: added.length === 0 ? current.announcements : [...current.announcements, ...added].slice(-ANNOUNCEMENTS_KEPT),
-      };
-    }
-  }
+  const withState = { ...current, state: message.state };
+  return message.entries ? withEntries(withState, message.entries) : withState;
+}
+
+function withEntries(current: PanelSnapshot, { conversationId, from, entries }: EntriesChange): PanelSnapshot {
+  const known = current.entries?.conversationId === conversationId ? current.entries.items : null;
+  // What was there when the conversation opened, or when the panel was drawn again, is old.
+  if (!known) return from === 0 ? { ...current, entries: { conversationId, items: entries } } : current;
+  if (from > known.length) return current;
+  const items = [...known.slice(0, from), ...entries];
+  const added = newestSpoken(items, known.length);
+  return {
+    ...current,
+    entries: { conversationId, items },
+    announcements: added.length === 0 ? current.announcements : [...current.announcements, ...added].slice(-ANNOUNCEMENTS_KEPT),
+  };
 }
 
 /**
