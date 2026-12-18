@@ -19,6 +19,9 @@ export const CONVERSATION_ENVIRONMENT = {
   CLAUDE_CODE_DISABLE_ATTACHMENTS: '1',
   // Otherwise Claude is told to keep notes in files, which it has no way to do here.
   CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+  // The owner's own CLAUDE.md would tell a stranger with the key about the owner. "--setting-sources" already keeps it
+  // out; this is the second lock, in case an update changes that.
+  CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
 };
 
 export interface ConversationStart {
