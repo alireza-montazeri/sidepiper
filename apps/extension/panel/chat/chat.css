@@ -180,6 +180,9 @@
 }
 
 .markdown li.task > input {
+  /* Not the size of the panel's own inputs. */
+  width: auto;
+  min-height: 0;
   margin: 0 6px 0 -18px;
   vertical-align: middle;
 }
@@ -210,6 +213,7 @@
   background: var(--vscode-textCodeBlock-background);
   /* Code keeps its long lines. They scroll instead. */
   overflow-wrap: normal;
+  tab-size: 4;
 }
 
 .markdown pre.code-block code {

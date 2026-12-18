@@ -40,8 +40,7 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
       panel.post(message);
     },
     openLink: (url) => {
-      // VS Code shows the whole address and asks before it opens anything.
-      void vscode.env.openExternal(vscode.Uri.parse(url, true));
+      void openLink(url);
     },
     onServerChange: () => {
       void vscode.commands.executeCommand('setContext', 'sidepiper.hasServer', sidePiper.serverName !== null);
@@ -54,6 +53,27 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
   );
   await sidePiper.start();
   return sidePiper;
+}
+
+/**
+ * VS Code shows the whole address and asks before it opens a web page, except one on this computer, which it trusts. A
+ * reply can hide such an address behind harmless words, so SidePiper asks about those itself (D-26).
+ */
+async function openLink(url: string): Promise<void> {
+  if (isThisComputer(new URL(url).hostname)) {
+    const answer = await vscode.window.showWarningMessage(
+      `Open ${url}?`,
+      { modal: true, detail: 'This address is on your own computer. Open it only if you expected Claude to link to it.' },
+      'Open',
+    );
+    if (answer !== 'Open') return;
+  }
+  await vscode.env.openExternal(vscode.Uri.parse(url, true));
+}
+
+/** As VS Code decides it, and a little more: it is only a question too many. */
+function isThisComputer(host: string): boolean {
+  return host === 'localhost' || host.endsWith('.localhost') || host === '0.0.0.0' || host === '[::1]' || host.startsWith('127.');
 }
 
 /** Asks first, because the user may not have the key any more. */
