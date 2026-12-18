@@ -145,7 +145,7 @@
 }
 
 /* The browser's own margins would differ from one element to the next. */
-.markdown :where(p, h3, h4, h5, h6, ul, ol, blockquote, pre, table, hr) {
+:where(.markdown) :where(p, h3, h4, h5, h6, ul, ol, blockquote, pre, table, hr) {
   margin: 0;
 }
 
