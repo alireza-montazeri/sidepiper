@@ -144,7 +144,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
         finishText();
         search(step.search);
       } else if ('print' in step) {
-        process.stdout.write(`${step.print}\n`);
+        process.stdout.write(step.isUnended === true ? step.print : `${step.print}\n`);
       } else {
         printAssistant([{ type: 'text', text: step.error }], { error: 'unknown', is_api_error_message: true });
         // Really labelled "success".

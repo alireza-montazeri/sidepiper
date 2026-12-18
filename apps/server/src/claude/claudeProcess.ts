@@ -1,10 +1,17 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readClaudeOutput, type ClaudeOutput } from './claudeOutput';
 import type { ClaudeProgram } from './claudeProgram';
 import { CONVERSATION_ENVIRONMENT, conversationArguments, type ConversationStart } from './conversationArguments';
 
 const FINISH_LIMIT_MS = 5_000;
 const LONGEST_LAST_WORDS = 4_000;
+
+/**
+ * In characters. Claude prints a reply in small pieces, and its longest lines hold one whole reply, which stays below
+ * 1 MB. A file that Claude reads in Code mode will come back in one line too, and those are limited to 5 MB.
+ */
+export const LONGEST_LINE = 16 * 1024 * 1024;
 
 export interface ClaudeEnding {
   readonly how: 'missing' | 'notStarted' | 'ended';
@@ -25,10 +32,10 @@ export class ClaudeProcess {
   readonly gone: Promise<ClaudeEnding>;
   readonly #child: ChildProcessWithoutNullStreams;
 
-  constructor(program: ClaudeProgram, start: ConversationStart, cwd: string, onLine: (line: string) => void) {
+  constructor(program: ClaudeProgram, start: ConversationStart, cwd: string, onOutput: (output: ClaudeOutput) => void) {
     const args = [...program.args, ...conversationArguments(start)];
     this.#child = spawn(program.command, args, { cwd, env: { ...process.env, ...CONVERSATION_ENVIRONMENT }, windowsHide: true });
-    this.#readLines(onLine);
+    this.#readLines(onOutput);
     // A program that has ended can't be written to. That it has ended is noticed below.
     this.#child.stdin.on('error', () => undefined);
     let lastWords = '';
@@ -85,15 +92,24 @@ export class ClaudeProcess {
     this.#child.stdin.write(`${JSON.stringify(line)}\n`);
   }
 
-  #readLines(onLine: (line: string) => void): void {
+  /** A line that never ends would fill the memory. It counts as output that can't be read, and the rest of it is skipped. */
+  #readLines(onOutput: (output: ClaudeOutput) => void): void {
     let unfinished = '';
+    let isSkipping = false;
     this.#child.stdout.setEncoding('utf8');
     this.#child.stdout.on('data', (text: string) => {
       const [first = '', ...others] = text.split('\n');
-      unfinished += first;
+      if (!isSkipping) unfinished += first;
       for (const next of others) {
-        onLine(unfinished);
+        const output = isSkipping ? null : readClaudeOutput(unfinished);
+        if (output) onOutput(output);
+        isSkipping = false;
         unfinished = next;
+      }
+      if (unfinished.length > LONGEST_LINE) {
+        unfinished = '';
+        isSkipping = true;
+        onOutput({ type: 'unreadable' });
       }
     });
   }

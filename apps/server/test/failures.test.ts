@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { until } from '../../../test/support/clock';
+import { LONGEST_LINE } from '../src/claude/claudeProcess';
 import { captureOutput } from './support/captureOutput';
 import { Client } from './support/client';
 import { runningClaudes, startChat, type Conversation } from './support/startChat';
@@ -80,6 +81,19 @@ test.each([
   await client.say(id, 'Go on');
   await client.ended(id, 2);
   expect((await client.load(id)).history.at(-1), 'news from a later version does no harm').toEqual({ kind: 'assistant', text: 'Fine' });
+});
+
+test('a request fails if Claude prints a line that is longer than any real one and never ends', async () => {
+  const { client } = await startChat({ reply: [{ write: 'One ' }, { print: 'x'.repeat(LONGEST_LINE + 1), isUnended: true }, 'hold'] });
+  const id = await client.start();
+  await client.say(id, 'Count');
+  await client.ended(id);
+
+  expect((await client.load(id)).history).toEqual([
+    { kind: 'user', text: 'Count' },
+    { kind: 'assistant', text: 'One ' },
+    { kind: 'error', text: expect.stringMatching(/couldn't understand.*send your message again/is) as string },
+  ]);
 });
 
 test('a server without Claude Code says so, and keeps running', async () => {

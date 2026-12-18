@@ -27,13 +27,13 @@ export interface Scenario {
  *
  * write: the next piece of text. search: one web search. hold: waits for `goOn`, or for an interrupt.
  * retry: the connection to Anthropic failed, so an open text starts over. error: Claude gives up with this message.
- * print: a line as it is. crash: the program ends in the middle.
+ * print: a line as it is, or the start of one that never ends. crash: the program ends in the middle.
  */
 export type Step =
   | { readonly write: string }
   | { readonly search: string }
   | { readonly error: string }
-  | { readonly print: string }
+  | { readonly print: string; readonly isUnended?: boolean }
   | 'hold'
   | 'retry'
   | 'crash';

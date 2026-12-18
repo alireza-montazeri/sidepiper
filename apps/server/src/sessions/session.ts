@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { HistoryItem, ProjectId } from '@sidepiper/protocol';
-import { readClaudeOutput } from '../claude/claudeOutput';
+import type { ClaudeOutput } from '../claude/claudeOutput';
 import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { CHAT_TOOLS } from '../claude/conversationArguments';
@@ -142,9 +142,9 @@ export class Session {
     const { id, model } = this.record.summary;
     try {
       mkdirSync(cwd, { recursive: true, mode: 0o700 });
-      const claude = new ClaudeProcess(this.#program, { id, model, isKnown: this.record.isKnownToClaude }, cwd, (line) => {
+      const claude = new ClaudeProcess(this.#program, { id, model, isKnown: this.record.isKnownToClaude }, cwd, (output) => {
         // One that was ended can still have something to say.
-        if (claude === this.#claude) this.#onLine(line);
+        if (claude === this.#claude) this.#onOutput(output);
       });
       return claude;
     } catch (error) {
@@ -209,11 +209,10 @@ export class Session {
     this.#claude = null;
   }
 
-  #onLine(line: string): void {
+  #onOutput(output: ClaudeOutput): void {
     const request = this.#request;
     if (!request) return;
-    const output = readClaudeOutput(line);
-    switch (output?.type) {
+    switch (output.type) {
       case 'ready': {
         request.isReady = true;
         const unexpected = output.tools.filter((tool) => !CHAT_TOOLS.includes(tool));
@@ -244,7 +243,6 @@ export class Session {
       case 'unreadable':
         this.#fail(UNREADABLE);
         break;
-      case undefined:
     }
   }
 }
