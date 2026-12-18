@@ -167,7 +167,6 @@ export class ChatControl {
       await request({ method: 'POST', path: `/v1/sessions/${shown.id}/messages?project=${project}`, body: { text }, answer: SessionAnswerSchema });
       if (sending !== this.#sending) return;
       sending.status = 'accepted';
-      if (shown === this.#shown) this.#remember(shown.id);
     } catch (error) {
       if (sending !== this.#sending) return;
       if (error instanceof UnansweredError && shown === this.#shown && shown) {
