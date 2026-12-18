@@ -1,10 +1,11 @@
 import type { HistoryItem } from '@sidepiper/protocol';
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue, useRef, useState } from 'react';
 import * as z from 'zod';
-import type { PanelState } from '../../src/panel/messages';
+import type { DraftView, PanelState } from '../../src/panel/messages';
 import { loadDraft, saveDraft, tell, usePanel, type PanelSnapshot } from '../host';
 import { ProblemText } from '../shared/ProblemText';
 import { Composer } from './Composer';
+import { ConversationList } from './ConversationList';
 import { Entry } from './Entry';
 import { useFollowing } from './following';
 import { Markdown } from './Markdown';
@@ -20,14 +21,17 @@ const DRAWN_AT_ONCE = 50_000;
 const DrawnSchema = z.object({ conversationId: z.string(), from: z.number().int().nonnegative(), length: z.number().int().nonnegative() });
 type Drawn = z.infer<typeof DrawnSchema>;
 
+/** Until the extension has said otherwise. It always does with its first message. */
+const NO_DRAFT: DraftView = { key: 'new', text: '', textRevision: 0 };
+
 /**
  * The Chat tab: one conversation. Everything in it comes from the extension, which keeps it while the panel is hidden.
  *
  * @param isShown False while another tab is in front. Chat stays drawn then, but can't be measured or scrolled.
  */
 export function Conversation({ isShown = true }: { readonly isShown?: boolean }) {
-  const { state, entries, announcements } = usePanel();
-  return state && <Chat state={state} entries={entries} announcements={announcements} isShown={isShown} />;
+  const { state, entries, announcements, draft } = usePanel();
+  return state && <Chat state={state} entries={entries} announcements={announcements} draft={draft} isShown={isShown} />;
 }
 
 interface ChatProps extends Omit<PanelSnapshot, 'state'> {
@@ -35,8 +39,14 @@ interface ChatProps extends Omit<PanelSnapshot, 'state'> {
   readonly isShown: boolean;
 }
 
-function Chat({ state: { chat, connection }, entries, announcements, isShown }: ChatProps) {
+function Chat({ state: { chat, connection }, entries, announcements, draft, isShown }: ChatProps) {
   const { conversation, notice } = chat;
+  const [isListOpen, setListOpen] = useState(() => loadDraft('list') === true);
+  const listButton = useRef<HTMLButtonElement>(null);
+  const toggleList = (open: boolean) => {
+    setListOpen(open);
+    saveDraft('list', open);
+  };
   const items = conversation && entries?.conversationId === conversation.id ? entries.items : null;
   const { from, drawEarlier } = useDrawn(conversation && items ? { conversationId: conversation.id, items } : null);
   const writing = items ? (conversation?.partial ?? '') : '';
@@ -49,7 +59,7 @@ function Chat({ state: { chat, connection }, entries, announcements, isShown }: 
   const { scroller, isBehind, onScroll, follow, keepPlace } = useFollowing(
     items && conversation ? conversation.id : null,
     `${from}:${items?.length}:${partial.length}:${isThinking}`,
-    isShown,
+    isShown && !isListOpen,
   );
 
   const showEarlier = () => {
@@ -60,8 +70,19 @@ function Chat({ state: { chat, connection }, entries, announcements, isShown }: 
 
   return (
     <div className="conversation">
-      {conversation && (
-        <div className="chat-tools">
+      <div className="chat-tools">
+        <button
+          type="button"
+          className="secondary"
+          ref={listButton}
+          aria-expanded={isListOpen}
+          onClick={() => {
+            toggleList(!isListOpen);
+          }}
+        >
+          Conversations
+        </button>
+        {conversation && !isListOpen && (
           <button
             type="button"
             className="secondary"
@@ -71,14 +92,24 @@ function Chat({ state: { chat, connection }, entries, announcements, isShown }: 
           >
             New conversation
           </button>
-        </div>
+        )}
+      </div>
+      {isListOpen && (
+        <ConversationList
+          onDone={(how) => {
+            toggleList(false);
+            // Where the user goes on: writing in the conversation they chose, or where they came from.
+            if (how === 'opened') document.querySelector<HTMLElement>('.composer textarea')?.focus();
+            else listButton.current?.focus();
+          }}
+        />
       )}
-      {notice && (
+      {notice && !isListOpen && (
         <div className="chat-notice">
           <ProblemText problem={notice} />
         </div>
       )}
-      <div className="entries-frame">
+      <div className="entries-frame" hidden={isListOpen}>
         {/* Focusable, so that the keyboard can scroll it. */}
         <div className="entries" role="region" aria-label="Conversation" tabIndex={0} ref={scroller} onScroll={onScroll}>
           {!conversation ? (
@@ -120,7 +151,9 @@ function Chat({ state: { chat, connection }, entries, announcements, isShown }: 
           <p key={id}>{text}</p>
         ))}
       </div>
-      <Composer chat={chat} isConnected={connection.status === 'connected'} onSend={follow} />
+      <div className="composer-frame" hidden={isListOpen}>
+        <Composer key={(draft ?? NO_DRAFT).key} chat={chat} draft={draft ?? NO_DRAFT} isConnected={connection.status === 'connected'} onSend={follow} />
+      </div>
     </div>
   );
 }

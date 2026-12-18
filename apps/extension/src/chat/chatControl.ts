@@ -7,10 +7,12 @@ import {
   type ServerEvent,
   type SessionSummary,
 } from '@sidepiper/protocol';
+import * as z from 'zod';
 import { RefusedError } from '../connection/answers';
 import { UnansweredError, type Request } from '../connection/connection';
 import { ProblemError, type Problem } from '../connection/problems';
-import type { ChatView, SendView } from '../panel/messages';
+import type { ChatView, DraftView, ListedConversation, SendView } from '../panel/messages';
+import { Drafts, NEW, type Kept, type SavedDrafts } from './drafts';
 
 /** The conversation used last in a folder, and the server that has it. */
 export interface LastConversation {
@@ -27,12 +29,15 @@ export interface ConversationMemory {
 export interface ChatControlOptions {
   readonly project: ProjectId;
   readonly memory: ConversationMemory;
+  readonly drafts: Kept<SavedDrafts>;
   /** Throws a ProblemError. */
   readonly request: <Answer>(request: Request<Answer>) => Promise<Answer>;
   /** Something that the panel shows is different now. */
   readonly onChange: () => void;
   /** The finished entries of the open conversation changed, from this position on. */
   readonly onEntries: (from: number) => void;
+  /** The extension changed the draft of the open conversation, or another conversation opened with its own. */
+  readonly onDraft: () => void;
 }
 
 /** The events that change what a conversation shows, in the order of their revision numbers. */
@@ -71,6 +76,8 @@ const NOT_SENT: Problem = {
 
 interface Shown {
   readonly id: string;
+  /** Opened by itself as VS Code started. It isn't loaded until the server has said that it still has it. */
+  isRestoring: boolean;
   status: SessionSummary['status'];
   entries: HistoryItem[];
   partial: string;
@@ -99,18 +106,24 @@ interface Sending {
  */
 export class ChatControl {
   readonly #options: ChatControlOptions;
+  readonly #drafts: Drafts;
   /** The server whose conversations these are. */
   #server: string | null = null;
   #isConnected = false;
+  /** Every conversation of this project. Null until the server has said which there are. */
+  #listed: Map<string, SessionSummary> | null = null;
   #shown: Shown | null = null;
   #notice: Problem | null = null;
   #sending: Sending | null = null;
   #isStopping = false;
+  /** Deleted here, so nobody needs to be told that they are gone. */
+  readonly #deleting = new Set<string>();
   #retry: NodeJS.Timeout | undefined;
   #retryWait = FIRST_RETRY_MS;
 
   constructor(options: ChatControlOptions) {
     this.#options = options;
+    this.#drafts = new Drafts(options.drafts);
   }
 
   get view(): ChatView {
@@ -120,7 +133,22 @@ export class ChatControl {
       notice: this.#notice,
       send: this.#sending && sendView(this.#sending),
       isStopping: this.#isStopping,
+      conversations: this.#listed && listed(this.#listed),
     };
+  }
+
+  /** The unsent message of the open conversation. */
+  get draft(): DraftView {
+    return this.#drafts.view(this.#key);
+  }
+
+  get #key(): string {
+    return this.#shown?.id ?? NEW;
+  }
+
+  /** Null if the server hasn't listed it. */
+  find(id: string): SessionSummary | null {
+    return this.#listed?.get(id) ?? null;
   }
 
   /** Null until the open conversation has been loaded. */
@@ -138,12 +166,16 @@ export class ChatControl {
     this.#close();
     this.#sending = null;
     this.#notice = null;
+    this.#listed = null;
+    this.#restore();
+    this.#options.onDraft();
     this.#options.onChange();
   }
 
   /** No server is saved any more, so nothing is kept for it. */
   forget(): void {
     this.#options.memory.save(null);
+    this.#drafts.keepOnly(new Set());
   }
 
   onEvent(event: ServerEvent): void {
@@ -151,15 +183,29 @@ export class ChatControl {
       this.#onHello(event.sessions);
       return;
     }
+    if (event.type === 'session') this.#listed?.set(event.sessionId, event.session);
     const shown = this.#shown;
-    if (event.sessionId !== shown?.id) return;
-    if (event.type === 'session_deleted') this.#onGone(shown);
-    else this.#receive(shown, event);
+    if (event.type === 'session_deleted') {
+      this.#listed?.delete(event.sessionId);
+      if (event.sessionId === shown?.id && !this.#deleting.has(shown.id)) this.#onGone(shown);
+      else this.#onDeleted(event.sessionId);
+      return;
+    }
+    if (event.sessionId === shown?.id) this.#receive(shown, event);
+    // The list shows every conversation.
+    else if (event.type === 'session') this.#options.onChange();
   }
 
-  async send(id: string, text: string): Promise<void> {
-    if (this.#sending?.status === 'sending' || this.#sending?.status === 'unsure' || text.trim() === '') return;
+  /** What the panel says is typed now. */
+  type(key: string, text: string): void {
+    if (!this.#isSending) this.#drafts.type(key, text);
+  }
+
+  /** The key says which conversation the panel showed. A message for one that isn't open any more stays where it is. */
+  async send(id: string, key: string, text: string): Promise<void> {
+    if (this.#isSending || key !== this.#key || text.trim() === '') return;
     const { project, request } = this.#options;
+    this.#drafts.type(key, text);
     let shown = this.#shown;
     const sending: Sending = { id, text, after: shown?.entries.length ?? 0, status: 'sending', problem: NOT_SENT };
     this.#sending = sending;
@@ -169,11 +215,14 @@ export class ChatControl {
       if (!shown) {
         const { session } = await request({ method: 'POST', path: '/v1/sessions', body: { project, mode: 'chat' }, answer: SessionAnswerSchema });
         if (sending !== this.#sending) return;
+        this.#listed?.set(session.id, session);
         shown = this.#open(session.id);
+        this.#drafts.move(NEW, session.id);
+        this.#options.onDraft();
       }
       await request({ method: 'POST', path: `/v1/sessions/${shown.id}/messages?project=${project}`, body: { text }, answer: SessionAnswerSchema });
       if (sending !== this.#sending) return;
-      sending.status = 'accepted';
+      this.#accept(sending, shown);
     } catch (error) {
       if (sending !== this.#sending) return;
       if (error instanceof UnansweredError && shown === this.#shown && shown) {
@@ -207,37 +256,90 @@ export class ChatControl {
     }
   }
 
-  /** The conversation that was open goes on by itself on the server. */
+  /** The conversation that was open goes on by itself on the server, and the list leads back to it. */
   startNew(): void {
-    if (this.#sending?.status === 'sending' || this.#sending?.status === 'unsure') return;
-    this.#forgetIfLast(this.#shown?.id);
+    if (this.#isSending || !this.#shown) return;
+    this.#forgetIfLast(this.#shown.id);
     this.#close();
+    this.#sending = null;
     this.#notice = null;
+    this.#options.onDraft();
     this.#options.onChange();
+  }
+
+  /** Not while a message is on its way, because only the conversation it goes to can show what became of it. */
+  openListed(id: string): void {
+    if (this.#isSending || this.#shown?.id === id || !this.#listed?.has(id)) return;
+    this.#sending = null;
+    this.#notice = null;
+    this.#open(id);
+    this.#options.onDraft();
+  }
+
+  /** Settles once it is deleted, or the user has been told why it couldn't be. */
+  async delete(id: string): Promise<void> {
+    const listed = this.#listed?.get(id);
+    if (!listed || this.#deleting.has(id)) return;
+    this.#deleting.add(id);
+    try {
+      await this.#options.request({ method: 'DELETE', path: `/v1/sessions/${id}?project=${this.#options.project}`, answer: z.object({}) });
+      this.#onDeleted(id);
+    } catch (error) {
+      if (error instanceof RefusedError && error.status === 404) {
+        this.#onDeleted(id);
+        return;
+      }
+      const title = listed.title === '' ? 'this conversation' : `"${listed.title}"`;
+      this.#notice = { summary: `SidePiper couldn't delete ${title}.`, nextStep: `${problemOf(error).summary} Try again.`, field: null };
+      this.#options.onChange();
+    } finally {
+      this.#deleting.delete(id);
+    }
   }
 
   close(): void {
     clearTimeout(this.#retry);
+    this.#drafts.close();
+  }
+
+  get #isSending(): boolean {
+    return this.#sending?.status === 'sending' || this.#sending?.status === 'unsure';
+  }
+
+  /** Shows the conversation used last at once, so that nothing else shows first. It loads once the server has it. */
+  #restore(): void {
+    const last = this.#options.memory.load();
+    if (!last || this.#server === null) return;
+    if (last.server !== this.#server) {
+      this.#options.memory.save(null);
+      return;
+    }
+    this.#shown = { ...unloaded(last.id), isRestoring: true };
   }
 
   #onHello(sessions: readonly SessionSummary[]): void {
-    const exists = (id: string) => sessions.some((session) => session.id === id);
+    this.#listed = new Map(sessions.map((session) => [session.id, session]));
     const shown = this.#shown;
-    if (shown) {
+    if (shown && this.#listed.has(shown.id)) {
+      shown.isRestoring = false;
       // A connection was lost, so events may have been missed.
-      if (exists(shown.id)) void this.#load(shown);
-      else this.#onGone(shown);
-      return;
+      void this.#load(shown);
+    } else if (shown?.isRestoring) {
+      // Deleted while VS Code was closed. Nobody needs to be told.
+      this.#close();
+      this.#options.memory.save(null);
+      this.#drafts.move(shown.id, NEW);
+      this.#options.onDraft();
+    } else if (shown) {
+      this.#onGone(shown);
     }
-    const last = this.#options.memory.load();
-    if (!last) return;
-    if (last.server === this.#server && exists(last.id)) this.#open(last.id);
-    else this.#options.memory.save(null);
+    this.#drafts.keepOnly(new Set(this.#listed.keys()));
+    this.#options.onChange();
   }
 
   #open(id: string): Shown {
     this.#close();
-    const shown: Shown = { id, status: 'idle', entries: [], partial: '', rev: null, waiting: null, latestLoad: 0 };
+    const shown = unloaded(id);
     this.#shown = shown;
     this.#remember(id);
     void this.#load(shown);
@@ -326,15 +428,37 @@ export class ChatControl {
     const shown = this.#shown;
     if (sending?.status !== 'unsure' || !shown) return;
     const hasArrived = shown.entries.slice(sending.after).some(({ kind, text }) => kind === 'user' && text === sending.text);
-    if (hasArrived) sending.status = 'accepted';
+    if (hasArrived) this.#accept(sending, shown);
     else if (isFinal) sending.status = 'failed';
   }
 
+  /** The message has left the box. */
+  #accept(sending: Sending, shown: Shown): void {
+    sending.status = 'accepted';
+    this.#drafts.replace(shown.id, '');
+    if (shown === this.#shown) this.#options.onDraft();
+  }
+
+  /** Deleted elsewhere. What was typed for it stays, for a new conversation. */
   #onGone(shown: Shown): void {
     if (shown !== this.#shown) return;
     this.#close();
     this.#forgetIfLast(shown.id);
+    this.#drafts.move(shown.id, NEW);
     this.#notice = GONE;
+    this.#options.onDraft();
+    this.#options.onChange();
+  }
+
+  /** Deleted here, or it was never open. What was typed for it goes with it. */
+  #onDeleted(id: string): void {
+    this.#listed?.delete(id);
+    this.#drafts.drop(id);
+    if (this.#shown?.id === id) {
+      this.#close();
+      this.#forgetIfLast(id);
+      this.#options.onDraft();
+    }
     this.#options.onChange();
   }
 
@@ -345,6 +469,18 @@ export class ChatControl {
   #forgetIfLast(id: string | undefined): void {
     if (id !== undefined && this.#options.memory.load()?.id === id) this.#options.memory.save(null);
   }
+}
+
+function unloaded(id: string): Shown {
+  return { id, isRestoring: false, status: 'idle', entries: [], partial: '', rev: null, waiting: null, latestLoad: 0 };
+}
+
+/** Those in which nothing was sent are left out: they have nothing to show. */
+function listed(conversations: ReadonlyMap<string, SessionSummary>): ListedConversation[] {
+  return [...conversations.values()]
+    .filter(({ mode, status, lastRequest }) => mode === 'chat' && (status === 'working' || lastRequest !== 'none'))
+    .sort((one, other) => other.updated - one.updated)
+    .map(({ id, title, updated, status, lastRequest }) => ({ id, title, updated, status, lastRequest }));
 }
 
 function sendView({ id, status, problem }: Sending): SendView {

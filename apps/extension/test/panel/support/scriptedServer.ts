@@ -26,8 +26,8 @@ export interface ScriptedServer {
   readonly key: string;
   /** Listed in "hello". */
   readonly conversations: Map<string, ScriptedConversation>;
-  /** Adds a conversation that already exists on the server. */
-  conversation(history?: readonly HistoryItem[]): ScriptedConversation;
+  /** Adds a conversation that already exists on the server. One with a history has finished its last request. */
+  conversation(history?: readonly HistoryItem[], details?: Partial<SessionSummary>): ScriptedConversation;
   /** Sends an event on every open event stream. */
   push(event: ServerEvent): void;
   /** Ends every event stream, as a server that restarts does. */
@@ -72,8 +72,8 @@ export async function startScriptedServer(): Promise<ScriptedServer> {
     url,
     key: SOME_KEY,
     conversations,
-    conversation(history = []) {
-      const conversation = new ScriptedConversation(server, history);
+    conversation(history = [], details = {}) {
+      const conversation = new ScriptedConversation(server, history, details);
       conversations.set(conversation.id, conversation);
       return conversation;
     },
@@ -130,11 +130,12 @@ export class ScriptedConversation {
   readonly #server: ScriptedServer;
   #isSilent = false;
 
-  constructor(server: ScriptedServer, history: readonly HistoryItem[]) {
+  constructor(server: ScriptedServer, history: readonly HistoryItem[], details: Partial<SessionSummary>) {
     this.#server = server;
     this.history = [...history];
     const title = history.find(({ kind }) => kind === 'user')?.text ?? '';
-    this.summary = { id: this.id, title, mode: 'chat', model: 'haiku', status: 'idle', lastRequest: 'none', created: 1, updated: 1 };
+    const lastRequest = history.length > 0 ? 'completed' : 'none';
+    this.summary = { id: this.id, title, mode: 'chat', model: 'haiku', status: 'idle', lastRequest, created: 1, updated: 1, ...details };
   }
 
   /** What a load answers right now. */

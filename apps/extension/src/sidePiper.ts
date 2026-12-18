@@ -1,5 +1,6 @@
 import type { ProjectId } from '@sidepiper/protocol';
 import { ChatControl, type ConversationMemory } from './chat/chatControl';
+import type { Kept, SavedDrafts } from './chat/drafts';
 import { ConnectionControl, type ServerStore } from './connectionControl';
 import { PanelMessageSchema, type ExtensionMessage, type PanelState } from './panel/messages';
 
@@ -7,12 +8,23 @@ export interface SidePiperOptions {
   readonly project: { readonly id: ProjectId; readonly name: string | null };
   readonly servers: ServerStore;
   readonly conversations: ConversationMemory;
+  /** The unsent message of each conversation in this folder. */
+  readonly drafts: Kept<SavedDrafts>;
   /** To the panel. Lost while it is hidden: it asks for everything again when it is shown. */
   readonly post: (message: ExtensionMessage) => void;
   /** Only ever gets an http or https address. VS Code shows it, and asks, before it opens a browser. */
   readonly openLink: (url: string) => void;
   /** Whether there is a server to disconnect from changed, or may have. */
   readonly onServerChange: () => void;
+  /** Asks the user before something that can't be undone. True means go ahead. */
+  readonly confirm: (question: Question) => Promise<boolean>;
+}
+
+export interface Question {
+  readonly message: string;
+  readonly detail: string;
+  /** The words on the button that goes ahead. */
+  readonly action: string;
 }
 
 /** Everything SidePiper does in one window, apart from what only VS Code can do. Tests run it without VS Code. */
@@ -23,6 +35,8 @@ export class SidePiper {
   #isStatePending = false;
   /** Entries from here on have changed since the panel was last told. */
   #changedFrom: number | null = null;
+  /** The draft has changed since the panel was last told. */
+  #isDraftChanged = false;
 
   constructor(options: SidePiperOptions) {
     this.#options = options;
@@ -44,12 +58,17 @@ export class SidePiper {
     this.#chat = new ChatControl({
       project: options.project.id,
       memory: options.conversations,
+      drafts: options.drafts,
       request: (request) => this.#control.request(request),
       onChange: () => {
         this.#showState();
       },
       onEntries: (from) => {
         this.#showEntries(from);
+      },
+      onDraft: () => {
+        this.#isDraftChanged = true;
+        this.#showState();
       },
     });
   }
@@ -92,8 +111,11 @@ export class SidePiper {
       case 'tryAgain':
         this.#control.tryAgain();
         break;
+      case 'draft':
+        this.#chat.type(data.key, data.text);
+        break;
       case 'send':
-        void this.#chat.send(data.id, data.text);
+        void this.#chat.send(data.id, data.key, data.text);
         break;
       case 'stop':
         void this.#chat.stop();
@@ -101,10 +123,31 @@ export class SidePiper {
       case 'newConversation':
         this.#chat.startNew();
         break;
+      case 'open':
+        this.#chat.openListed(data.id);
+        break;
+      case 'delete':
+        void this.#delete(data.id);
+        break;
       case 'openLink':
         this.#openLink(data.url);
         break;
     }
+  }
+
+  /** Asks first, and says what is lost and what isn't. */
+  async #delete(id: string): Promise<void> {
+    const conversation = this.#chat.find(id);
+    if (!conversation) return;
+    const stops = conversation.status === 'working' ? ' Claude is still working on it, and stops.' : '';
+    const isSure = await this.#options.confirm({
+      message: conversation.title === '' ? 'Delete this conversation?' : `Delete "${conversation.title}"?`,
+      detail:
+        `It is removed from your server.${stops} The files of your project are not affected. ` +
+        "Claude's own copy of the conversation stays on the server for up to 30 days.",
+      action: 'Delete',
+    });
+    if (isSure) await this.#chat.delete(id);
   }
 
   /** Checked here again, because the panel shows what a server sent. VS Code would also open its own commands. */
@@ -116,6 +159,7 @@ export class SidePiper {
   /** For a panel that has just started. */
   showAll(): void {
     this.#changedFrom = 0;
+    this.#isDraftChanged = true;
     this.#post();
   }
 
@@ -143,6 +187,8 @@ export class SidePiper {
     this.#changedFrom = null;
     const loaded = this.#chat.entries;
     const entries = from !== null && loaded ? { conversationId: loaded.conversationId, from, entries: loaded.entries.slice(from) } : null;
-    this.#options.post({ type: 'state', state: this.#state(), entries });
+    const draft = this.#isDraftChanged ? this.#chat.draft : null;
+    this.#isDraftChanged = false;
+    this.#options.post({ type: 'state', state: this.#state(), entries, draft });
   }
 }

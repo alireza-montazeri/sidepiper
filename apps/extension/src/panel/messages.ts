@@ -3,7 +3,7 @@
  *
  * The panel is built for a browser, so this file can't import anything from Node.js or VS Code.
  */
-import { HistoryItemSchema } from '@sidepiper/protocol';
+import { HistoryItemSchema, LastRequestSchema } from '@sidepiper/protocol';
 import * as z from 'zod';
 
 /** What happened, and what to do about it. Never a raw error code. */
@@ -51,23 +51,57 @@ const OpenConversationSchema = z.object({
   isLoaded: z.boolean(),
 });
 
-/** What happened to the message the panel sent last, under the name the panel gave it. */
+/**
+ * What happened to the message the panel sent last, under the name the panel gave it. Only the open conversation can be
+ * sending, because another one can't be opened until the server has the message.
+ */
 const SendViewSchema = z.discriminatedUnion('status', [
   z.object({ id: z.string(), status: z.literal('sending') }),
-  /** The panel empties the message box only now. */
+  /** The extension has emptied the message box. */
   z.object({ id: z.string(), status: z.literal('accepted') }),
   /** The typed text stays, so it can be sent again. */
   z.object({ id: z.string(), status: z.literal('failed'), problem: ProblemSchema }),
 ]);
 
+/** One conversation in the list of past ones. */
+const ListedConversationSchema = z.object({
+  id: z.string(),
+  /** Empty if there is nothing to take one from. */
+  title: z.string(),
+  /** Milliseconds since 1970: when it was last used. */
+  updated: z.int(),
+  status: z.enum(['idle', 'working']),
+  lastRequest: LastRequestSchema,
+});
+
 const ChatViewSchema = z.object({
   /** Null until the first message, and after New conversation. */
   conversation: OpenConversationSchema.nullable(),
-  /** About the conversation: it couldn't be loaded, it was deleted elsewhere, or it couldn't be stopped. */
+  /** About the conversation: it couldn't be loaded, deleted or stopped, or it was deleted elsewhere. */
   notice: ProblemSchema.nullable(),
   send: SendViewSchema.nullable(),
   /** From pressing Stop until the reply has ended. */
   isStopping: z.boolean(),
+  /**
+   * This folder's conversations in which something was sent, newest first. Null until the server has said which there
+   * are.
+   */
+  conversations: z.array(ListedConversationSchema).nullable(),
+});
+
+/**
+ * The unsent message of one conversation. The extension keeps it, so that it survives hiding the panel and switching to
+ * another conversation. It comes in a message part of its own, because it can be large.
+ */
+const DraftViewSchema = z.object({
+  /** The conversation it belongs to, or "new" for one that hasn't started yet. */
+  key: z.string(),
+  text: z.string(),
+  /**
+   * Goes up whenever the extension itself changes the text, as when a message was sent. The panel keeps what is typed
+   * until then, because the extension may not have heard of the last key that was pressed yet.
+   */
+  textRevision: z.int(),
 });
 
 /**
@@ -91,8 +125,11 @@ const EntriesSchema = z.object({ conversationId: z.string(), from: z.int().min(0
 
 /** From the extension to the panel. */
 export const ExtensionMessageSchema = z.discriminatedUnion('type', [
-  /** Entries that changed come with the state, so the panel never draws a finished reply next to the same text being written. */
-  z.object({ type: z.literal('state'), state: PanelStateSchema, entries: EntriesSchema.nullable() }),
+  /**
+   * Entries that changed come with the state, so the panel never draws a finished reply next to the same text being
+   * written. The draft comes along when the panel starts, when another conversation opens, and when the extension changed it.
+   */
+  z.object({ type: z.literal('state'), state: PanelStateSchema, entries: EntriesSchema.nullable(), draft: DraftViewSchema.nullable() }),
 ]);
 
 /** From the panel to the extension. */
@@ -106,10 +143,16 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('changeServer') }),
   /** Starts again after SidePiper stopped trying. */
   z.object({ type: z.literal('tryAgain') }),
-  /** The panel names each message, so that a panel drawn again later can learn what became of it. */
-  z.object({ type: z.literal('send'), id: z.string().max(100), text: z.string() }),
+  /** What is typed now, in the message box of this conversation. */
+  z.object({ type: z.literal('draft'), key: z.string().max(100), text: z.string() }),
+  /** The panel names each message, so that it can tell when the extension has it. */
+  z.object({ type: z.literal('send'), id: z.string().max(100), key: z.string().max(100), text: z.string() }),
   z.object({ type: z.literal('stop') }),
   z.object({ type: z.literal('newConversation') }),
+  /** One from the list of past conversations. */
+  z.object({ type: z.literal('open'), id: z.string().max(100) }),
+  /** The extension asks first. */
+  z.object({ type: z.literal('delete'), id: z.string().max(100) }),
   /** A link in one of Claude's replies. The extension checks it again before VS Code opens it. */
   z.object({ type: z.literal('openLink'), url: z.string() }),
 ]);
@@ -119,7 +162,9 @@ export type ConnectionView = z.infer<typeof ConnectionViewSchema>;
 export type ConnectForm = z.infer<typeof ConnectFormSchema>;
 export type OpenConversation = z.infer<typeof OpenConversationSchema>;
 export type SendView = z.infer<typeof SendViewSchema>;
+export type ListedConversation = z.infer<typeof ListedConversationSchema>;
 export type ChatView = z.infer<typeof ChatViewSchema>;
+export type DraftView = z.infer<typeof DraftViewSchema>;
 export type PanelState = z.infer<typeof PanelStateSchema>;
 export type EntriesChange = z.infer<typeof EntriesSchema>;
 export type ExtensionMessage = z.infer<typeof ExtensionMessageSchema>;

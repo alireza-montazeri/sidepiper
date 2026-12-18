@@ -173,12 +173,17 @@ test("after VS Code starts again, a conversation the server doesn't have any mor
 });
 
 test('nothing is kept for a server the user has disconnected from', async () => {
-  const { running } = await openRemembered();
+  const user = userEvent.setup();
+  const { conversation, running } = await openRemembered();
+  messageBox().focus();
+  await user.keyboard('Secret plan');
+  await until(() => running.kept.drafts[conversation.id]?.text === 'Secret plan');
 
   await running.sidePiper.disconnect();
 
   await until(() => screen.queryByText(/Ask Claude anything/) !== null);
-  expect(running.kept).toEqual({ server: null, conversation: null });
+  await until(() => Object.keys(running.kept.drafts).length === 0);
+  expect(running.kept).toEqual({ server: null, conversation: null, drafts: {} });
 });
 
 test('a new conversation that the user starts is the one that opens after a restart', async () => {

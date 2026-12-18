@@ -2,7 +2,14 @@ import type { HistoryItem } from '@sidepiper/protocol';
 import { useSyncExternalStore } from 'react';
 import * as z from 'zod';
 import { plainText } from './chat/readMarkdown';
-import { ExtensionMessageSchema, type EntriesChange, type ExtensionMessage, type PanelMessage, type PanelState } from '../src/panel/messages';
+import {
+  ExtensionMessageSchema,
+  type DraftView,
+  type EntriesChange,
+  type ExtensionMessage,
+  type PanelMessage,
+  type PanelState,
+} from '../src/panel/messages';
 
 /** All that a panel can reach of VS Code. */
 interface VsCodeApi {
@@ -39,9 +46,11 @@ export interface PanelSnapshot {
   readonly entries: Entries | null;
   /** The newest last. Only the latest few are kept, because a screen reader only says what is added. */
   readonly announcements: readonly Announcement[];
+  /** The unsent message of the open conversation, as the extension had it last. What is typed since is in the message box. */
+  readonly draft: DraftView | null;
 }
 
-const NOTHING_YET: PanelSnapshot = { state: null, entries: null, announcements: [] };
+const NOTHING_YET: PanelSnapshot = { state: null, entries: null, announcements: [], draft: null };
 const ANNOUNCEMENTS_KEPT = 5;
 let lastAnnouncement = 0;
 
@@ -78,7 +87,7 @@ export function usePanel(): PanelSnapshot {
 }
 
 function apply(current: PanelSnapshot, message: ExtensionMessage): PanelSnapshot {
-  const withState = { ...current, state: message.state };
+  const withState = { ...current, state: message.state, draft: message.draft ?? current.draft };
   return message.entries ? withEntries(withState, message.entries) : withState;
 }
 

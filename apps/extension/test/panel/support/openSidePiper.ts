@@ -2,14 +2,16 @@ import { setImmediate as soon } from 'node:timers';
 import { act } from '@testing-library/react';
 import { onTestFinished } from 'vitest';
 import type { LastConversation } from '../../../src/chat/chatControl';
+import type { SavedDrafts } from '../../../src/chat/drafts';
 import type { Credentials } from '../../../src/connectionControl';
-import { SidePiper } from '../../../src/sidePiper';
+import { SidePiper, type Question } from '../../../src/sidePiper';
 import { fakeVsCode } from './fakeVsCode';
 
 /** What VS Code keeps for SidePiper between its starts. */
 export interface Kept {
   server: Credentials | null;
   conversation: LastConversation | null;
+  drafts: SavedDrafts;
 }
 
 export interface RunningSidePiper {
@@ -17,6 +19,10 @@ export interface RunningSidePiper {
   readonly kept: Kept;
   /** Every address the extension asked VS Code to open, oldest first. */
   readonly opened: string[];
+  /** Every question VS Code was asked to show, oldest first. */
+  readonly asked: Question[];
+  /** What the user answers to the next question. */
+  answer: 'yes' | 'cancel';
   /** Stops this one, and starts SidePiper again with what it kept, as after a restart of VS Code. */
   restart(): Promise<RunningSidePiper>;
 }
@@ -29,12 +35,14 @@ export async function openSidePiper(server: { readonly url: string; readonly key
   return start({
     server: { address: server.url, key: server.key },
     conversation: remembered === undefined ? null : { server: server.url, id: remembered },
+    drafts: {},
   });
 }
 
 async function start(kept: Kept): Promise<RunningSidePiper> {
   let isRunning = true;
   const opened: string[] = [];
+  const asked: Question[] = [];
   const listeners = new Set<() => void>();
   const sidePiper = new SidePiper({
     project: { id: 'project-one', name: null },
@@ -62,6 +70,12 @@ async function start(kept: Kept): Promise<RunningSidePiper> {
         kept.conversation = last;
       },
     },
+    drafts: {
+      load: () => structuredClone(kept.drafts),
+      save(drafts) {
+        kept.drafts = structuredClone(drafts);
+      },
+    },
     post(message) {
       soon(() => {
         if (!isRunning) return;
@@ -72,6 +86,15 @@ async function start(kept: Kept): Promise<RunningSidePiper> {
     },
     openLink: (url) => opened.push(url),
     onServerChange: () => undefined,
+    confirm(question) {
+      asked.push(question);
+      // As a dialog does: the answer comes later.
+      return new Promise((resolve) => {
+        soon(() => {
+          resolve(running.answer === 'yes');
+        });
+      });
+    },
   });
   fakeVsCode.deliver = (message) => {
     soon(() => {
@@ -84,13 +107,16 @@ async function start(kept: Kept): Promise<RunningSidePiper> {
   };
   onTestFinished(stop);
   await sidePiper.start();
-  return {
+  const running: RunningSidePiper = {
     sidePiper,
     kept,
     opened,
+    asked,
+    answer: 'yes',
     async restart() {
       stop();
       return start(kept);
     },
   };
+  return running;
 }
