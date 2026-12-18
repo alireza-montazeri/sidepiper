@@ -1,9 +1,11 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as z from 'zod';
 import { loadDraft, saveDraft } from '../host';
 
 /** This close to the end counts as at the end. A browser can stop a fraction of a pixel short. */
 const SLACK_PX = 24;
+/** Saving writes all of the panel's saved state, the unsent text included, so it isn't done for every step of a scroll. */
+const SAVE_EVERY_MS = 250;
 
 const SavedScrollSchema = z.object({ conversationId: z.string(), top: z.number(), following: z.boolean() });
 type SavedScroll = z.infer<typeof SavedScrollSchema>;
@@ -27,6 +29,13 @@ export function useFollowing(conversationId: string | null, growth: string, isSh
   const [isBehind, setIsBehind] = useState(false);
   /** How far the end was below the top of the view, while entries are added above what is on screen. */
   const endBelowTop = useRef<number | null>(null);
+  const [placeSaver] = useState(savingNowAndThen);
+  useEffect(
+    () => () => {
+      placeSaver.stop();
+    },
+    [placeSaver],
+  );
 
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -54,7 +63,7 @@ export function useFollowing(conversationId: string | null, growth: string, isSh
     if (!element || shownId.current === null) return;
     isFollowing.current = atEnd(element);
     setIsBehind(!isFollowing.current);
-    saveDraft('scroll', { conversationId: shownId.current, top: element.scrollTop, following: isFollowing.current } satisfies SavedScroll);
+    placeSaver.save({ conversationId: shownId.current, top: element.scrollTop, following: isFollowing.current });
   };
 
   const follow = useCallback(() => {
@@ -72,4 +81,30 @@ export function useFollowing(conversationId: string | null, growth: string, isSh
   }, []);
 
   return { scroller, isBehind: conversationId !== null && isBehind, onScroll, follow, keepPlace };
+}
+
+/** Saves a place at once, and then at most every SAVE_EVERY_MS, the newest each time. Drawn again, the panel starts there. */
+function savingNowAndThen() {
+  let waiting: SavedScroll | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const saveWaiting = () => {
+    timer = null;
+    if (!waiting) return;
+    saveDraft('scroll', waiting);
+    waiting = null;
+    timer = setTimeout(saveWaiting, SAVE_EVERY_MS);
+  };
+  return {
+    save(place: SavedScroll) {
+      waiting = place;
+      if (timer === null) saveWaiting();
+    },
+    /** Saves what is waiting, as when the panel is closed. */
+    stop() {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      if (waiting) saveDraft('scroll', waiting);
+      waiting = null;
+    },
+  };
 }

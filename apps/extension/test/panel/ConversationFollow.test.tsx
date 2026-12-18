@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import './support/fakeVsCode';
+import { fakeVsCode } from './support/fakeVsCode';
 import { cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import type { HistoryItem } from '@sidepiper/protocol';
-import { afterEach, beforeAll, expect, test } from 'vitest';
+import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { controlClock, settle, until } from '../../../../test/support/clock';
 import { Conversation } from '../../panel/chat/Conversation';
 import { openSidePiper } from './support/openSidePiper';
@@ -266,4 +266,20 @@ test('a very long conversation that comes back shorter, as after a server crash,
   await server.answerLoad(conversation);
 
   await untilSame(conversation);
+});
+
+test('scrolling saves where the user is a few times a second, not at every step', async () => {
+  controlClock();
+  const { conversation } = await openWorking();
+  const savesBefore = fakeVsCode.saves;
+
+  for (let top = 1; top <= 50; top++) scroller().scrollTop = top;
+  expect(fakeVsCode.saves - savesBefore).toBeLessThanOrEqual(1);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(fakeVsCode.saves - savesBefore).toBeLessThanOrEqual(2);
+
+  cleanup();
+  render(<Conversation />);
+  await untilSame(conversation);
+  expect(scroller().scrollTop).toBe(50);
 });
