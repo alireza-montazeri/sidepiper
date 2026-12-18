@@ -5,16 +5,46 @@
 @import './shared/controls.css';
 @import './status/status.css';
 @import './connect/connect.css';
+@import './tabs/tabs.css';
+@import './chat/chat.css';
 
 :root {
   --radius: var(--vscode-cornerRadius-small, 2px);
   --small-text: var(--vscode-bodyFontSize-small, 12px);
+  --border: var(--vscode-widget-border, var(--vscode-contrastBorder, transparent));
 }
 
 body {
-  padding: 0 12px 12px;
+  padding: 0;
   color: var(--vscode-foreground);
   line-height: 1.4;
+}
+
+/* As tall as the side bar, so that the conversation scrolls by itself and the message box stays in view. */
+#panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding: 0 12px;
+}
+
+#panel > main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+#panel > main.scrolls {
+  overflow-y: auto;
+  padding-bottom: 12px;
+}
+
+/* "display" in a rule would otherwise show what is hidden. */
+[hidden] {
+  display: none !important;
 }
 
 h2,
@@ -27,6 +57,16 @@ dd {
 h2 {
   font-size: inherit;
   font-weight: 600;
+}
+
+/* Read by screen readers, but not drawn. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Usually over before anyone could read it, so it only appears when it takes longer. */

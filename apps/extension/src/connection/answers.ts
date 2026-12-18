@@ -1,14 +1,27 @@
 import type { IncomingMessage } from 'node:http';
 import { ErrorAnswerSchema } from '@sidepiper/protocol';
 import { parseJson } from './parseJson';
-import { keyRefused, notSidePiper, ProblemError, serverFault, serverOff } from './problems';
+import { keyRefused, notSidePiper, ProblemError, serverFault, serverOff, type Problem } from './problems';
 import type { ServerAddress } from './serverAddress';
 
 /** What a proxy says when there is nothing behind it. Cloudflare has codes of its own, and 530 is a tunnel that is down. */
 const SERVER_OFF = new Set([502, 503, 504, 521, 522, 523, 524, 530]);
 
-/** Far more than any answer needs. It only keeps something that never stops sending from filling the memory. */
+/** SidePiper refuses with these, and says why in words for the user. */
+const EXPLAINED = new Set([400, 404, 409, 413, 429]);
+
+/** Far more than most answers need. It only keeps something that never stops sending from filling the memory. */
 const MAX_ANSWER_LENGTH = 1024 * 1024;
+
+/** The server refused, and said why. */
+export class RefusedError extends ProblemError {
+  constructor(
+    readonly status: number,
+    text: string,
+  ) {
+    super(inWords(text));
+  }
+}
 
 /** Throws a ProblemError unless the server agreed to the request. */
 export async function requireAccepted(answer: IncomingMessage, server: ServerAddress): Promise<void> {
@@ -16,19 +29,28 @@ export async function requireAccepted(answer: IncomingMessage, server: ServerAdd
   if (status === 200) return;
   if (SERVER_OFF.has(status)) throw new ProblemError(serverOff(server));
   // Only SidePiper's own refusal says something about the key. A router's sign-in page doesn't.
-  const isFromSidePiper = ErrorAnswerSchema.safeParse(await readJson(answer)).success;
-  if (isFromSidePiper && status === 401) throw new ProblemError(keyRefused());
-  if (isFromSidePiper && status >= 500) throw new ProblemError(serverFault(server));
+  const refusal = ErrorAnswerSchema.safeParse(await readJson(answer));
+  if (refusal.success && status === 401) throw new ProblemError(keyRefused());
+  if (refusal.success && status >= 500) throw new ProblemError(serverFault(server));
+  if (refusal.success && EXPLAINED.has(status)) throw new RefusedError(status, refusal.data.error);
   throw new ProblemError(notSidePiper(server));
 }
 
-/** Returns undefined for anything that isn't JSON. */
-export async function readJson(answer: IncomingMessage): Promise<unknown> {
+/** Returns undefined for anything that isn't JSON, or is longer than this. */
+export async function readJson(answer: IncomingMessage, maxLength = MAX_ANSWER_LENGTH, onPart?: () => void): Promise<unknown> {
   let text = '';
   answer.setEncoding('utf8');
   for await (const part of answer as AsyncIterable<string>) {
     text += part;
-    if (text.length > MAX_ANSWER_LENGTH) return undefined;
+    if (text.length > maxLength) return undefined;
+    onPart?.();
   }
   return parseJson(text);
+}
+
+/** The server's words say what happened, then what to do. The first sentence is the first part. */
+function inWords(text: string): Problem {
+  const end = /[.!?]\s+/.exec(text);
+  if (!end) return { summary: text, nextStep: '', field: null };
+  return { summary: text.slice(0, end.index + 1), nextStep: text.slice(end.index + end[0].length), field: null };
 }

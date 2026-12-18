@@ -1,0 +1,46 @@
+/* Drawn like the tabs of VS Code's own panel area. */
+.tabs {
+  display: flex;
+  flex: none;
+  gap: 16px;
+  border-bottom: 1px solid var(--vscode-panel-border, var(--border));
+}
+
+.tabs [role='tab'] {
+  width: auto;
+  min-height: 0;
+  padding: 4px 0;
+  border: none;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--vscode-panelTitle-inactiveForeground, var(--vscode-descriptionForeground));
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.tabs [role='tab']:hover {
+  background: none;
+  color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground));
+}
+
+.tabs [role='tab'][aria-selected='true'] {
+  border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder));
+  color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground));
+}
+
+.tabs [role='tab']:focus-visible {
+  outline-offset: -1px;
+}
+
+.tab-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.not-yet {
+  color: var(--vscode-descriptionForeground);
+}

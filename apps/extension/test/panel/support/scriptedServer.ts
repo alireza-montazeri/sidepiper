@@ -1,0 +1,195 @@
+import { randomUUID } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { HistoryItem, ServerEvent, SessionHistory, SessionSummary } from '@sidepiper/protocol';
+import { until } from '../../../../../test/support/clock';
+import { SOME_KEY } from '../../connection/support/connectTo';
+import { HEALTHY, startOddServer } from '../../connection/support/oddServer';
+
+/** A request that waits until the test answers it. */
+export interface HeldRequest {
+  readonly method: string;
+  /** Without the query. */
+  readonly path: string;
+  readonly query: URLSearchParams;
+  readonly body: unknown;
+  answer(status: number, body: unknown): void;
+  /** Ends the connection without an answer, as a network that fails does. */
+  drop(): void;
+}
+
+/**
+ * Plays a SidePiper server whose every answer the test decides. Health and the event stream answer by themselves; every
+ * other request waits until the test takes it with `next` and answers it.
+ */
+export interface ScriptedServer {
+  readonly url: string;
+  readonly key: string;
+  /** Listed in "hello". */
+  readonly conversations: Map<string, ScriptedConversation>;
+  /** Adds a conversation that already exists on the server. */
+  conversation(history?: readonly HistoryItem[]): ScriptedConversation;
+  /** Sends an event on every open event stream. */
+  push(event: ServerEvent): void;
+  /** Ends every event stream, as a server that restarts does. */
+  dropStreams(): void;
+  /** How many event streams are open now. */
+  readonly streams: number;
+  /** Waits for the next request that nobody has taken yet, with this method and a path that starts like this. */
+  next(method: string, pathStart?: string): Promise<HeldRequest>;
+  /** Takes the next load of this conversation and answers it with what the conversation holds now. */
+  answerLoad(conversation: ScriptedConversation): Promise<void>;
+  /** Every request but health and events so far, oldest first. */
+  readonly asked: HeldRequest[];
+}
+
+export async function startScriptedServer(): Promise<ScriptedServer> {
+  const streams = new Set<ServerResponse>();
+  const waiting: HeldRequest[] = [];
+  const asked: HeldRequest[] = [];
+  const conversations = new Map<string, ScriptedConversation>();
+
+  const hello = (): ServerEvent => ({ type: 'hello', sessions: [...conversations.values()].map(({ summary }) => summary), unansweredCallIds: [] });
+  const write = (response: ServerResponse, event: ServerEvent) => response.write(`data: ${JSON.stringify(event)}\n\n`);
+
+  const { url } = await startOddServer((request, response) => {
+    const address = new URL(request.url ?? '/', 'http://server');
+    if (address.pathname === '/v1/health') {
+      response.writeHead(200).end(JSON.stringify(HEALTHY));
+    } else if (address.pathname === '/v1/events') {
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      streams.add(response);
+      response.on('close', () => streams.delete(response));
+      write(response, hello());
+    } else {
+      void hold(request, response, address).then((held) => {
+        asked.push(held);
+        waiting.push(held);
+      });
+    }
+  });
+
+  const server: ScriptedServer = {
+    url,
+    key: SOME_KEY,
+    conversations,
+    conversation(history = []) {
+      const conversation = new ScriptedConversation(server, history);
+      conversations.set(conversation.id, conversation);
+      return conversation;
+    },
+    push(event) {
+      for (const stream of streams) write(stream, event);
+    },
+    dropStreams() {
+      for (const stream of streams) stream.destroy();
+    },
+    get streams() {
+      return streams.size;
+    },
+    async next(method, pathStart = '/') {
+      const fits = (held: HeldRequest) => held.method === method && held.path.startsWith(pathStart);
+      await until(() => waiting.some(fits));
+      const index = waiting.findIndex(fits);
+      const [held] = waiting.splice(index, 1);
+      if (!held) throw new Error('Nothing was waiting.');
+      return held;
+    },
+    async answerLoad(conversation) {
+      (await server.next('GET', `/v1/sessions/${conversation.id}`)).answer(200, conversation.contents());
+    },
+    asked,
+  };
+  return server;
+}
+
+async function hold(request: IncomingMessage, response: ServerResponse, address: URL): Promise<HeldRequest> {
+  let text = '';
+  request.setEncoding('utf8');
+  for await (const part of request as AsyncIterable<string>) text += part;
+  return {
+    method: request.method ?? '',
+    path: address.pathname,
+    query: address.searchParams,
+    body: text === '' ? undefined : (JSON.parse(text) as unknown),
+    answer(status, body) {
+      response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+    },
+    drop() {
+      response.destroy();
+    },
+  };
+}
+
+/** A conversation as the server keeps it. Each change goes out as an event with the next revision number. */
+export class ScriptedConversation {
+  readonly id = randomUUID();
+  summary: SessionSummary;
+  history: HistoryItem[];
+  partial = '';
+  rev = 1;
+  readonly #server: ScriptedServer;
+  #isSilent = false;
+
+  constructor(server: ScriptedServer, history: readonly HistoryItem[]) {
+    this.#server = server;
+    this.history = [...history];
+    const title = history.find(({ kind }) => kind === 'user')?.text ?? '';
+    this.summary = { id: this.id, title, mode: 'chat', model: 'haiku', status: 'idle', lastRequest: 'none', created: 1, updated: 1 };
+  }
+
+  /** What a load answers right now. */
+  contents(): SessionHistory {
+    return { session: this.summary, history: [...this.history], partial: this.partial, rev: this.rev };
+  }
+
+  add(item: HistoryItem): void {
+    if (item.kind === 'assistant') this.partial = '';
+    this.history.push(item);
+    this.#tell({ type: 'item', index: this.history.length - 1, item });
+  }
+
+  write(text: string, { startsOver = false } = {}): void {
+    this.partial = startsOver ? text : this.partial + text;
+    this.#tell({ type: 'delta', text, startsOver });
+  }
+
+  /** As the server does when a message arrives. */
+  begin(text: string): void {
+    this.add({ kind: 'user', text });
+    this.#change({ status: 'working', title: this.summary.title || text });
+  }
+
+  /** As the server does when a reply ends. A text that Claude didn't finish stays. */
+  end(lastRequest: SessionSummary['lastRequest'] = 'completed', last?: HistoryItem): void {
+    if (this.partial !== '') this.add({ kind: 'assistant', text: this.partial });
+    if (last) this.add(last);
+    this.#change({ status: 'idle', lastRequest });
+  }
+
+  /** Changes that nobody hears of, as when the connection loses an event. */
+  miss(change: () => void): void {
+    this.#isSilent = true;
+    try {
+      change();
+    } finally {
+      this.#isSilent = false;
+    }
+  }
+
+  delete(): void {
+    this.#server.conversations.delete(this.id);
+    this.#tell({ type: 'session_deleted' });
+  }
+
+  #change(details: Partial<SessionSummary>): void {
+    this.summary = { ...this.summary, ...details };
+    this.#tell({ type: 'session', session: this.summary });
+  }
+
+  #tell(change: DistributiveOmit<ServerEvent & { sessionId: string }, 'sessionId' | 'rev'>): void {
+    this.rev += 1;
+    if (!this.#isSilent) this.#server.push({ ...change, sessionId: this.id, rev: this.rev } as ServerEvent);
+  }
+}
+
+type DistributiveOmit<Type, Key extends PropertyKey> = Type extends unknown ? Omit<Type, Key> : never;

@@ -1,0 +1,148 @@
+import type { ProjectId } from '@sidepiper/protocol';
+import { ChatControl, type ConversationMemory } from './chat/chatControl';
+import { ConnectionControl, type ServerStore } from './connectionControl';
+import { PanelMessageSchema, type ExtensionMessage, type PanelState } from './panel/messages';
+
+export interface SidePiperOptions {
+  readonly project: { readonly id: ProjectId; readonly name: string | null };
+  readonly servers: ServerStore;
+  readonly conversations: ConversationMemory;
+  /** To the panel. Lost while it is hidden: it asks for everything again when it is shown. */
+  readonly post: (message: ExtensionMessage) => void;
+  /** Only ever gets an http or https address. VS Code shows it, and asks, before it opens a browser. */
+  readonly openLink: (url: string) => void;
+  /** Whether there is a server to disconnect from changed, or may have. */
+  readonly onServerChange: () => void;
+}
+
+/** Everything SidePiper does in one window, apart from what only VS Code can do. Tests run it without VS Code. */
+export class SidePiper {
+  readonly #options: SidePiperOptions;
+  readonly #control: ConnectionControl;
+  readonly #chat: ChatControl;
+  #isStatePending = false;
+  /** Entries from here on have changed since the panel was last told. */
+  #changedFrom: number | null = null;
+
+  constructor(options: SidePiperOptions) {
+    this.#options = options;
+    this.#control = new ConnectionControl({
+      project: options.project.id,
+      store: options.servers,
+      onChange: () => {
+        this.#chat.useServer(this.#control.serverAddress, this.#control.isConnected);
+        options.onServerChange();
+        this.#showState();
+      },
+      onEvent: (event) => {
+        this.#chat.onEvent(event);
+      },
+      onLeave: () => {
+        this.#chat.forget();
+      },
+    });
+    this.#chat = new ChatControl({
+      project: options.project.id,
+      memory: options.conversations,
+      request: (request) => this.#control.request(request),
+      onChange: () => {
+        this.#showState();
+      },
+      onEntries: (from) => {
+        this.#showEntries(from);
+      },
+    });
+  }
+
+  get serverName(): string | null {
+    return this.#control.serverName;
+  }
+
+  /** Settles once the saved server is known. */
+  async start(): Promise<void> {
+    await this.#control.followSaved();
+  }
+
+  /** Throws if VS Code can't delete the saved key, and then nothing changes. */
+  async disconnect(): Promise<void> {
+    await this.#control.disconnect();
+  }
+
+  close(): void {
+    this.#control.close();
+    this.#chat.close();
+  }
+
+  /** Checks what the panel says first, because the panel shows text from the network. */
+  receive(message: unknown): void {
+    const { data } = PanelMessageSchema.safeParse(message);
+    switch (data?.type) {
+      case 'ready':
+        this.showAll();
+        break;
+      case 'connect':
+        this.#control.connect({ address: data.address, key: data.key });
+        break;
+      case 'cancelConnect':
+        this.#control.cancelConnect();
+        break;
+      case 'changeServer':
+        this.#control.changeServer();
+        break;
+      case 'tryAgain':
+        this.#control.tryAgain();
+        break;
+      case 'send':
+        void this.#chat.send(data.id, data.text);
+        break;
+      case 'stop':
+        void this.#chat.stop();
+        break;
+      case 'newConversation':
+        this.#chat.startNew();
+        break;
+      case 'openLink':
+        this.#openLink(data.url);
+        break;
+    }
+  }
+
+  /** Checked here again, because the panel shows what a server sent. VS Code would also open its own commands. */
+  #openLink(url: string): void {
+    const address = URL.parse(url);
+    if (address?.protocol === 'http:' || address?.protocol === 'https:') this.#options.openLink(address.href);
+  }
+
+  /** For a panel that has just started. */
+  showAll(): void {
+    this.#changedFrom = 0;
+    this.#post();
+  }
+
+  #state(): PanelState {
+    return { projectName: this.#options.project.name, ...this.#control.view, chat: this.#chat.view };
+  }
+
+  /** A burst of changes, as when a load catches up, goes to the panel once. */
+  #showState(): void {
+    if (this.#isStatePending) return;
+    this.#isStatePending = true;
+    queueMicrotask(() => {
+      this.#isStatePending = false;
+      this.#post();
+    });
+  }
+
+  #showEntries(from: number): void {
+    this.#changedFrom = Math.min(this.#changedFrom ?? from, from);
+    this.#showState();
+  }
+
+  #post(): void {
+    const from = this.#changedFrom;
+    this.#changedFrom = null;
+    const loaded = this.#chat.entries;
+    const entries = from !== null && loaded ? { conversationId: loaded.conversationId, from, entries: loaded.entries.slice(from) } : null;
+    this.#options.post({ type: 'state', state: this.#state(), entries });
+  }
+}

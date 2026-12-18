@@ -1,0 +1,324 @@
+.conversation {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.entries {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding-bottom: 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* A long word or address breaks rather than making the panel wider. */
+  overflow-wrap: anywhere;
+}
+
+.welcome,
+.loading {
+  display: grid;
+  gap: 8px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.welcome h2 {
+  color: var(--vscode-foreground);
+}
+
+.entry {
+  display: grid;
+  gap: 4px;
+}
+
+.entry .speaker {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+  font-weight: 600;
+}
+
+.entry.user .text {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--vscode-input-background);
+  white-space: pre-wrap;
+}
+
+.entry.assistant .text {
+  /* A reply that is wider than the panel scrolls inside its own boxes. */
+  min-width: 0;
+}
+
+.entry.note {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+.entry.error {
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-inputValidation-errorBorder);
+  border-radius: var(--radius);
+  background: var(--vscode-inputValidation-errorBackground);
+  color: var(--vscode-inputValidation-errorForeground, var(--vscode-foreground));
+}
+
+.chat-notice {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-inputValidation-warningBorder);
+  border-radius: var(--radius);
+  background: var(--vscode-inputValidation-warningBackground);
+  color: var(--vscode-inputValidation-warningForeground, var(--vscode-foreground));
+}
+
+.chat-tools {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+
+.chat-tools button {
+  width: auto;
+}
+
+.thinking {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+.composer {
+  display: grid;
+  flex: none;
+  gap: 6px;
+  padding: 8px 0 12px;
+  border-top: 1px solid var(--border);
+}
+
+.composer [role='alert']:not(:empty) {
+  display: flex;
+  gap: 8px;
+}
+
+.composer textarea {
+  /* Grows with what is typed, up to about a third of the panel. */
+  field-sizing: content;
+  min-height: calc(2lh + 8px);
+  max-height: 35vh;
+  resize: none;
+}
+
+.composer textarea[readonly] {
+  opacity: 0.7;
+}
+
+.composer .main-action {
+  justify-self: end;
+  width: auto;
+  min-width: 80px;
+}
+
+.plain-text {
+  white-space: pre-wrap;
+}
+
+/* Claude's Markdown. Lines and backgrounds are the ones VS Code uses for Markdown in its own views. */
+.markdown {
+  /* Only high contrast themes have a contrast border, and there lines must show. */
+  --rule: var(--vscode-contrastBorder, var(--vscode-textSeparator-foreground, var(--border)));
+  display: flow-root;
+}
+
+.markdown > * + *,
+.markdown li > * + *,
+.markdown blockquote > * + * {
+  margin-top: 8px;
+}
+
+/* The browser's own margins would differ from one element to the next. */
+:where(.markdown) :where(p, h3, h4, h5, h6, ul, ol, blockquote, pre, table, hr) {
+  margin: 0;
+}
+
+.markdown :is(h3, h4, h5, h6) {
+  margin-top: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.markdown > :is(h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+
+.markdown h3 {
+  font-size: 1.25em;
+}
+
+.markdown h4 {
+  font-size: 1.1em;
+}
+
+.markdown :is(h5, h6) {
+  font-size: 1em;
+}
+
+.markdown :is(ul, ol) {
+  padding-left: 20px;
+}
+
+.markdown li.task {
+  list-style: none;
+}
+
+.markdown li.task > input {
+  /* Not the size of the panel's own inputs. */
+  width: auto;
+  min-height: 0;
+  margin: 0 6px 0 -18px;
+  vertical-align: middle;
+}
+
+.markdown blockquote {
+  padding: 2px 8px;
+  border-left: 3px solid var(--vscode-textBlockQuote-border);
+  background: var(--vscode-textBlockQuote-background);
+}
+
+/* Colours in pairs, as VS Code sets them, so code can be read in every theme. */
+.markdown code {
+  padding: 1px 3px;
+  border-radius: var(--radius);
+  background: var(--vscode-textPreformat-background);
+  color: var(--vscode-textPreformat-foreground);
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.95em;
+}
+
+.markdown pre.code-block,
+.markdown .scroll-box {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.markdown pre.code-block {
+  padding: 8px;
+  border: 1px solid var(--vscode-contrastBorder, transparent);
+  color: var(--vscode-editor-foreground);
+  border-radius: var(--radius);
+  background: var(--vscode-textCodeBlock-background);
+  /* Code keeps its long lines. They scroll instead. */
+  overflow-wrap: normal;
+  tab-size: 4;
+}
+
+.markdown pre.code-block code {
+  padding: 0;
+  background: none;
+  color: inherit;
+}
+
+.markdown :is(pre.code-block, .scroll-box):focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.markdown table {
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+
+.markdown :is(th, td) {
+  padding: 3px 8px;
+  border: 1px solid var(--rule);
+  text-align: left;
+}
+
+.markdown th {
+  font-weight: 600;
+}
+
+.markdown .align-center {
+  text-align: center;
+}
+
+.markdown .align-right {
+  text-align: right;
+}
+
+.markdown hr {
+  border: none;
+  border-top: 1px solid var(--rule);
+}
+
+.markdown .image {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+.markdown .link {
+  color: var(--vscode-textLink-foreground);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.markdown .link:hover {
+  color: var(--vscode-textLink-activeForeground);
+}
+
+.markdown .link:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+.markdown .code-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 2px;
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}
+
+.markdown .code-tools button {
+  width: auto;
+  min-height: 22px;
+  padding: 1px 8px;
+}
+
+.entries-frame {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.entries:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.show-earlier {
+  display: block;
+  width: auto;
+  margin: 0 auto 12px;
+}
+
+.to-newest {
+  position: absolute;
+  right: 0;
+  bottom: 8px;
+  width: auto;
+  box-shadow: 0 0 6px var(--vscode-widget-shadow);
+}

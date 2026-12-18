@@ -1,6 +1,6 @@
-import type { ProjectId } from '@sidepiper/protocol';
-import { Connection, type ConnectionState } from './connection/connection';
-import type { Problem } from './connection/problems';
+import type { ProjectId, ServerEvent } from '@sidepiper/protocol';
+import { Connection, type ConnectionState, type Request } from './connection/connection';
+import { notConnected, ProblemError, type Problem } from './connection/problems';
 import type { ConnectionView, PanelState } from './panel/messages';
 
 /** An address with the key that was entered for it. They stay together, so a key never goes to another server. */
@@ -26,6 +26,10 @@ export interface ConnectionControlOptions {
   readonly store: ServerStore;
   /** Something that the panel shows is different now. */
   readonly onChange: () => void;
+  /** Only events from the server this window works with. */
+  readonly onEvent?: (event: ServerEvent) => void;
+  /** No server is saved any more: the user disconnected, in this window or another one. */
+  readonly onLeave?: () => void;
 }
 
 interface Link {
@@ -64,6 +68,21 @@ export class ConnectionControl {
   /** Null if there is nothing to disconnect from. */
   get serverName(): string | null {
     return this.#current?.connection.server?.name ?? null;
+  }
+
+  /** The address of the server this window works with, whether it is connected right now or not. */
+  get serverAddress(): string | null {
+    return this.#current?.credentials.address ?? null;
+  }
+
+  get isConnected(): boolean {
+    return this.#current?.state.status === 'connected';
+  }
+
+  /** Sends a request to the server this window works with. Throws a ProblemError. */
+  async request<Answer>(request: Request<Answer>): Promise<Answer> {
+    if (!this.#current) throw new ProblemError(notConnected());
+    return this.#current.connection.request(request);
   }
 
   /** Works with the saved server from now on. Every window does this when one of them connects or disconnects. */
@@ -128,6 +147,7 @@ export class ConnectionControl {
     this.#current?.connection.close();
     this.#current = null;
     this.#form = { address: this.#options.store.lastAddress, problem: null };
+    this.#options.onLeave?.();
     this.#options.onChange();
   }
 
@@ -149,7 +169,9 @@ export class ConnectionControl {
         else if (link === this.#current) this.#onCurrent(link);
         this.#options.onChange();
       },
-      onEvent: () => undefined,
+      onEvent: (event) => {
+        if (link === this.#current) this.#options.onEvent?.(event);
+      },
     });
     const credentials = { address: connection.server?.url ?? typed.address, key: typed.key.trim() };
     const link: Link = { credentials, connection, isKeySaved, state: { status: 'connecting' } };
