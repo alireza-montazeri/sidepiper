@@ -134,7 +134,8 @@
 
 /* Claude's Markdown. Lines and backgrounds are the ones VS Code uses for Markdown in its own views. */
 .markdown {
-  --rule: var(--vscode-textSeparator-foreground, var(--border));
+  /* Only high contrast themes have a contrast border, and there lines must show. */
+  --rule: var(--vscode-contrastBorder, var(--vscode-textSeparator-foreground, var(--border)));
   display: flow-root;
 }
 
@@ -209,6 +210,7 @@
 
 .markdown pre.code-block {
   padding: 8px;
+  border: 1px solid var(--vscode-contrastBorder, transparent);
   border-radius: var(--radius);
   background: var(--vscode-textCodeBlock-background);
   /* Code keeps its long lines. They scroll instead. */
