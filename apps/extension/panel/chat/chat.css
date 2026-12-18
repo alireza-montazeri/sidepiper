@@ -194,10 +194,12 @@
   background: var(--vscode-textBlockQuote-background);
 }
 
+/* Colours in pairs, as VS Code sets them, so code can be read in every theme. */
 .markdown code {
   padding: 1px 3px;
   border-radius: var(--radius);
-  background: var(--vscode-textCodeBlock-background);
+  background: var(--vscode-textPreformat-background);
+  color: var(--vscode-textPreformat-foreground);
   font-family: var(--vscode-editor-font-family);
   font-size: 0.95em;
 }
@@ -211,6 +213,7 @@
 .markdown pre.code-block {
   padding: 8px;
   border: 1px solid var(--vscode-contrastBorder, transparent);
+  color: var(--vscode-editor-foreground);
   border-radius: var(--radius);
   background: var(--vscode-textCodeBlock-background);
   /* Code keeps its long lines. They scroll instead. */
@@ -221,6 +224,7 @@
 .markdown pre.code-block code {
   padding: 0;
   background: none;
+  color: inherit;
 }
 
 .markdown :is(pre.code-block, .scroll-box):focus-visible {
