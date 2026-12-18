@@ -13,6 +13,12 @@ export const MAX_WORKING_SESSIONS = 4;
  */
 export const MAX_TEXT_BYTES = 500 * 1024;
 
+/**
+ * What one message carries as sent: its text, and its pictures in base64, a third larger than their files. The rest of
+ * the request is left for what JSON adds, which is at most six bytes for each byte of text.
+ */
+export const MAX_SENT_BYTES = 22 * 1024 * 1024;
+
 /** Files attached to one message. */
 export const MAX_ATTACHMENTS = 10;
 

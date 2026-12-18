@@ -5,7 +5,7 @@ import { tell } from '../host';
 import { ErrorIcon } from '../shared/icons';
 import { ProblemText } from '../shared/ProblemText';
 import { AttachedFiles } from './AttachedFiles';
-import { readFiles, type Picked } from './attachments';
+import { listed, readFiles, type Picked } from './attachments';
 import { describeModel, nameModel } from './models';
 
 const PROBLEM_ID = 'message-problem';
@@ -40,6 +40,8 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
   const [refusals, setRefusals] = useState<readonly Problem[]>([]);
   /** For a screen reader: what was just added or removed. */
   const [filesSaid, setFilesSaid] = useState('');
+  /** What is being done to files that are being attached. Null when nothing is. */
+  const [progress, setProgress] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
   if (draft.textRevision !== textRevision) {
@@ -52,8 +54,9 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
   const isWorking = chat.conversation?.status === 'working';
   const { files } = draft;
   const textFileBytes = files.reduce((total, file) => total + (file.kind === 'text' ? file.size : 0), 0);
-  const isTooLong = byteLength(text) + textFileBytes > MAX_TEXT_BYTES;
-  const canSend = isConnected && !isWorking && !isSending && !isTooLong && (text.trim() !== '' || files.length > 0);
+  const isTooLong = byteLength(text, MAX_TEXT_BYTES - textFileBytes) + textFileBytes > MAX_TEXT_BYTES;
+  const isPreparing = progress !== null;
+  const canSend = isConnected && !isWorking && !isSending && !isPreparing && !isTooLong && (text.trim() !== '' || files.length > 0);
   const send = () => {
     if (!canSend) return;
     const id = crypto.randomUUID();
@@ -67,7 +70,14 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
 
   const attach = async (picked: readonly Picked[]) => {
     if (picked.length === 0) return;
-    const read = await readFiles(picked);
+    // The limits count the files attached before, which the extension may not have added yet.
+    if (isPreparing) {
+      setRefusals([{ summary: 'SidePiper is still getting files ready.', nextStep: 'Attach these once it has finished.', field: null }]);
+      return;
+    }
+    setProgress('Reading…');
+    const read = await readFiles(picked, files, setProgress);
+    setProgress(null);
     setRefusals(read.problems);
     if (read.files.length === 0) return;
     tell({ type: 'attach', key: draft.key, files: read.files });
@@ -117,8 +127,8 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
         }
         afterLast={() => box.current?.focus()}
       />
-      <div className="visually-hidden" role="status" aria-label="Files">
-        {filesSaid}
+      <div className={progress === null ? 'visually-hidden' : 'composer-progress'} role="status" aria-label="Files">
+        {progress ?? filesSaid}
       </div>
       <textarea
         ref={box}
@@ -151,14 +161,14 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
         }}
       />
       <div className="composer-actions">
-        <label className="attach-button" aria-disabled={isSending}>
+        <label className="attach-button" aria-disabled={isSending || isPreparing}>
           <input
             type="file"
             multiple
             className="visually-hidden"
             aria-label="Attach files"
             aria-describedby="drop-hint"
-            disabled={isSending}
+            disabled={isSending || isPreparing}
             onChange={(event) => {
               const picked = Array.from(event.target.files ?? [], (file) => ({ file, isFolder: false }));
               // So that the same file can be picked again.
@@ -232,14 +242,9 @@ function ModelPicker({ chat: { models, model }, draftKey, isSending }: ModelPick
   );
 }
 
-/** "a, b and c". */
-function listed(names: readonly string[]): string {
-  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
-}
-
 const encoder = new TextEncoder();
 
-/** As the server counts it. A letter takes at most three bytes, so most messages need no counting. */
-function byteLength(text: string): number {
-  return text.length * 3 <= MAX_TEXT_BYTES ? text.length : encoder.encode(text).length;
+/** As the server counts it, where it could go past the room there is. A letter takes at most three bytes, so most messages need no counting. */
+function byteLength(text: string, room: number): number {
+  return text.length * 3 <= room ? text.length : encoder.encode(text).length;
 }

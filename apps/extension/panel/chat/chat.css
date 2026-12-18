@@ -563,3 +563,8 @@
   color: var(--vscode-descriptionForeground);
   font-size: var(--small-text);
 }
+
+.composer-progress {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}

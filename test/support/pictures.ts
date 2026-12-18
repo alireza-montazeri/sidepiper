@@ -29,8 +29,9 @@ export function picture(kind: PictureKind, width: number, height: number, option
 function png(width: number, height: number, { size = 0 }: Options): Uint8Array<ArrayBuffer> {
   const header = [...bigEndian(width, 4), ...bigEndian(height, 4), 8, 6, 0, 0, 0];
   const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  // The header, then the chunk that pads it, and the last one.
   const fixed = signature.length + (12 + header.length) + 12 * 2;
-  const padding = Math.max(0, size - fixed - 12);
+  const padding = Math.max(0, size - fixed);
   const parts = [signature, chunk('IHDR', header)];
   if (padding > 0) parts.push(chunk('zzZz', new Uint8Array(padding)));
   parts.push(chunk('IEND', []));
@@ -59,6 +60,32 @@ function webp(width: number, height: number, { size = 0 }: Options): Uint8Array<
   const extra = padding > 0 ? [...ascii('PAD '), ...littleEndian(padding, 4), ...new Array<number>(padding).fill(0)] : [];
   const body = [...ascii('WEBP'), ...vp8x, ...extra];
   return join([[...ascii('RIFF'), ...littleEndian(body.length, 4)], body]);
+}
+
+/** The kind and size that the header of one of these pictures says. Null if it has no header where its kind puts it. */
+export function readPicture(bytes: Uint8Array): { kind: PictureKind; width: number; height: number } | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const text = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
+  try {
+    if (bytes[0] === 0x89 && text(1, 4) === 'PNG' && text(12, 16) === 'IHDR') {
+      return { kind: 'png', width: view.getUint32(16), height: view.getUint32(20) };
+    }
+    if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+      for (let at = 2; at + 9 < bytes.length; at += 2 + view.getUint16(at + 2)) {
+        if (bytes[at] !== 0xff) return null;
+        if (bytes[at + 1] === 0xc0) return { kind: 'jpeg', width: view.getUint16(at + 7), height: view.getUint16(at + 5) };
+      }
+      return null;
+    }
+    if (text(0, 4) === 'GIF8') return { kind: 'gif', width: view.getUint16(6, true), height: view.getUint16(8, true) };
+    if (text(0, 4) === 'RIFF' && text(12, 16) === 'VP8X') {
+      const side = (at: number) => (view.getUint16(at, true) | (view.getUint8(at + 2) << 16)) + 1;
+      return { kind: 'webp', width: side(24), height: side(27) };
+    }
+  } catch {
+    // Too short for the header it starts.
+  }
+  return null;
 }
 
 function chunk(type: string, data: ArrayLike<number>): Uint8Array {
