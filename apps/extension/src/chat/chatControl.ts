@@ -6,6 +6,7 @@ import {
   type ServerEvent,
   type SessionSummary,
 } from '@sidepiper/protocol';
+import { RefusedError } from '../connection/answers';
 import type { Request } from '../connection/connection';
 import type { Problem } from '../connection/problems';
 import type { ChatView } from '../panel/messages';
@@ -33,8 +34,26 @@ export interface ChatControlOptions {
   readonly onEntries: (from: number) => void;
 }
 
+/** The events that change what a conversation shows, in the order of their revision numbers. */
+type Change = Extract<ServerEvent, { type: 'session' | 'delta' | 'item' }>;
+
 /** A conversation may go past its limit by the reply that crosses it. */
 const MAX_HISTORY_LENGTH = 2 * MAX_SESSION_BYTES;
+
+const FIRST_RETRY_MS = 1_000;
+const LONGEST_RETRY_MS = 30_000;
+
+const LOAD_FAILED: Problem = {
+  summary: "SidePiper couldn't load all of this conversation.",
+  nextStep: 'It tries again by itself. Until then, some of the newest text may be missing.',
+  field: null,
+};
+
+const GONE: Problem = {
+  summary: 'This conversation is no longer on the server. It may have been deleted in another window.',
+  nextStep: 'Write a message to start a new one.',
+  field: null,
+};
 
 interface Shown {
   readonly id: string;
@@ -43,6 +62,10 @@ interface Shown {
   partial: string;
   /** The last event that is part of what is shown. Null until the first load. */
   rev: number | null;
+  /** Events that arrived while the history was loading, oldest first. Null while no load is waiting. */
+  waiting: Change[] | null;
+  /** Only the newest load counts. */
+  latestLoad: number;
 }
 
 /**
@@ -53,8 +76,11 @@ export class ChatControl {
   readonly #options: ChatControlOptions;
   /** The server whose conversations these are. */
   #server: string | null = null;
+  #isConnected = false;
   #shown: Shown | null = null;
   #notice: Problem | null = null;
+  #retry: NodeJS.Timeout | undefined;
+  #retryWait = FIRST_RETRY_MS;
 
   constructor(options: ChatControlOptions) {
     this.#options = options;
@@ -77,10 +103,12 @@ export class ChatControl {
   }
 
   /** Call after every change of the connection. Another server has other conversations. */
-  useServer(address: string | null): void {
+  useServer(address: string | null, isConnected: boolean): void {
+    this.#isConnected = isConnected;
+    if (!isConnected) clearTimeout(this.#retry);
     if (address === this.#server) return;
     this.#server = address;
-    this.#shown = null;
+    this.#close();
     this.#notice = null;
     this.#options.onChange();
   }
@@ -91,39 +119,119 @@ export class ChatControl {
   }
 
   onEvent(event: ServerEvent): void {
-    if (event.type === 'hello') this.#onHello(event.sessions);
+    if (event.type === 'hello') {
+      this.#onHello(event.sessions);
+      return;
+    }
+    const shown = this.#shown;
+    if (event.sessionId !== shown?.id) return;
+    if (event.type === 'session_deleted') this.#onGone(shown);
+    else this.#receive(shown, event);
   }
 
   close(): void {
-    this.#shown = null;
+    clearTimeout(this.#retry);
   }
 
   #onHello(sessions: readonly SessionSummary[]): void {
-    if (this.#shown) return;
     const exists = (id: string) => sessions.some((session) => session.id === id);
+    const shown = this.#shown;
+    if (shown) {
+      // A connection was lost, so events may have been missed.
+      if (exists(shown.id)) void this.#load(shown);
+      else this.#onGone(shown);
+      return;
+    }
     const last = this.#options.memory.load();
     if (!last) return;
     if (last.server === this.#server && exists(last.id)) this.#open(last.id);
     else this.#options.memory.save(null);
   }
 
-  #open(id: string): void {
-    const shown: Shown = { id, status: 'idle', entries: [], partial: '', rev: null };
+  #open(id: string): Shown {
+    this.#close();
+    const shown: Shown = { id, status: 'idle', entries: [], partial: '', rev: null, waiting: null, latestLoad: 0 };
     this.#shown = shown;
     void this.#load(shown);
     this.#options.onChange();
+    return shown;
   }
 
+  #close(): void {
+    clearTimeout(this.#retry);
+    this.#shown = null;
+  }
+
+  /** What is shown stays until the history has arrived. Events that arrive meanwhile wait, and nothing is lost. */
   async #load(shown: Shown): Promise<void> {
-    const history = await this.#options.request({
-      method: 'GET',
-      path: `/v1/sessions/${shown.id}?project=${this.#options.project}`,
-      answer: SessionHistorySchema,
-      maxLength: MAX_HISTORY_LENGTH,
-    });
+    const attempt = ++shown.latestLoad;
+    shown.waiting ??= [];
+    clearTimeout(this.#retry);
+    try {
+      const history = await this.#options.request({
+        method: 'GET',
+        path: `/v1/sessions/${shown.id}?project=${this.#options.project}`,
+        answer: SessionHistorySchema,
+        maxLength: MAX_HISTORY_LENGTH,
+      });
+      if (shown !== this.#shown || attempt !== shown.latestLoad) return;
+      const { waiting } = shown;
+      Object.assign(shown, { entries: history.history, partial: history.partial, rev: history.rev, status: history.session.status, waiting: null });
+      this.#retryWait = FIRST_RETRY_MS;
+      if (this.#notice === LOAD_FAILED) this.#notice = null;
+      this.#options.onEntries(0);
+      for (const change of waiting) this.#receive(shown, change);
+    } catch (error) {
+      if (shown !== this.#shown || attempt !== shown.latestLoad) return;
+      if (error instanceof RefusedError && error.status === 404) {
+        this.#onGone(shown);
+        return;
+      }
+      // While the connection is down, the next "hello" loads it again.
+      if (this.#isConnected) {
+        this.#notice = LOAD_FAILED;
+        this.#retry = setTimeout(() => void this.#load(shown), this.#retryWait);
+        this.#retryWait = Math.min(this.#retryWait * 2, LONGEST_RETRY_MS);
+      }
+    }
+    this.#options.onChange();
+  }
+
+  #receive(shown: Shown, change: Change): void {
+    if (shown.waiting) {
+      shown.waiting.push(change);
+      return;
+    }
+    // Only before the first load, and then events are waiting.
+    if (shown.rev === null || change.rev <= shown.rev) return;
+    if (change.rev > shown.rev + 1 || (change.type === 'item' && change.index > shown.entries.length)) {
+      // Something was missed. Only the history can tell what.
+      shown.waiting = [change];
+      void this.#load(shown);
+      return;
+    }
+    shown.rev = change.rev;
+    switch (change.type) {
+      case 'delta':
+        shown.partial = change.startsOver ? change.text : shown.partial + change.text;
+        break;
+      case 'item':
+        shown.entries[change.index] = change.item;
+        if (change.item.kind === 'assistant') shown.partial = '';
+        this.#options.onEntries(change.index);
+        break;
+      case 'session':
+        shown.status = change.session.status;
+        break;
+    }
+    this.#options.onChange();
+  }
+
+  #onGone(shown: Shown): void {
     if (shown !== this.#shown) return;
-    Object.assign(shown, { entries: history.history, partial: history.partial, rev: history.rev, status: history.session.status });
-    this.#options.onEntries(0);
+    this.#close();
+    if (this.#options.memory.load()?.id === shown.id) this.#options.memory.save(null);
+    this.#notice = GONE;
     this.#options.onChange();
   }
 }

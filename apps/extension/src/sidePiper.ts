@@ -28,7 +28,7 @@ export class SidePiper {
       project: options.project.id,
       store: options.servers,
       onChange: () => {
-        this.#chat.useServer(this.#control.serverAddress);
+        this.#chat.useServer(this.#control.serverAddress, this.#control.isConnected);
         options.onServerChange();
         this.#showState();
       },
