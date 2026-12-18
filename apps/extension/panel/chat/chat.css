@@ -144,8 +144,9 @@
   margin-top: 8px;
 }
 
-.markdown :is(h3, h4, h5, h6, ul, ol, blockquote, pre, table, hr) {
-  margin-bottom: 0;
+/* The browser's own margins would differ from one element to the next. */
+.markdown :where(p, h3, h4, h5, h6, ul, ol, blockquote, pre, table, hr) {
+  margin: 0;
 }
 
 .markdown :is(h3, h4, h5, h6) {
@@ -184,8 +185,6 @@
 }
 
 .markdown blockquote {
-  margin-left: 0;
-  margin-right: 0;
   padding: 2px 8px;
   border-left: 3px solid var(--vscode-textBlockQuote-border);
   background: var(--vscode-textBlockQuote-background);
@@ -206,8 +205,6 @@
 }
 
 .markdown pre.code-block {
-  margin-left: 0;
-  margin-right: 0;
   padding: 8px;
   border-radius: var(--radius);
   background: var(--vscode-textCodeBlock-background);
@@ -256,4 +253,35 @@
 .markdown .image {
   color: var(--vscode-descriptionForeground);
   font-style: italic;
+}
+
+.markdown .link {
+  color: var(--vscode-textLink-foreground);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.markdown .link:hover {
+  color: var(--vscode-textLink-activeForeground);
+}
+
+.markdown .link:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+.markdown .code-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 2px;
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}
+
+.markdown .code-tools button {
+  width: auto;
+  min-height: 22px;
+  padding: 1px 8px;
 }

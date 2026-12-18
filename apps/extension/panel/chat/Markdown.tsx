@@ -1,5 +1,6 @@
 import type { MarkedToken, Tokens } from 'marked';
-import { memo, useMemo, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { tell } from '../host';
 import { decodeEntities, readMarkdown } from './readMarkdown';
 
 /**
@@ -33,12 +34,7 @@ function Drawn({ token }: { readonly token: MarkedToken }): ReactNode {
     case 'table':
       return <Table table={token} />;
     case 'code':
-      // Focusable, so that the keyboard can scroll a long line.
-      return (
-        <pre className="code-block" tabIndex={0}>
-          <code>{token.text}</code>
-        </pre>
-      );
+      return <CodeBlock code={token.text} />;
     case 'hr':
       return <hr />;
     case 'strong':
@@ -53,11 +49,11 @@ function Drawn({ token }: { readonly token: MarkedToken }): ReactNode {
     case 'br':
       return <br />;
     case 'link':
-      return <>{draw(inner(token.tokens))}</>;
+      return <Link href={token.href}>{draw(inner(token.tokens))}</Link>;
     case 'image':
       return (
         <span className="image">
-          Image: {decodeEntities(token.text) || 'no description'} <span className="address">{token.href}</span>
+          Image: {decodeEntities(token.text) || 'no description'} <Link href={token.href}>{token.href}</Link>
         </span>
       );
     case 'text':
@@ -118,6 +114,83 @@ function Table({ table }: { readonly table: Tokens.Table }) {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/**
+ * Opened by the extension, which checks the address again, and VS Code shows it before it opens. Not an `<a>`:
+ * VS Code opens those by itself, without asking, and the page would then open twice.
+ */
+function Link({ href, children }: { readonly href: string; readonly children: ReactNode }) {
+  const address = webAddress(href);
+  // Anything else, such as javascript:, command: or file:, is only text.
+  if (!address) return <>{children}</>;
+  const open = () => {
+    tell({ type: 'openLink', url: address });
+  };
+  return (
+    <span
+      role="link"
+      tabIndex={0}
+      className="link"
+      title={address}
+      onClick={open}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        open();
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
+function webAddress(href: string): string | null {
+  try {
+    const { protocol, href: address } = new URL(href);
+    return protocol === 'http:' || protocol === 'https:' ? address : null;
+  } catch {
+    return null;
+  }
+}
+
+const COPY_RESULT_SHOWN_MS = 4000;
+
+function CodeBlock({ code }: { readonly code: string }) {
+  const [result, setResult] = useState('');
+  useEffect(() => {
+    if (result === '') return;
+    const timer = setTimeout(() => {
+      setResult('');
+    }, COPY_RESULT_SHOWN_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [result]);
+  const copy = () => {
+    navigator.clipboard.writeText(code).then(
+      () => {
+        setResult('Copied.');
+      },
+      () => {
+        setResult("Couldn't copy the code. Select it and press Ctrl+C.");
+      },
+    );
+  };
+  return (
+    <div className="code">
+      <div className="code-tools">
+        <span role="status">{result}</span>
+        <button type="button" className="secondary" aria-label="Copy code" onClick={copy}>
+          Copy
+        </button>
+      </div>
+      {/* Focusable, so that the keyboard can scroll a long line. */}
+      <pre className="code-block" tabIndex={0}>
+        <code>{code}</code>
+      </pre>
     </div>
   );
 }

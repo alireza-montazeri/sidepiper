@@ -99,7 +99,16 @@ export class SidePiper {
       case 'newConversation':
         this.#chat.startNew();
         break;
+      case 'openLink':
+        this.#openLink(data.url);
+        break;
     }
+  }
+
+  /** Checked here again, because the panel shows what a server sent. VS Code would also open its own commands. */
+  #openLink(url: string): void {
+    const address = URL.parse(url);
+    if (address?.protocol === 'http:' || address?.protocol === 'https:') this.#options.openLink(address.href);
   }
 
   /** For a panel that has just started. */
