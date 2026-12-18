@@ -42,9 +42,16 @@ export class ClaudeProcess {
   readonly gone: Promise<ClaudeEnding>;
   readonly #child: ChildProcessWithoutNullStreams;
 
-  constructor(program: ClaudeProgram, start: ConversationStart, cwd: string, onOutput: (output: ClaudeOutput) => void) {
+  /** @param folders "cwd" is where it starts, "temporary" where Claude Code keeps copies of pictures. */
+  constructor(
+    program: ClaudeProgram,
+    start: ConversationStart,
+    { cwd, temporary }: { readonly cwd: string; readonly temporary: string },
+    onOutput: (output: ClaudeOutput) => void,
+  ) {
     const args = [...program.args, ...conversationArguments(start)];
-    this.#child = spawn(program.command, args, { cwd, env: { ...process.env, ...CONVERSATION_ENVIRONMENT }, windowsHide: true });
+    const env = { ...process.env, ...CONVERSATION_ENVIRONMENT, CLAUDE_CODE_TMPDIR: temporary };
+    this.#child = spawn(program.command, args, { cwd, env, windowsHide: true });
     this.#readLines(onOutput);
     // A program that has ended can't be written to. That it has ended is noticed below.
     this.#child.stdin.on('error', () => undefined);

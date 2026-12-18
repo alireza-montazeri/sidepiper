@@ -22,9 +22,19 @@ export const SessionSummarySchema = z.object({
   updated: z.int(),
 });
 
+/** The kinds of picture Claude can look at. */
+export const PictureTypeSchema = z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+
+/** What the history keeps of a file that came with a message. Only a picture can be loaded again, with its ID. */
+export const AttachedSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('picture'), id: z.uuid(), name: z.string(), type: PictureTypeSchema, size: z.int().min(0) }),
+  z.object({ kind: z.literal('text'), name: z.string(), size: z.int().min(0) }),
+]);
+
 /** One entry in a conversation, in the order the user saw them. */
 export const HistoryItemSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('user'), text: z.string() }),
+  /** Files are listed in the order Claude got them, before the text. */
+  z.object({ kind: z.literal('user'), text: z.string(), attachments: z.array(AttachedSchema).optional() }),
   // A reply that uses web search consists of several of these.
   z.object({ kind: z.literal('assistant'), text: z.string() }),
   // Something SidePiper has to say, such as "Stopped.".
@@ -39,9 +49,6 @@ export const StartSessionSchema = z.strictObject({
   /** The server's default if it is missing. */
   model: z.string().optional(),
 });
-
-/** The kinds of picture Claude can look at. */
-export const PictureTypeSchema = z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
 /**
  * A file that goes with a message. The server checks each name and what each file holds, and one that isn't right
@@ -68,6 +75,9 @@ export const SendMessageSchema = z
 /** The answer to starting a conversation, to a message, and to a stop. */
 export const SessionAnswerSchema = z.object({ session: SessionSummarySchema });
 
+/** One picture of a conversation, in base64. */
+export const PictureAnswerSchema = z.object({ type: PictureTypeSchema, data: z.string() });
+
 /** Everything needed to show a conversation. Events up to and including "rev" are already in it. */
 export const SessionHistorySchema = z.object({
   session: SessionSummarySchema,
@@ -85,5 +95,7 @@ export type StartSession = z.infer<typeof StartSessionSchema>;
 export type SendMessage = z.infer<typeof SendMessageSchema>;
 export type PictureType = z.infer<typeof PictureTypeSchema>;
 export type Attachment = z.infer<typeof AttachmentSchema>;
+export type Attached = z.infer<typeof AttachedSchema>;
+export type PictureAnswer = z.infer<typeof PictureAnswerSchema>;
 export type SessionAnswer = z.infer<typeof SessionAnswerSchema>;
 export type SessionHistory = z.infer<typeof SessionHistorySchema>;

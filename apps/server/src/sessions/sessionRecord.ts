@@ -1,4 +1,4 @@
-import type { HistoryItem, LastRequest, ServerEvent, SessionHistory, SessionSummary } from '@sidepiper/protocol';
+import type { Attached, HistoryItem, LastRequest, ServerEvent, SessionHistory, SessionSummary } from '@sidepiper/protocol';
 import { deleteSession, reasonOf, saveSession, type SavedSession } from './sessionFile';
 
 type KnownToClaude = SavedSession['knownToClaude'];
@@ -76,9 +76,20 @@ export class SessionRecord {
     this.#commit({ type: 'session', session: this.summary });
   }
 
-  beginRequest(text: string, model: string): void {
-    const title = this.summary.title || titleOf(text);
-    this.#commit(this.#add({ kind: 'user', text }), this.#change({ status: 'working', model, title }));
+  /** A message of only files takes its title from the first one. */
+  beginRequest(text: string, attachments: readonly Attached[], model: string): void {
+    const title = this.summary.title || titleOf(text.trim() === '' ? (attachments[0]?.name ?? '') : text);
+    const item: HistoryItem = attachments.length > 0 ? { kind: 'user', text, attachments: [...attachments] } : { kind: 'user', text };
+    this.#commit(this.#add(item), this.#change({ status: 'working', model, title }));
+  }
+
+  /** Undefined if no message of this conversation had a picture with this ID. */
+  findPicture(id: string): Extract<Attached, { kind: 'picture' }> | undefined {
+    for (const item of this.#saved.history) {
+      const found = item.kind === 'user' ? item.attachments?.find((attached) => attached.kind === 'picture' && attached.id === id) : undefined;
+      if (found?.kind === 'picture') return found;
+    }
+    return undefined;
   }
 
   /** Pieces that are still there belong to a text that Claude writes again. They stay until then, so nothing flickers. */

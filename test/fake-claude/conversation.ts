@@ -1,4 +1,5 @@
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describePicture } from './describePicture.ts';
 import { isRunning } from './isRunning.ts';
@@ -84,6 +85,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
     const texts = parts.flatMap((part) => (part.type === 'text' ? [part.text] : []));
     const hasPicture = parts.some(({ type }) => type === 'image');
     const isPictureRefused = scenario.refusesPictures === true && hasPicture;
+    for (const part of parts) if (part.type === 'image') keepCopy(part.source.data);
     const message = parts.flatMap((part) => {
       if (part.type === 'text') return [withFiles(scenario, part.text)];
       return isPictureRefused ? [] : [describePicture(part.source.media_type, Buffer.from(part.source.data, 'base64'))];
@@ -107,6 +109,13 @@ export function holdConversation(folder: string, given: readonly string[]): void
     isWorking = false;
     isReady = false;
     if (isInputOver) end();
+  }
+
+  /** Claude Code keeps a copy of every picture in a temporary folder. The fake's own folder stands in for the system's. */
+  function keepCopy(data: string): void {
+    const temporary = process.env.CLAUDE_CODE_TMPDIR ?? join(folder, 'tmp');
+    mkdirSync(join(temporary, 'claude-images'), { recursive: true });
+    writeFileSync(join(temporary, 'claude-images', randomUUID()), Buffer.from(data, 'base64'));
   }
 
   function end(): void {

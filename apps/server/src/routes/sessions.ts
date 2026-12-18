@@ -5,6 +5,7 @@ import {
   MAX_STORED_BYTES,
   MAX_WORKING_SESSIONS,
   SendMessageSchema,
+  type PictureAnswer,
   StartSessionSchema,
   type ProjectId,
   type SessionAnswer,
@@ -98,6 +99,15 @@ export function sessionRoutes(sessions: Sessions): Route[] {
         requireRoomToWork(session);
         session.send(message, model);
         answerWith(exchange, session);
+      },
+    },
+    {
+      method: 'GET',
+      path: '/v1/sessions/:id/pictures/:picture',
+      async handle(exchange) {
+        const picture = await requireSession(exchange).picture(exchange.parts.picture ?? '');
+        if (!picture) throw new HttpError(404, "This picture isn't on the server any more. Its name still shows where it was.");
+        sendJson(exchange.response, 200, picture satisfies PictureAnswer);
       },
     },
     {
