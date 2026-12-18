@@ -115,6 +115,8 @@ export class SessionRecord {
       changes.push(this.#add({ kind: 'assistant', text: partial }));
     }
     this.#saved.partial = '';
+    // The text that would have started over is gone, so the next request starts afresh.
+    this.#startsOver = false;
     if (lastItem) changes.push(this.#add(lastItem));
     this.#commit(...changes, this.#change({ status: 'idle', lastRequest: how }));
   }
