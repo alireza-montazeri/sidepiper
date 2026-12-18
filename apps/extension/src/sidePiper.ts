@@ -90,6 +90,15 @@ export class SidePiper {
       case 'tryAgain':
         this.#control.tryAgain();
         break;
+      case 'send':
+        void this.#chat.send(data.id, data.text);
+        break;
+      case 'stop':
+        void this.#chat.stop();
+        break;
+      case 'newConversation':
+        this.#chat.startNew();
+        break;
     }
   }
 

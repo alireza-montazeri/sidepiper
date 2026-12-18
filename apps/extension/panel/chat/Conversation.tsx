@@ -1,17 +1,33 @@
-import { usePanel } from '../host';
+import { tell, usePanel } from '../host';
 import { ProblemText } from '../shared/ProblemText';
+import { Composer } from './Composer';
 import { Entry } from './Entry';
 
 /** The Chat tab: one conversation. Everything in it comes from the extension, which keeps it while the panel is hidden. */
 export function Conversation() {
   const { state, entries } = usePanel();
-  const chat = state?.chat;
-  if (!chat) return null;
+  if (!state) return null;
+  const { chat, connection } = state;
   const { conversation, notice } = chat;
   const items = conversation && entries?.conversationId === conversation.id ? entries.items : null;
+  // A reply can take minutes to start, and the user must see that something is happening.
+  const isThinking = items !== null && conversation?.status === 'working' && conversation.partial === '';
 
   return (
     <div className="conversation">
+      {conversation && (
+        <div className="chat-tools">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              tell({ type: 'newConversation' });
+            }}
+          >
+            New conversation
+          </button>
+        </div>
+      )}
       {notice && (
         <div className="chat-notice">
           <ProblemText problem={notice} />
@@ -26,7 +42,9 @@ export function Conversation() {
           <p className="loading">Loading the conversation…</p>
         )}
         {items && conversation?.partial && <Writing text={conversation.partial} />}
+        {isThinking && <p className="thinking">Claude is working…</p>}
       </div>
+      <Composer chat={chat} isConnected={connection.status === 'connected'} />
     </div>
   );
 }
@@ -48,6 +66,7 @@ function Welcome() {
     <div className="welcome">
       <h2>Ask Claude anything</h2>
       <p>Claude can search the web. In Chat, it doesn't see the files of your project.</p>
+      <p>Enter sends your message. Shift+Enter starts a new line.</p>
     </div>
   );
 }

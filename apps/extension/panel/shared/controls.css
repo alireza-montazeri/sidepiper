@@ -1,5 +1,6 @@
 button,
-input {
+input,
+textarea {
   box-sizing: border-box;
   width: 100%;
   min-height: 26px;
@@ -44,22 +45,26 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
-input {
+input,
+textarea {
   padding: 3px 6px;
   border-color: var(--vscode-input-border, transparent);
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
 }
 
-input::placeholder {
+input::placeholder,
+textarea::placeholder {
   color: var(--vscode-input-placeholderForeground);
 }
 
-input[aria-invalid='true'] {
+input[aria-invalid='true'],
+textarea[aria-invalid='true'] {
   border-color: var(--vscode-inputValidation-errorBorder);
 }
 
-input:focus {
+input:focus,
+textarea:focus {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: -1px;
 }

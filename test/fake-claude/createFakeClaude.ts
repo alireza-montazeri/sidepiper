@@ -1,6 +1,6 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { until } from '../support/clock';
 import { isRunning } from './isRunning';
 import type { Asked, Call, Scenario } from './scenario';
@@ -36,7 +36,8 @@ export async function createFakeClaude(folder: string, scenario: Scenario): Prom
     await until(async () => (await holding()).length >= count);
   };
   return {
-    program: { command: process.execPath, args: [fileURLToPath(new URL('program.ts', import.meta.url)), folder] },
+    // Not through the global URL, which a test for the panel replaces with that of its pretend browser.
+    program: { command: process.execPath, args: [join(dirname(fileURLToPath(import.meta.url)), 'program.ts'), folder] },
     imitate,
     calls: () => readJsonLines<Call>(files.calls),
     asked: () => readJsonLines<Asked>(files.asked),

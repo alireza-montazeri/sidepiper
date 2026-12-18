@@ -1,27 +1,15 @@
 // @vitest-environment jsdom
 import { fakeVsCode } from './support/fakeVsCode';
 import { cleanup, render, screen } from '@testing-library/react';
-import type { HistoryItem, SessionHistory } from '@sidepiper/protocol';
+import type { HistoryItem } from '@sidepiper/protocol';
 import { afterEach, expect, test, vi } from 'vitest';
 import { controlClock, settle, until } from '../../../../test/support/clock';
 import { Conversation } from '../../panel/chat/Conversation';
+import { openRemembered, reconnect, shownEntries, untilSame } from './support/onScreen';
 import { openSidePiper } from './support/openSidePiper';
 import { startScriptedServer, type ScriptedConversation, type ScriptedServer } from './support/scriptedServer';
 
 afterEach(cleanup);
-
-/** Each entry as the user sees it: who or what it is, and its text. */
-function shownEntries(): { label: string; text: string }[] {
-  return screen.queryAllByRole('article').map((entry) => {
-    const labelledBy = entry.getAttribute('aria-labelledby');
-    const label = entry.getAttribute('aria-label') ?? (labelledBy && document.getElementById(labelledBy)?.textContent) ?? '';
-    const text = [...entry.childNodes]
-      .filter((node) => !(node instanceof Element && node.id === labelledBy))
-      .map((node) => node.textContent)
-      .join('');
-    return { label, text };
-  });
-}
 
 const EVERY_KIND: HistoryItem[] = [
   { kind: 'user', text: 'Hello,\nwho are you?' },
@@ -46,41 +34,6 @@ test('a saved conversation shows what the user wrote, what Claude replied, notes
     { label: 'Problem', text: 'Claude stopped unexpectedly. Send your message again.' },
   ]);
 });
-
-/** What the server would show: its history, and the text Claude is writing. */
-function serverShows({ history, partial }: SessionHistory): { label: string; text: string }[] {
-  const writing = partial === '' ? [] : [{ kind: 'assistant', text: partial } as const];
-  return [...history, ...writing].map(({ kind, text }) => ({ label: LABELS[kind], text }));
-}
-
-const LABELS = { user: 'You', assistant: 'Claude', note: 'Note', error: 'Problem' } as const;
-
-/** Waits until the panel shows exactly what the server has. */
-async function untilSame(conversation: ScriptedConversation): Promise<void> {
-  const expected = JSON.stringify(serverShows(conversation.contents()));
-  await until(() => JSON.stringify(shownEntries()) === expected);
-}
-
-/** Ends the event stream, and waits until the extension has opened a new one. The clock must be under control. */
-async function reconnect(server: ScriptedServer): Promise<void> {
-  server.dropStreams();
-  await until(() => server.streams === 0);
-  while (server.streams === 0) {
-    await vi.advanceTimersByTimeAsync(500);
-    await settle();
-  }
-}
-
-/** A conversation the panel opens by itself, because it was the last one used. Returns once it is loaded. */
-async function openRemembered(history: readonly HistoryItem[] = [{ kind: 'user', text: 'Count to five' }]) {
-  const server = await startScriptedServer();
-  const conversation = server.conversation(history);
-  const running = await openSidePiper(server, { remembered: conversation.id });
-  render(<Conversation />);
-  await server.answerLoad(conversation);
-  await untilSame(conversation);
-  return { server, conversation, running };
-}
 
 test('events that arrive while the history loads are neither lost nor repeated', async () => {
   const server = await startScriptedServer();

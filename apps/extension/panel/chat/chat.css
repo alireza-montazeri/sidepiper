@@ -79,3 +79,50 @@
   background: var(--vscode-inputValidation-warningBackground);
   color: var(--vscode-inputValidation-warningForeground, var(--vscode-foreground));
 }
+
+.chat-tools {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+
+.chat-tools button {
+  width: auto;
+}
+
+.thinking {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+.composer {
+  display: grid;
+  flex: none;
+  gap: 6px;
+  padding: 8px 0 12px;
+  border-top: 1px solid var(--border);
+}
+
+.composer [role='alert']:not(:empty) {
+  display: flex;
+  gap: 8px;
+}
+
+.composer textarea {
+  /* Grows with what is typed, up to about a third of the panel. */
+  field-sizing: content;
+  min-height: calc(2lh + 8px);
+  max-height: 35vh;
+  resize: none;
+}
+
+.composer textarea[readonly] {
+  opacity: 0.7;
+}
+
+.composer .main-action {
+  justify-self: end;
+  width: auto;
+  min-width: 80px;
+}
