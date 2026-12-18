@@ -152,3 +152,51 @@ test.each([
   expect(screen.getByText((_content, element) => element?.textContent === text && element.tagName === 'P')).toBeDefined();
   expect(screen.getByText('fine').tagName).toBe('STRONG');
 });
+
+test('a reply longer than 50,000 characters shows as plain text', () => {
+  const text = 'Some **bold** words.\n\n'.repeat(2300);
+
+  render(<Markdown text={text} />);
+
+  expect(screen.getByText((_content, element) => element?.textContent === text && element.tagName === 'P')).toBeDefined();
+});
+
+/** Far longer than drawing these takes on a slow computer, and far shorter than the seconds they took to read before. */
+const AT_ONCE_MS = 250;
+
+function drawTimed(text: string) {
+  const start = performance.now();
+  const drawn = render(<Markdown text={text} />);
+  return { ...drawn, ms: performance.now() - start };
+}
+
+test('a list nested by indentation alone, one mark on each line, shows as plain text at once', () => {
+  const text = Array.from({ length: 440 }, (_line, level) => `${'\t'.repeat(level)}- x`).join('\n');
+
+  const { ms } = drawTimed(text);
+
+  expect(screen.getByText((_content, element) => element?.textContent === text && element.tagName === 'P')).toBeDefined();
+  expect(ms).toBeLessThan(AT_ONCE_MS);
+});
+
+test.each([
+  ['thousands of openings and one closing mark', '*a '.repeat(7000) + 'b*'],
+  ['emphasis nested thousands deep', '*a '.repeat(2500) + 'b' + ' c*'.repeat(2500)],
+  ['strikethrough nested thousands deep', '~~a '.repeat(3000) + 'b' + ' c~~'.repeat(3000)],
+])('a reply built to keep the reader busy (%s) shows its marks as written, at once', (_description, text) => {
+  const { container, ms } = drawTimed(text);
+
+  expect(container.querySelectorAll('em, strong, del')).toHaveLength(0);
+  expect(container.textContent).toBe(text);
+  expect(ms).toBeLessThan(AT_ONCE_MS);
+});
+
+test.each([
+  ['lines that are not indented', '- a\n' + 'b\n'.repeat(20_000)],
+  ['indented lines', '- a\n' + '  line\n'.repeat(12_000)],
+])('a list item followed by thousands of %s is drawn at once', (_description, text) => {
+  const { container, ms } = drawTimed(text);
+
+  expect(container.textContent).toContain('a');
+  expect(ms).toBeLessThan(AT_ONCE_MS);
+});

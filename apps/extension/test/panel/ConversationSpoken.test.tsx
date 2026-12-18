@@ -58,3 +58,14 @@ test('nothing is announced when history loads, or when the panel is drawn again'
   await until(() => screen.queryByRole('button', { name: 'Send' }) !== null);
   expect(announced()).toEqual(['Claude: Now this.']);
 });
+
+test('a reply of long runs of spaces is announced at once', async () => {
+  const { conversation } = await openRemembered([]);
+  conversation.begin('Indent it');
+  const start = performance.now();
+  conversation.end('completed', { kind: 'assistant', text: `${' '.repeat(49_000)}a` });
+
+  await until(() => announced().length === 1);
+  expect(announced()).toEqual(['Claude: a']);
+  expect(performance.now() - start).toBeLessThan(250);
+});
