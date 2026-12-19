@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import type { ServerEvent } from '@sidepiper/protocol';
+import { MAX_REQUEST_BYTES, type ServerEvent } from '@sidepiper/protocol';
 import type * as z from 'zod';
 import { readJson, requireAccepted } from './answers';
 import { ask } from './ask';
@@ -13,6 +13,12 @@ import { TimeLimit } from './timeLimit';
 
 /** The server may take 10 seconds to ask Claude about its sign-in before it answers. */
 const ANSWER_LIMIT_MS = 15_000;
+
+/**
+ * The server gives a whole request five minutes to arrive, as Node.js does by default, so the largest takes that long at
+ * about 0.7 Mbit/s. Waiting longer than the server would for one of its size gains nothing.
+ */
+const SLOWEST_UPLOAD_BYTES_PER_MS = MAX_REQUEST_BYTES / 300_000;
 
 /** The server says something every 15 seconds, so this means two keep-alives in a row are missing. */
 const SILENCE_LIMIT_MS = 40_000;
@@ -109,7 +115,13 @@ export class Connection {
     let hasAnswer = false;
     try {
       limit.restart(ANSWER_LIMIT_MS);
-      const answer = await ask(login, path, AbortSignal.any([this.#closing.signal, limit.signal]), { method, ...(body && { body }) });
+      const answer = await ask(login, path, AbortSignal.any([this.#closing.signal, limit.signal]), {
+        method,
+        ...(body && { body }),
+        onSending: (bytes) => {
+          limit.restart(ANSWER_LIMIT_MS + bytes / SLOWEST_UPLOAD_BYTES_PER_MS);
+        },
+      });
       hasAnswer = true;
       await requireAccepted(answer, login.server);
       const contents = schema.safeParse(

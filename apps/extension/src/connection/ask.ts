@@ -9,14 +9,17 @@ export interface Outgoing {
   readonly method?: 'GET' | 'POST' | 'DELETE';
   /** Sent as JSON. */
   readonly body?: object;
+  /** Told how many bytes the body has, before it is sent. */
+  readonly onSending?: (bytes: number) => void;
 }
 
 /**
  * Sends one request and waits until the answer starts. A redirect is never followed, so the key stays with this server.
  * Every request goes through here, because only this keeps the key away from the user's proxy.
  */
-export async function ask({ server, key }: Login, path: string, signal: AbortSignal, { method = 'GET', body }: Outgoing = {}): Promise<IncomingMessage> {
+export async function ask({ server, key }: Login, path: string, signal: AbortSignal, { method = 'GET', body, onSending }: Outgoing = {}): Promise<IncomingMessage> {
   const content = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
+  if (content) onSending?.(content.length);
   const options = {
     ...urlToHttpOptions(new URL(server.url + path)),
     method,

@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { ErrorAnswerSchema } from '@sidepiper/protocol';
 import { parseJson } from './parseJson';
-import { keyRefused, notSidePiper, ProblemError, serverFault, serverOff, type Problem } from './problems';
+import { keyRefused, notSidePiper, ProblemError, serverFault, serverOff, uploadTooSlow, type Problem } from './problems';
 import type { ServerAddress } from './serverAddress';
 
 /** What a proxy says when there is nothing behind it. Cloudflare has codes of its own, and 530 is a tunnel that is down. */
@@ -28,6 +28,7 @@ export async function requireAccepted(answer: IncomingMessage, server: ServerAdd
   const { statusCode: status = 0 } = answer;
   if (status === 200) return;
   if (SERVER_OFF.has(status)) throw new ProblemError(serverOff(server));
+  if (status === 408) throw new ProblemError(uploadTooSlow());
   // Only SidePiper's own refusal says something about the key. A router's sign-in page doesn't.
   const refusal = ErrorAnswerSchema.safeParse(await readJson(answer));
   if (refusal.success && status === 401) throw new ProblemError(keyRefused());

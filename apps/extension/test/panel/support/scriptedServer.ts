@@ -13,6 +13,8 @@ export interface HeldRequest {
   readonly query: URLSearchParams;
   readonly body: unknown;
   answer(status: number, body: unknown): void;
+  /** Answers with no body, as Node.js itself does when a request takes too long to arrive. */
+  answerEmpty(status: number): void;
   /** Ends the connection without an answer, as a network that fails does. */
   drop(): void;
 }
@@ -32,6 +34,8 @@ export interface ScriptedServer {
   push(event: ServerEvent): void;
   /** Ends every event stream, as a server that restarts does. */
   dropStreams(): void;
+  /** What the server sends on every event stream while nothing happens, so that the extension knows it is still there. */
+  keepAlive(): void;
   /** How many event streams are open now. */
   readonly streams: number;
   /** Waits for the next request that nobody has taken yet, with this method and a path that starts like this. */
@@ -84,6 +88,9 @@ export async function startScriptedServer({ models = HEALTHY.models }: { readonl
     dropStreams() {
       for (const stream of streams) stream.destroy();
     },
+    keepAlive() {
+      for (const stream of streams) stream.write(': keep-alive\n\n');
+    },
     get streams() {
       return streams.size;
     },
@@ -114,6 +121,9 @@ async function hold(request: IncomingMessage, response: ServerResponse, address:
     body: text === '' ? undefined : (JSON.parse(text) as unknown),
     answer(status, body) {
       response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+    },
+    answerEmpty(status) {
+      response.writeHead(status, { Connection: 'close' }).end();
     },
     drop() {
       response.destroy();
