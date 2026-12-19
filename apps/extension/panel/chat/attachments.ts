@@ -78,7 +78,7 @@ export async function readFiles(picked: readonly Picked[], attached: readonly Dr
     problems.push(
       refusal(
         `You can attach up to ${MAX_ATTACHMENTS} files to one message, so ${names} ${left.length === 1 ? "wasn't" : "weren't"} attached.`,
-        'Send them in another message.',
+        left.length === 1 ? 'Send it in another message.' : 'Send them in another message.',
       ),
     );
   }

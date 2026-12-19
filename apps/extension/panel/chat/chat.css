@@ -105,9 +105,17 @@
   border-top: 1px solid var(--border);
 }
 
+/* Without this, a long name or several problems make the box wider than the panel. */
+.composer > * {
+  min-width: 0;
+}
+
+/* Several refused files at once must still leave room for the conversation. */
 .composer [role='alert']:not(:empty) {
   display: flex;
   gap: 8px;
+  max-height: 30vh;
+  overflow-y: auto;
 }
 
 .composer textarea {
@@ -458,6 +466,8 @@
 .composer .problems {
   display: grid;
   gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* The files that go with the next message. */
@@ -465,8 +475,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  max-height: 25vh;
   margin: 0;
   padding: 0;
+  overflow-y: auto;
   list-style: none;
 }
 
