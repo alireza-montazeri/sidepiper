@@ -2,7 +2,7 @@
 
 A VS Code side panel for chatting with Claude and letting it work on your project, through your own server. Unofficial: not made or endorsed by Anthropic.
 
-**In progress.** So far the side panel connects to your server with an address and access key, remembers them, and reconnects by itself. In the Chat tab you can talk with Claude: replies appear as they are written, drawn as Markdown, and you can stop one or start a new conversation. The last conversation opens again when VS Code starts. Choosing a model or an earlier conversation comes next, then the Code and Agents tabs.
+**In progress.** So far the side panel connects to your server with an address and access key, remembers them, and reconnects by itself. In the Chat tab you can talk with Claude: replies appear as they are written, drawn as Markdown, and you can stop one or start a new conversation. Earlier conversations of the folder can be opened again or deleted, and the model is chosen for each message. You can attach pictures and text files with the Attach button, by pasting, or by dropping them while holding Shift. The last conversation opens again when VS Code starts. The Code and Agents tabs come next.
 
 ## Build it
 
