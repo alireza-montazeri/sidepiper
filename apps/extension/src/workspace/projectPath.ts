@@ -5,6 +5,17 @@ import { blockedReason } from './blockedFiles';
 /** Something Claude asked for that SidePiper won't or can't do, worded for Claude so that it knows what to do instead. */
 export class Refusal extends Error {}
 
+/** A file or folder that the system wouldn't open. */
+export class CantOpen extends Refusal {}
+
+/** Turns an error of the system into words for Claude. Anything else is a fault in SidePiper and goes on as it is. */
+export function cantOpen(path: string, error: unknown): unknown {
+  const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : null;
+  if (code === null) return error;
+  const why = code === 'EACCES' || code === 'EPERM' ? "this computer doesn't allow it" : code === 'EBUSY' ? 'another program is using it' : `the system said ${code}`;
+  return new CantOpen(`SidePiper couldn't open ${path}: ${why}. If you need it, ask the user to check it.`);
+}
+
 /** A path inside the project, after following every link. */
 export interface ProjectPath {
   /** For the system. */
@@ -32,8 +43,10 @@ export async function resolvePath(root: string, given: string): Promise<ProjectP
   let absolute: string;
   try {
     absolute = await realpath(join(root, ...parts));
-  } catch {
-    throw new Refusal(`"${given}" doesn't exist in the project. Use list_files to see what there is.`);
+  } catch (error) {
+    const isMissing = error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
+    if (isMissing) throw new Refusal(`"${given}" doesn't exist in the project. Use list_files to see what there is.`);
+    throw cantOpen(parts.join('/'), error);
   }
   const inside = relative(root, absolute).split(sep).join('/');
   if (inside === '..' || inside.startsWith('../') || isAbsolute(inside)) {

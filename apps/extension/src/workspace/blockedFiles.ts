@@ -49,6 +49,11 @@ export function blockedReason(path: string): Blocked | null {
   return isSecretName(name) ? 'secret' : null;
 }
 
+/** The same for a folder: whether everything in it is off limits. */
+export function blockedFolderReason(path: string): Blocked | null {
+  return blockedReason(`${path}/`);
+}
+
 function isSecretName(name: string): boolean {
   if (SECRET_NAMES.has(name) || /^id_(rsa|dsa|ecdsa|ed25519)(_sk)?$/.test(name) || name.startsWith('kubeconfig')) return true;
   const dotted = name.split('.');

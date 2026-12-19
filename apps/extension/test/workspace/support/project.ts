@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { onTestFinished } from 'vitest';
-import { WorkspaceTools } from '../../../src/workspace/workspaceTools';
+import { WorkspaceTools, type WorkspaceToolsOptions } from '../../../src/workspace/workspaceTools';
 
 /** A file's path in the project, with "/" between folders, and what it holds. */
 export type Files = Readonly<Record<string, string | Uint8Array>>;
@@ -24,12 +24,12 @@ export async function addFiles(folder: string, files: Files): Promise<void> {
 }
 
 /** A project folder with these files, inside a folder of its own, so that a test can put files next to it too. */
-export async function openProject(files: Files) {
+export async function openProject(files: Files, options?: WorkspaceToolsOptions) {
   const around = await temporaryFolder();
   const folder = join(around, 'project');
   await mkdir(folder);
   await addFiles(folder, files);
-  const tools = await WorkspaceTools.open(folder);
+  const tools = await WorkspaceTools.open(folder, options);
   return { tools, folder, around };
 }
 
@@ -64,4 +64,27 @@ export function shortNameOf(path: string): string | null {
   const command = `"for %I in ("${path}") do @echo %~sI"`;
   const short = spawnSync('cmd.exe', ['/d', '/s', '/c', command], { windowsVerbatimArguments: true, encoding: 'utf8' }).stdout.trim();
   return short.toLowerCase() === path.toLowerCase() ? null : short;
+}
+
+/** Whether this test runs as root on Linux or macOS, which may open any file, so that a test of a locked file can't work. */
+export const isRoot = process.getuid?.() === 0;
+
+/** Makes the system refuse to open the file or folder until the test ends. */
+export async function lockFile(file: string): Promise<void> {
+  if (process.platform === 'win32') {
+    const user = userInfo().username;
+    runOrFail('icacls', [file, '/deny', `${user}:(R)`]);
+    onTestFinished(() => {
+      runOrFail('icacls', [file, '/remove:d', user]);
+    });
+  } else {
+    const { mode } = await stat(file);
+    await chmod(file, 0o000);
+    onTestFinished(() => chmod(file, mode));
+  }
+}
+
+function runOrFail(program: string, args: string[]): void {
+  const { status, stderr } = spawnSync(program, args, { encoding: 'utf8' });
+  if (status !== 0) throw new Error(`${program} failed: ${stderr}`);
 }
