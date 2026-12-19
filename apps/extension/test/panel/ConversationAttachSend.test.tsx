@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { fakeVsCode } from './support/fakeVsCode';
+// Before anything from the panel, which needs VS Code from the start.
+import './support/fakeVsCode';
 import { randomUUID } from 'node:crypto';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { userEvent, type UserEvent } from '@testing-library/user-event';
