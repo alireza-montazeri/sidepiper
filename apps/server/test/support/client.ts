@@ -4,6 +4,8 @@ import {
   type ServerEvent,
   type SessionHistory,
   type SessionSummary,
+  type ToolCallEvent,
+  type ToolCancelEvent,
 } from '@sidepiper/protocol';
 import { expect } from 'vitest';
 import { until } from '../../../../test/support/clock';
@@ -19,6 +21,7 @@ export class Client {
   readonly #project: string;
   readonly #stream: OpenStream;
   readonly #events: SessionEvent[] = [];
+  readonly #toolEvents: (ToolCallEvent | ToolCancelEvent)[] = [];
 
   private constructor(server: TestServer, project: string, stream: OpenStream, readonly listed: readonly SessionSummary[]) {
     this.#server = server;
@@ -32,6 +35,27 @@ export class Client {
     const hello = await stream.next();
     if (typeof hello === 'string' || hello.type !== 'hello') throw new Error('The stream did not start with hello.');
     return new Client(server, project, stream, hello.sessions);
+  }
+
+  /** Every call Claude made that reached this project, oldest first, the ones sent again after a reconnect included. */
+  get toolCalls(): ToolCallEvent[] {
+    return this.#toolEvents.filter((event) => event.type === 'tool_call');
+  }
+
+  /** Every call the server said it no longer waits for, oldest first. */
+  get toolCancels(): ToolCancelEvent[] {
+    return this.#toolEvents.filter((event) => event.type === 'tool_cancel');
+  }
+
+  /** Waits until this many calls have reached this project, and returns them. */
+  async calls(count: number): Promise<ToolCallEvent[]> {
+    await until(() => this.toolCalls.length >= count);
+    return this.toolCalls;
+  }
+
+  /** Sends what the user's computer found, as the extension does. Returns the status of the answer. */
+  async answerCall({ sessionId, callId }: ToolCallEvent, text: string, isError = false): Promise<number | undefined> {
+    return (await this.ask('POST', '/v1/tool-results', { sessionId, callId, text, isError })).status;
   }
 
   /** Every event about this conversation so far, oldest first. */
@@ -96,7 +120,8 @@ export class Client {
       for (;;) {
         const event = await this.#stream.next();
         if (typeof event === 'string') continue;
-        if (event.type !== 'hello' && event.type !== 'tool_call' && event.type !== 'tool_cancel') this.#events.push(event);
+        if (event.type === 'tool_call' || event.type === 'tool_cancel') this.#toolEvents.push(event);
+        else if (event.type !== 'hello') this.#events.push(event);
       }
     } catch {
       // The server stopped, or the test is over.

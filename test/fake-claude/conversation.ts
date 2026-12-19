@@ -3,7 +3,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from 'node:path';
 import { describePicture } from './describePicture.ts';
 import { isRunning } from './isRunning.ts';
-import type { Asked, Scenario, Step } from './scenario';
+import type { Asked, Received, Scenario, Step, ToolCall } from './scenario';
+import { connectToolServers, type ToolResult, type ToolServer } from './toolServers.ts';
 
 /** Long enough for any test. It only makes sure that a failed test leaves nothing running. */
 const LONGEST_HOLD_MS = 60_000;
@@ -41,6 +42,10 @@ export function holdConversation(folder: string, given: readonly string[]): void
     process.exitCode = 1;
     return;
   }
+
+  // Claude Code connects to its tool servers as soon as it starts, before any message.
+  const toolServers = connectToolServers(valueOf('--mcp-config'));
+  let nextToolUse = 1;
 
   // The real program doesn't notice a second one, and both would write to the same conversation.
   const runningFile = join(folder, 'running', id);
@@ -96,7 +101,8 @@ export function holdConversation(folder: string, given: readonly string[]): void
     }
     if (scenario.start === 'slow') await hold();
 
-    const tools = scenario.tools ?? valueOf('--tools')?.split(',') ?? [];
+    const builtIn = valueOf('--tools')?.split(',') ?? [];
+    const tools = scenario.tools ?? [...builtIn, ...(await toolServers).flatMap((server) => server.tools)];
     isReady = true;
     print({ type: 'system', subtype: 'init', session_id: id, tools, mcp_servers: [], model: valueOf('--model'), slash_commands: [], skills: [] });
     print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
@@ -173,6 +179,9 @@ export function holdConversation(folder: string, given: readonly string[]): void
       } else if ('search' in step) {
         finishText();
         search(step.search);
+      } else if ('call' in step || 'calls' in step) {
+        finishText();
+        await callTools('call' in step ? [step.call] : step.calls);
       } else if ('print' in step) {
         process.stdout.write(step.isUnended === true ? step.print : `${step.print}\n`);
       } else {
@@ -215,6 +224,47 @@ export function holdConversation(folder: string, given: readonly string[]): void
     print({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content }] }, parent_tool_use_id: null, session_id: id });
     print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
     remember(`tool: ${content}`);
+  }
+
+  /** Several calls go out at once, as Claude Code does with tools that only read. */
+  async function callTools(calls: readonly ToolCall[]): Promise<void> {
+    const servers = await toolServers;
+    const uses = calls.map((call) => ({ ...call, useId: `toolu_${String(nextToolUse++)}` }));
+    printAssistant(uses.map(({ tool, args, useId }) => ({ type: 'tool_use', id: useId, name: `mcp__${serverOf(servers, tool)?.name ?? 'unknown'}__${tool}`, input: args })));
+    finishMessage('tool_use');
+    const results = await Promise.all(uses.map((use) => callTool(servers, use)));
+    for (const [index, { tool, args, useId }] of uses.entries()) {
+      const result = results[index] ?? { text: '', isError: true };
+      print({
+        type: 'user',
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: useId, content: result.text, is_error: result.isError }] },
+        parent_tool_use_id: null,
+        session_id: id,
+      });
+      remember(`tool: ${result.text}`);
+      appendFileSync(join(folder, 'received.jsonl'), `${JSON.stringify({ sessionId: id, tool, args, ...result } satisfies Received)}\n`);
+    }
+    print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
+  }
+
+  /** What Claude Code 2.1.351 says for a tool it doesn't have, or one it may not use without asking. */
+  async function callTool(servers: readonly ToolServer[], { tool, args }: ToolCall): Promise<ToolResult> {
+    const server = serverOf(servers, tool);
+    const name = `mcp__${server?.name ?? 'sidepiper'}__${tool}`;
+    if (!server) return { text: `Error: No such tool available: ${name}`, isError: true };
+    const allowed = valueOf('--allowedTools')?.split(',') ?? [];
+    if (!allowed.includes(name) && !allowed.includes(`mcp__${server.name}`)) {
+      return { text: `Claude requested permissions to use ${name}, but you haven't granted it yet.`, isError: true };
+    }
+    try {
+      return await server.call(tool, args, new AbortController().signal, () => undefined);
+    } catch {
+      return { text: 'Error calling tool: the connection to the tool server was lost.', isError: true };
+    }
+  }
+
+  function serverOf(servers: readonly ToolServer[], tool: string): ToolServer | undefined {
+    return servers.find((server) => server.tools.includes(`mcp__${server.name}__${tool}`));
   }
 
   /** Without "--disable-slash-commands" the real program carries these out. Wiping the memory stands for all of them. */

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ProjectIdSchema, SessionHistorySchema } from '@sidepiper/protocol';
+import { ProjectEnvironmentSchema, ProjectIdSchema, SessionHistorySchema } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { isOffered, MODELS } from '../claude/models';
 import { parseJson } from '../parseJson';
@@ -16,6 +16,8 @@ export const SavedSessionSchema = SessionHistorySchema.extend({
   knownToClaude: z.enum(['no', 'likely', 'surely']),
   /** What the user saw of the last reply if it was cut off and Claude doesn't know it. Claude is told with the next message. */
   lostText: z.string(),
+  /** What Claude is told about the user's computer. Only in Code mode. */
+  env: ProjectEnvironmentSchema.optional(),
 });
 
 export type SavedSession = z.infer<typeof SavedSessionSchema>;

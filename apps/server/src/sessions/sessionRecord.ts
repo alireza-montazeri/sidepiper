@@ -1,4 +1,4 @@
-import type { Attached, HistoryItem, LastRequest, ServerEvent, SessionHistory, SessionSummary } from '@sidepiper/protocol';
+import type { Attached, HistoryItem, LastRequest, ServerEvent, SessionHistory, SessionSummary, StepStatus } from '@sidepiper/protocol';
 import { deleteSession, reasonOf, saveSession, type SavedSession } from './sessionFile';
 
 type KnownToClaude = SavedSession['knownToClaude'];
@@ -115,6 +115,25 @@ export class SessionRecord {
 
   addNote(text: string): void {
     this.#commit(this.#add({ kind: 'note', text }));
+  }
+
+  /**
+   * One thing Claude does on the user's computer, by its tool and what it is about, such as a path. Never what it found,
+   * which can be anything in the project. Returns where the step is, so that it can end later.
+   */
+  addStep(tool: string, target: string): number {
+    const change = this.#add({ kind: 'step', tool, target, status: 'running' });
+    this.#commit(change);
+    return this.#saved.history.length - 1;
+  }
+
+  /** Changes nothing if the step has ended already. */
+  endStep(index: number, status: Exclude<StepStatus, 'running'>): void {
+    const item = this.#saved.history[index];
+    if (item?.kind !== 'step' || item.status !== 'running') return;
+    const ended: HistoryItem = { ...item, status };
+    this.#saved.history[index] = ended;
+    this.#commit({ type: 'item', index, item: ended });
   }
 
   /** A text that Claude won't finish stays, because the user has read it. Claude has to be told about it later. */

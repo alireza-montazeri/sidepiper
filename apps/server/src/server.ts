@@ -7,8 +7,11 @@ import { listen, type ListeningAddress } from './http/listen';
 import type { ServerOptions } from './options';
 import { eventsRoute } from './routes/events';
 import { healthRoute } from './routes/health';
+import { mcpRoutes } from './routes/mcp';
 import { sessionRoutes } from './routes/sessions';
+import { toolResultsRoute } from './routes/toolResults';
 import { Sessions } from './sessions/sessions';
+import { VERSION } from './version';
 
 export interface RunningServer extends ListeningAddress {
   readonly events: EventStreams;
@@ -16,20 +19,28 @@ export interface RunningServer extends ListeningAddress {
   close(): Promise<void>;
 }
 
+/** Claude runs on this machine. An address that means "every network" can't be reached as such everywhere. */
+function onThisMachine(url: string): string {
+  return url.replace('//0.0.0.0:', '//127.0.0.1:').replace('//[::]:', '//[::1]:');
+}
+
 export async function startServer({ host, port, dataDir, claude }: ServerOptions): Promise<RunningServer> {
   const claudeStatus = new ClaudeStatusCheck(claude, dataDir);
   const events = new EventStreams();
   const accessKey = loadAccessKey(dataDir);
+  let toolAddress = '';
   const sessions = new Sessions({
     program: claude,
     dataDir,
     publish: (project, event) => {
       events.publish(project, event);
     },
+    toolAddress: () => toolAddress,
   });
-  const api = { accessKey, routes: [healthRoute(claudeStatus), eventsRoute(events, sessions), ...sessionRoutes(sessions)] };
-  const http = createServer((request, response) => void answerRequest(api, request, response));
+  const routes = [healthRoute(claudeStatus), eventsRoute(events, sessions), ...sessionRoutes(sessions), toolResultsRoute(sessions), ...mcpRoutes(sessions, VERSION)];
+  const http = createServer((request, response) => void answerRequest({ accessKey, routes }, request, response));
   const address = await listen(http, host, port);
+  toolAddress = onThisMachine(address.url);
 
   return {
     ...address,

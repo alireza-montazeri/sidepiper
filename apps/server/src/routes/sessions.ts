@@ -75,13 +75,10 @@ export function sessionRoutes(sessions: Sessions): Route[] {
       method: 'POST',
       path: '/v1/sessions',
       handle(exchange) {
-        const { project, mode, model } = parseBody(StartSessionSchema, exchange.body);
-        // Until Claude can be started with its tools.
-        if (mode === 'code') {
-          throw new HttpError(400, 'The SidePiper server can\'t handle the "mode" of this request. It may be older than the extension. Ask whoever set it up to update it, then try again.');
-        }
-        requireRoomForSession(project);
-        answerWith(exchange, sessions.start(project, mode, requireOffered(model)));
+        const start = parseBody(StartSessionSchema, exchange.body);
+        requireRoomForSession(start.project);
+        const model = requireOffered(start.model);
+        answerWith(exchange, start.mode === 'code' ? sessions.start(start.project, 'code', model, start.env) : sessions.start(start.project, 'chat', model));
       },
     },
     {
