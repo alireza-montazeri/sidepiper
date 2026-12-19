@@ -197,7 +197,7 @@ test('a conversation that has grown too large takes no more messages, and says t
 });
 
 test.each([
-  ['in Code mode', { mode: 'code' }, /"mode".*update/i],
+  ['in Code mode', { mode: 'code', env: { system: 'windows' } }, /"mode".*update/i],
   ['with a model that is not offered', { model: 'gpt' }, /"gpt".*choose another/i],
   ['with something this server does not know', { env: {} }, /"env".*update/i],
 ])('a conversation %s is refused with what to do', async (_description, body, reason) => {

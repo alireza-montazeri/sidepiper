@@ -1,8 +1,14 @@
 import * as z from 'zod';
 import { ProjectIdSchema } from './project';
 
-/** Only chatting so far. Working on a project needs tools that don't exist yet, so a request for it is refused. */
-export const SessionModeSchema = z.enum(['chat']);
+/** A chat has only web search. In Code mode Claude also has the tools for the project on the user's computer. */
+export const SessionModeSchema = z.enum(['chat', 'code']);
+
+/** The system of the user's computer, which Claude is told about in Code mode. */
+export const ComputerSystemSchema = z.enum(['windows', 'macos', 'linux', 'other']);
+
+/** What Claude needs to know about the user's computer in Code mode. Fixed when the conversation starts. */
+export const ProjectEnvironmentSchema = z.strictObject({ system: ComputerSystemSchema });
 
 /** How the last request ended. "none" means that no request has ended yet. */
 export const LastRequestSchema = z.enum(['none', 'completed', 'stopped', 'failed']);
@@ -31,6 +37,9 @@ export const AttachedSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('text'), name: z.string(), size: z.int().min(0) }),
 ]);
 
+/** "stopped" also covers a step that ended because Claude stopped, or lost its connection. */
+export const StepStatusSchema = z.enum(['running', 'done', 'failed', 'stopped']);
+
 /** One entry in a conversation, in the order the user saw them. */
 export const HistoryItemSchema = z.discriminatedUnion('kind', [
   /** Files are listed in the order Claude got them, before the text. */
@@ -40,15 +49,24 @@ export const HistoryItemSchema = z.discriminatedUnion('kind', [
   // Something SidePiper has to say, such as "Stopped.".
   z.object({ kind: z.literal('note'), text: z.string() }),
   z.object({ kind: z.literal('error'), text: z.string() }),
+  /**
+   * One use of a tool on the project, such as reading a file. Changes in place as it goes. Never holds what the tool
+   * found, only what it was used on: a path, or the text it searched for.
+   */
+  z.object({ kind: z.literal('step'), tool: z.string(), target: z.string(), status: StepStatusSchema }),
 ]);
 
-/** Strict, so that something this server can't do is refused instead of quietly left out. The same goes for a message. */
-export const StartSessionSchema = z.strictObject({
+const startsAs = {
   project: ProjectIdSchema,
-  mode: SessionModeSchema,
   /** The server's default if it is missing. */
   model: z.string().optional(),
-});
+};
+
+/** Strict, so that something this server can't do is refused instead of quietly left out. The same goes for a message. */
+export const StartSessionSchema = z.discriminatedUnion('mode', [
+  z.strictObject({ ...startsAs, mode: z.literal('chat') }),
+  z.strictObject({ ...startsAs, mode: z.literal('code'), env: ProjectEnvironmentSchema }),
+]);
 
 /**
  * A file that goes with a message. The server checks each name and what each file holds, and one that isn't right
@@ -88,6 +106,9 @@ export const SessionHistorySchema = z.object({
 });
 
 export type SessionMode = z.infer<typeof SessionModeSchema>;
+export type ComputerSystem = z.infer<typeof ComputerSystemSchema>;
+export type ProjectEnvironment = z.infer<typeof ProjectEnvironmentSchema>;
+export type StepStatus = z.infer<typeof StepStatusSchema>;
 export type LastRequest = z.infer<typeof LastRequestSchema>;
 export type SessionSummary = z.infer<typeof SessionSummarySchema>;
 export type HistoryItem = z.infer<typeof HistoryItemSchema>;

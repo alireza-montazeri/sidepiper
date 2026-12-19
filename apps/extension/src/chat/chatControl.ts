@@ -216,6 +216,8 @@ export class ChatControl {
   }
 
   onEvent(event: ServerEvent): void {
+    // Not about what a conversation shows. The window's tools carry them out.
+    if (event.type === 'tool_call' || event.type === 'tool_cancel') return;
     if (event.type === 'hello') {
       this.#onHello(event.sessions);
       return;

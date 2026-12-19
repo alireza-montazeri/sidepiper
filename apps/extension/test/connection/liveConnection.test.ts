@@ -123,7 +123,7 @@ test('40 seconds of silence count as lost, and a keep-alive starts them again', 
 
 test.each([
   ['the key was changed', always(401, '{"error":"The access key is missing or not correct."}'), /didn't accept this access key/],
-  ['the server was updated', always(200, JSON.stringify({ ...HEALTHY, protocol: 2 })), /different versions/],
+  ['the server was updated', always(200, JSON.stringify({ ...HEALTHY, protocol: HEALTHY.protocol + 1 })), /different versions/],
 ])('when %s, the retries stop and say why, before any event is used', async (_description, laterHealth, summary) => {
   controlClock();
   let checks = 0;

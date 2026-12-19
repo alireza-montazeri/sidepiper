@@ -187,11 +187,16 @@ function startOfNewest(items: readonly HistoryItem[], end: number): number {
   let start = end;
   let characters = 0;
   while (start > 0) {
-    characters += items[start - 1]?.text.length ?? 0;
+    characters += lengthOf(items[start - 1]);
     if (characters > DRAWN_AT_ONCE && start < end) break;
     start -= 1;
   }
   return start;
+}
+
+function lengthOf(item: HistoryItem | undefined): number {
+  if (!item) return 0;
+  return item.kind === 'step' ? item.target.length : item.text.length;
 }
 
 /** The reply that Claude is writing right now. */

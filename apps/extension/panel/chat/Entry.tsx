@@ -34,6 +34,8 @@ export const Entry = memo(function Entry({ item, id, conversationId }: { readonl
           <p>{item.text}</p>
         </article>
       );
+    case 'step':
+      return null;
   }
 });
 

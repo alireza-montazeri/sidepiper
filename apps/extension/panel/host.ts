@@ -142,17 +142,18 @@ function newestSpoken(items: readonly HistoryItem[], from: number): Announcement
 }
 
 /** What the user wrote is not read back to them. */
-function spoken({ kind, text }: HistoryItem): Announcement[] {
+function spoken(item: HistoryItem): Announcement[] {
   const announce = (words: string) => [{ id: ++lastAnnouncement, text: words }];
-  switch (kind) {
+  switch (item.kind) {
     case 'user':
+    case 'step':
       return [];
     case 'assistant':
-      return announce(`Claude: ${plainText(text)}`);
+      return announce(`Claude: ${plainText(item.text)}`);
     case 'note':
-      return announce(`Note: ${text}`);
+      return announce(`Note: ${item.text}`);
     case 'error':
-      return announce(`Problem: ${text}`);
+      return announce(`Problem: ${item.text}`);
   }
 }
 

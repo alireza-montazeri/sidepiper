@@ -144,7 +144,7 @@ export class ScriptedConversation {
   constructor(server: ScriptedServer, history: readonly HistoryItem[], details: Partial<SessionSummary>) {
     this.#server = server;
     this.history = [...history];
-    const title = history.find(({ kind }) => kind === 'user')?.text ?? '';
+    const title = history.find((item) => item.kind === 'user')?.text ?? '';
     const lastRequest = history.length > 0 ? 'completed' : 'none';
     this.summary = { id: this.id, title, mode: 'chat', model: 'haiku', status: 'idle', lastRequest, created: 1, updated: 1, ...details };
   }

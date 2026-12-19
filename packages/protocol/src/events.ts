@@ -5,6 +5,7 @@ import { HistoryItemSchema, SessionSummarySchema } from './session';
 export const HelloEventSchema = z.object({
   type: z.literal('hello'),
   sessions: z.array(SessionSummarySchema),
+  /** The calls the server still waits for in this project. Each follows as a "tool_call" event of its own. */
   unansweredCallIds: z.array(z.uuid()),
 });
 
@@ -36,6 +37,22 @@ export const ItemEventSchema = z.object({
   item: HistoryItemSchema,
 });
 
+/**
+ * Carry out this tool on the project. Sent again after every "hello" for as long as Claude waits for it, so the extension
+ * must carry out each call only once. The tool can be one this extension doesn't know, and the arguments are Claude's, so
+ * both are checked before anything is done.
+ */
+export const ToolCallEventSchema = z.object({
+  type: z.literal('tool_call'),
+  sessionId: z.uuid(),
+  callId: z.uuid(),
+  tool: z.string(),
+  args: z.unknown(),
+});
+
+/** Claude no longer waits for this call: stop it, and send no result. */
+export const ToolCancelEventSchema = z.object({ type: z.literal('tool_cancel'), sessionId: z.uuid(), callId: z.uuid() });
+
 /** Everything the server can send on the event stream. */
 export const ServerEventSchema = z.discriminatedUnion('type', [
   HelloEventSchema,
@@ -43,6 +60,10 @@ export const ServerEventSchema = z.discriminatedUnion('type', [
   SessionDeletedEventSchema,
   DeltaEventSchema,
   ItemEventSchema,
+  ToolCallEventSchema,
+  ToolCancelEventSchema,
 ]);
 
 export type ServerEvent = z.infer<typeof ServerEventSchema>;
+export type ToolCallEvent = z.infer<typeof ToolCallEventSchema>;
+export type ToolCancelEvent = z.infer<typeof ToolCancelEventSchema>;

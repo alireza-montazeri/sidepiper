@@ -11,7 +11,7 @@ import { openStream, type OpenStream } from './openStream';
 import { bearer, send } from './send';
 import type { TestServer } from './testServer';
 
-type SessionEvent = Exclude<ServerEvent, { type: 'hello' }>;
+type SessionEvent = Exclude<ServerEvent, { type: 'hello' | 'tool_call' | 'tool_cancel' }>;
 
 /** Does what the extension does: it holds the event stream of one project open, and sends requests for it. */
 export class Client {
@@ -95,7 +95,8 @@ export class Client {
     try {
       for (;;) {
         const event = await this.#stream.next();
-        if (typeof event !== 'string' && event.type !== 'hello') this.#events.push(event);
+        if (typeof event === 'string') continue;
+        if (event.type !== 'hello' && event.type !== 'tool_call' && event.type !== 'tool_cancel') this.#events.push(event);
       }
     } catch {
       // The server stopped, or the test is over.
