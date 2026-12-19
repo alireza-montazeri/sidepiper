@@ -1,7 +1,11 @@
 import {
+  MAX_REQUEST_BYTES,
   MAX_SESSION_BYTES,
+  PictureAnswerSchema,
+  pictureTypeOf,
   SessionAnswerSchema,
   SessionHistorySchema,
+  type Attached,
   type Attachment,
   type HistoryItem,
   type ProjectId,
@@ -12,7 +16,7 @@ import * as z from 'zod';
 import { RefusedError } from '../connection/answers';
 import { UnansweredError, type Request } from '../connection/connection';
 import { ProblemError, type Problem } from '../connection/problems';
-import type { ChatView, DraftView, ListedConversation, SendView } from '../panel/messages';
+import type { ChatView, DraftView, ListedConversation, PictureView, SendView } from '../panel/messages';
 import { Drafts, NEW, type Kept, type SavedDrafts } from './drafts';
 
 /** The conversation used last in a folder, and the server that has it. */
@@ -41,6 +45,8 @@ export interface ChatControlOptions {
   readonly onEntries: (from: number) => void;
   /** The extension changed the draft of the open conversation, or another conversation opened with its own. */
   readonly onDraft: () => void;
+  /** The answer to loadPicture. */
+  readonly onPicture: (conversationId: string, id: string, picture: PictureView | null) => void;
 }
 
 /** The events that change what a conversation shows, in the order of their revision numbers. */
@@ -308,6 +314,31 @@ export class ChatControl {
     this.#options.onChange();
   }
 
+  /**
+   * Only a picture of the open conversation, by an ID from its history, and only one that is the kind of picture it
+   * should be. The panel is told when that fails too, so that it shows the picture's name instead.
+   */
+  async loadPicture(conversationId: string, id: string): Promise<void> {
+    const shown = this.#shown;
+    const attached = shown?.id === conversationId ? findPicture(shown.entries, id) : undefined;
+    let picture: PictureView | null = null;
+    if (attached) {
+      try {
+        const answer = await this.#options.request({
+          method: 'GET',
+          path: `/v1/sessions/${conversationId}/pictures/${attached.id}?project=${this.#options.project}`,
+          answer: PictureAnswerSchema,
+          maxLength: MAX_REQUEST_BYTES,
+        });
+        const bytes = Buffer.from(answer.data, 'base64');
+        if (answer.type === attached.type && pictureTypeOf(bytes) === attached.type) picture = { type: attached.type, data: bytes.toString('base64') };
+      } catch {
+        // Its name shows instead.
+      }
+    }
+    this.#options.onPicture(conversationId, id, picture);
+  }
+
   async stop(): Promise<void> {
     const shown = this.#shown;
     if (shown?.status !== 'working' || this.#isStopping) return;
@@ -563,4 +594,12 @@ function sendView({ id, status, problem }: Sending): SendView {
 function problemOf(error: unknown): Problem {
   if (error instanceof ProblemError) return error.problem;
   return { summary: 'Something went wrong inside SidePiper.', nextStep: 'Try again. If it keeps happening, reload the window.', field: null };
+}
+
+function findPicture(entries: readonly HistoryItem[], id: string): Extract<Attached, { kind: 'picture' }> | undefined {
+  for (const item of entries) {
+    const found = item.kind === 'user' ? item.attachments?.find((attached) => attached.kind === 'picture' && attached.id === id) : undefined;
+    if (found?.kind === 'picture') return found;
+  }
+  return undefined;
 }

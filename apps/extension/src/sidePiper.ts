@@ -73,6 +73,9 @@ export class SidePiper {
         this.#isDraftChanged = true;
         this.#showState();
       },
+      onPicture: (conversationId, id, picture) => {
+        this.#options.post({ type: 'picture', conversationId, id, picture });
+      },
     });
   }
 
@@ -122,6 +125,9 @@ export class SidePiper {
         break;
       case 'detach':
         this.#chat.detach(data.key, data.id);
+        break;
+      case 'loadPicture':
+        void this.#chat.loadPicture(data.conversationId, data.id);
         break;
       case 'chooseModel':
         this.#chat.chooseModel(data.key, data.model);

@@ -122,7 +122,7 @@ function Chat({ state: { chat, connection }, entries, announcements, draft, isSh
                 </button>
               )}
               {items.slice(from).map((item, index) => (
-                <Entry key={from + index} item={item} id={`entry-${from + index}`} />
+                <Entry key={from + index} item={item} id={`entry-${from + index}`} conversationId={conversation.id} />
               ))}
             </>
           ) : (

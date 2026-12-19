@@ -98,6 +98,9 @@ const ChatViewSchema = z.object({
 /** Only the letters of base64, so that it can go into a data address as it is. */
 const Base64Schema = z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/);
 
+/** A picture of a sent message. The extension has checked that it is the kind of picture it says. */
+const PictureViewSchema = z.object({ type: PictureTypeSchema, data: Base64Schema });
+
 /** A file attached to the unsent message. A picture comes with what it holds, so that the panel can show it small. */
 const DraftFileSchema = z.discriminatedUnion('kind', [
   /** The extension has checked that it is the kind of picture it says. */
@@ -151,6 +154,8 @@ export const ExtensionMessageSchema = z.discriminatedUnion('type', [
    * written. The draft comes along when the panel starts, when another conversation opens, and when the extension changed it.
    */
   z.object({ type: z.literal('state'), state: PanelStateSchema, entries: EntriesSchema.nullable(), draft: DraftViewSchema.nullable() }),
+  /** The answer to "loadPicture". Null if it couldn't be loaded, or wasn't what it should be: then its name shows instead. */
+  z.object({ type: z.literal('picture'), conversationId: z.string(), id: z.string(), picture: PictureViewSchema.nullable() }),
 ]);
 
 /** From the panel to the extension. */
@@ -169,6 +174,8 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   /** Files the panel has read and checked, for the message box of this conversation. */
   z.object({ type: z.literal('attach'), key: z.string().max(100), files: z.array(AttachmentSchema).max(MAX_ATTACHMENTS) }),
   z.object({ type: z.literal('detach'), key: z.string().max(100), id: z.string().max(100) }),
+  /** A picture of a sent message, by its ID in the conversation's history. */
+  z.object({ type: z.literal('loadPicture'), conversationId: z.string().max(100), id: z.string().max(100) }),
   /** Applies from the next message of this conversation, and to new ones. */
   z.object({ type: z.literal('chooseModel'), key: z.string().max(100), model: z.string().max(100) }),
   /** The panel names each message, so that it can tell when the extension has it. */
@@ -192,6 +199,7 @@ export type ListedConversation = z.infer<typeof ListedConversationSchema>;
 export type ChatView = z.infer<typeof ChatViewSchema>;
 export type DraftView = z.infer<typeof DraftViewSchema>;
 export type DraftFile = z.infer<typeof DraftFileSchema>;
+export type PictureView = z.infer<typeof PictureViewSchema>;
 export type PanelState = z.infer<typeof PanelStateSchema>;
 export type EntriesChange = z.infer<typeof EntriesSchema>;
 export type ExtensionMessage = z.infer<typeof ExtensionMessageSchema>;

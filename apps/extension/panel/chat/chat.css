@@ -568,3 +568,38 @@
   color: var(--vscode-descriptionForeground);
   font-size: var(--small-text);
 }
+
+/* The files of a sent message. */
+.sent-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sent-files li {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sent-files img {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.sent-files .file-name {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: var(--small-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
