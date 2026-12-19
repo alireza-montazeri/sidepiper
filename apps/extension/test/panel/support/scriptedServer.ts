@@ -13,6 +13,8 @@ export interface HeldRequest {
   readonly query: URLSearchParams;
   readonly body: unknown;
   answer(status: number, body: unknown): void;
+  /** Answers with no body, as Node.js itself does when a request takes too long to arrive. */
+  answerEmpty(status: number): void;
   /** Ends the connection without an answer, as a network that fails does. */
   drop(): void;
 }
@@ -26,12 +28,14 @@ export interface ScriptedServer {
   readonly key: string;
   /** Listed in "hello". */
   readonly conversations: Map<string, ScriptedConversation>;
-  /** Adds a conversation that already exists on the server. */
-  conversation(history?: readonly HistoryItem[]): ScriptedConversation;
+  /** Adds a conversation that already exists on the server. One with a history has finished its last request. */
+  conversation(history?: readonly HistoryItem[], details?: Partial<SessionSummary>): ScriptedConversation;
   /** Sends an event on every open event stream. */
   push(event: ServerEvent): void;
   /** Ends every event stream, as a server that restarts does. */
   dropStreams(): void;
+  /** What the server sends on every event stream while nothing happens, so that the extension knows it is still there. */
+  keepAlive(): void;
   /** How many event streams are open now. */
   readonly streams: number;
   /** Waits for the next request that nobody has taken yet, with this method and a path that starts like this. */
@@ -42,7 +46,8 @@ export interface ScriptedServer {
   readonly asked: HeldRequest[];
 }
 
-export async function startScriptedServer(): Promise<ScriptedServer> {
+/** The models in health, which the panel offers. */
+export async function startScriptedServer({ models = HEALTHY.models }: { readonly models?: readonly string[] } = {}): Promise<ScriptedServer> {
   const streams = new Set<ServerResponse>();
   const waiting: HeldRequest[] = [];
   const asked: HeldRequest[] = [];
@@ -54,7 +59,7 @@ export async function startScriptedServer(): Promise<ScriptedServer> {
   const { url } = await startOddServer((request, response) => {
     const address = new URL(request.url ?? '/', 'http://server');
     if (address.pathname === '/v1/health') {
-      response.writeHead(200).end(JSON.stringify(HEALTHY));
+      response.writeHead(200).end(JSON.stringify({ ...HEALTHY, models }));
     } else if (address.pathname === '/v1/events') {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       streams.add(response);
@@ -72,8 +77,8 @@ export async function startScriptedServer(): Promise<ScriptedServer> {
     url,
     key: SOME_KEY,
     conversations,
-    conversation(history = []) {
-      const conversation = new ScriptedConversation(server, history);
+    conversation(history = [], details = {}) {
+      const conversation = new ScriptedConversation(server, history, details);
       conversations.set(conversation.id, conversation);
       return conversation;
     },
@@ -82,6 +87,9 @@ export async function startScriptedServer(): Promise<ScriptedServer> {
     },
     dropStreams() {
       for (const stream of streams) stream.destroy();
+    },
+    keepAlive() {
+      for (const stream of streams) stream.write(': keep-alive\n\n');
     },
     get streams() {
       return streams.size;
@@ -114,6 +122,9 @@ async function hold(request: IncomingMessage, response: ServerResponse, address:
     answer(status, body) {
       response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
     },
+    answerEmpty(status) {
+      response.writeHead(status, { Connection: 'close' }).end();
+    },
     drop() {
       response.destroy();
     },
@@ -130,11 +141,12 @@ export class ScriptedConversation {
   readonly #server: ScriptedServer;
   #isSilent = false;
 
-  constructor(server: ScriptedServer, history: readonly HistoryItem[]) {
+  constructor(server: ScriptedServer, history: readonly HistoryItem[], details: Partial<SessionSummary>) {
     this.#server = server;
     this.history = [...history];
     const title = history.find(({ kind }) => kind === 'user')?.text ?? '';
-    this.summary = { id: this.id, title, mode: 'chat', model: 'haiku', status: 'idle', lastRequest: 'none', created: 1, updated: 1 };
+    const lastRequest = history.length > 0 ? 'completed' : 'none';
+    this.summary = { id: this.id, title, mode: 'chat', model: 'haiku', status: 'idle', lastRequest, created: 1, updated: 1, ...details };
   }
 
   /** What a load answers right now. */

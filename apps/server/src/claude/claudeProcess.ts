@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import type { Message, MessageFile } from '../sessions/message';
 import { readClaudeOutput, type ClaudeOutput } from './claudeOutput';
 import type { ClaudeProgram } from './claudeProgram';
 import { CONVERSATION_ENVIRONMENT, conversationArguments, type ConversationStart } from './conversationArguments';
@@ -26,15 +27,31 @@ function aboutLostText(lostText: string): string {
   return `Your last reply was cut off, and you no longer know what it said. The user could read this much of it:\n\n${lostText}`;
 }
 
+/** Each file comes with its name, so that the user can refer to it. */
+function partsOf(file: MessageFile): object[] {
+  if (file.kind === 'text') return [{ type: 'text', text: `File "${file.name}":\n\n${file.text}` }];
+  return [
+    { type: 'text', text: `Picture "${file.name}":` },
+    { type: 'image', source: { type: 'base64', media_type: file.type, data: file.bytes.toString('base64') } },
+  ];
+}
+
 /** One running Claude, holding one conversation. */
 export class ClaudeProcess {
   /** Settles once the program has ended, or couldn't be started. */
   readonly gone: Promise<ClaudeEnding>;
   readonly #child: ChildProcessWithoutNullStreams;
 
-  constructor(program: ClaudeProgram, start: ConversationStart, cwd: string, onOutput: (output: ClaudeOutput) => void) {
+  /** @param folders "cwd" is where it starts, "temporary" where Claude Code keeps copies of pictures. */
+  constructor(
+    program: ClaudeProgram,
+    start: ConversationStart,
+    { cwd, temporary }: { readonly cwd: string; readonly temporary: string },
+    onOutput: (output: ClaudeOutput) => void,
+  ) {
     const args = [...program.args, ...conversationArguments(start)];
-    this.#child = spawn(program.command, args, { cwd, env: { ...process.env, ...CONVERSATION_ENVIRONMENT }, windowsHide: true });
+    const env = { ...process.env, ...CONVERSATION_ENVIRONMENT, CLAUDE_CODE_TMPDIR: temporary };
+    this.#child = spawn(program.command, args, { cwd, env, windowsHide: true });
     this.#readLines(onOutput);
     // A program that has ended can't be written to. That it has ended is noticed below.
     this.#child.stdin.on('error', () => undefined);
@@ -56,11 +73,15 @@ export class ClaudeProcess {
 
   /**
    * Claude Code runs a message that begins with "/" as a command, such as "/clear", which makes Claude forget everything.
-   * The empty line in front turns it into text. It has to be in front of the last part, whatever comes before that.
+   * The empty line in front turns it into text. With a file attached it was seen to look at other parts too, so no part
+   * starts with "/": each file comes after a line with its name.
    */
-  send(typed: string, lostText: string): void {
-    const content = [{ type: 'text', text: `\n${typed}` }];
-    if (lostText !== '') content.unshift({ type: 'text', text: aboutLostText(lostText) });
+  send({ text, files }: Message, lostText: string): void {
+    const content: object[] = [];
+    if (lostText !== '') content.push({ type: 'text', text: aboutLostText(lostText) });
+    for (const file of files) content.push(...partsOf(file));
+    // Anthropic refuses a text that is only spaces.
+    if (text.trim() !== '' || files.length === 0) content.push({ type: 'text', text: `\n${text}` });
     this.#write({ type: 'user', message: { role: 'user', content } });
   }
 

@@ -1,8 +1,16 @@
 import type { HistoryItem } from '@sidepiper/protocol';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import * as z from 'zod';
 import { plainText } from './chat/readMarkdown';
-import { ExtensionMessageSchema, type EntriesChange, type ExtensionMessage, type PanelMessage, type PanelState } from '../src/panel/messages';
+import {
+  ExtensionMessageSchema,
+  type DraftView,
+  type EntriesChange,
+  type ExtensionMessage,
+  type PanelMessage,
+  type PanelState,
+  type PictureView,
+} from '../src/panel/messages';
 
 /** All that a panel can reach of VS Code. */
 interface VsCodeApi {
@@ -39,19 +47,31 @@ export interface PanelSnapshot {
   readonly entries: Entries | null;
   /** The newest last. Only the latest few are kept, because a screen reader only says what is added. */
   readonly announcements: readonly Announcement[];
+  /** The unsent message of the open conversation, as the extension had it last. What is typed since is in the message box. */
+  readonly draft: DraftView | null;
 }
 
-const NOTHING_YET: PanelSnapshot = { state: null, entries: null, announcements: [] };
+const NOTHING_YET: PanelSnapshot = { state: null, entries: null, announcements: [], draft: null };
 const ANNOUNCEMENTS_KEPT = 5;
 let lastAnnouncement = 0;
 
 let snapshot = NOTHING_YET;
 const listeners = new Set<() => void>();
 
+/** A picture of a sent message. */
+export type PictureState = { readonly status: 'loading' } | { readonly status: 'failed' } | ({ readonly status: 'shown' } & PictureView);
+
+const LOADING: PictureState = { status: 'loading' };
+const FAILED: PictureState = { status: 'failed' };
+
+/** By ID. Kept apart from the snapshot, so that a picture arriving only draws the message it belongs to. */
+const pictures = new Map<string, PictureState>();
+
 function receive({ data }: MessageEvent<unknown>): void {
   const message = ExtensionMessageSchema.safeParse(data);
   if (!message.success) return;
-  snapshot = apply(snapshot, message.data);
+  if (message.data.type === 'state') snapshot = apply(snapshot, message.data);
+  else pictures.set(message.data.id, message.data.picture ? { status: 'shown', ...message.data.picture } : FAILED);
   for (const listener of listeners) listener();
 }
 
@@ -70,15 +90,27 @@ function subscribe(listener: () => void): () => void {
     if (listeners.size > 0) return;
     window.removeEventListener('message', receive);
     snapshot = NOTHING_YET;
+    pictures.clear();
   };
+}
+
+/** Asks the extension for the picture the first time it is needed. Only a part of the panel that uses usePanel may use this. */
+export function usePicture(conversationId: string, id: string): PictureState {
+  const picture = useSyncExternalStore(subscribe, () => pictures.get(id) ?? LOADING);
+  useEffect(() => {
+    if (pictures.has(id)) return;
+    pictures.set(id, LOADING);
+    tell({ type: 'loadPicture', conversationId, id });
+  }, [conversationId, id]);
+  return picture;
 }
 
 export function usePanel(): PanelSnapshot {
   return useSyncExternalStore(subscribe, () => snapshot);
 }
 
-function apply(current: PanelSnapshot, message: ExtensionMessage): PanelSnapshot {
-  const withState = { ...current, state: message.state };
+function apply(current: PanelSnapshot, message: Extract<ExtensionMessage, { type: 'state' }>): PanelSnapshot {
+  const withState = { ...current, state: message.state, draft: message.draft ?? current.draft };
   return message.entries ? withEntries(withState, message.entries) : withState;
 }
 

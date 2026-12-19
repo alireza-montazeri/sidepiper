@@ -46,6 +46,8 @@ function page(webview: vscode.Webview, folder: vscode.Uri): string {
     "base-uri 'none'",
     "form-action 'none'",
     `style-src ${webview.cspSource}`,
+    // Only pictures the panel makes itself from what the extension handed it, never one from an address.
+    "img-src data:",
     `script-src 'nonce-${nonce}'`,
   ].join('; ');
   return `<!DOCTYPE html>

@@ -3,6 +3,7 @@ export * from './error';
 export * from './events';
 export * from './health';
 export * from './limits';
+export * from './pictures';
 export * from './project';
 export * from './session';
 

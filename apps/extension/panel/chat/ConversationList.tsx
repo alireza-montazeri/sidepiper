@@ -1,0 +1,125 @@
+import type { ListedConversation } from '../../src/panel/messages';
+import { tell, usePanel } from '../host';
+import { ProblemText } from '../shared/ProblemText';
+
+export const UNTITLED = 'Untitled conversation';
+
+interface ConversationListProps {
+  /** The user opened a conversation, or wants to go back to the one that is open. */
+  readonly onDone?: (how: 'opened' | 'closed') => void;
+}
+
+/** This folder's past conversations, to open or delete. The extension asks before it deletes one. */
+export function ConversationList({ onDone }: ConversationListProps) {
+  const { state } = usePanel();
+  if (!state) return null;
+  const { conversations, conversation, notice, send } = state.chat;
+  // Only the open conversation can show what became of a message on its way.
+  const isSending = send?.status === 'sending';
+
+  return (
+    <section
+      className="conversation-list"
+      aria-labelledby="conversation-list-title"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        onDone?.('closed');
+      }}
+    >
+      <div className="list-head">
+        <h2 id="conversation-list-title">Conversations in this folder</h2>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            onDone?.('closed');
+          }}
+        >
+          Close
+        </button>
+      </div>
+      <p className="list-note">Each folder you open in VS Code has its own.</p>
+      {/* Always there, because a screen reader only announces what changes inside it. */}
+      <div role="status">
+        {notice && (
+          <div className="chat-notice">
+            <ProblemText problem={notice} />
+          </div>
+        )}
+      </div>
+      {isSending && <p className="list-note">You can open another conversation once your message has reached the server.</p>}
+      {conversations === null ? (
+        <p className="loading">Loading the list…</p>
+      ) : conversations.length === 0 ? (
+        <p className="loading">No conversations yet. Send a message to start one.</p>
+      ) : (
+        <ul className="conversations">
+          {conversations.map((listed) => (
+            <Listed
+              key={listed.id}
+              conversation={listed}
+              isOpen={listed.id === conversation?.id}
+              canOpen={!isSending}
+              onOpen={() => {
+                tell({ type: 'open', id: listed.id });
+                onDone?.('opened');
+              }}
+            />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+interface ListedProps {
+  readonly conversation: ListedConversation;
+  readonly isOpen: boolean;
+  readonly canOpen: boolean;
+  readonly onOpen: () => void;
+}
+
+function Listed({ conversation: { id, title, updated, status, lastRequest }, isOpen, canOpen, onOpen }: ListedProps) {
+  const name = title === '' ? UNTITLED : title;
+  const state = status === 'working' ? 'Claude is working' : lastRequest === 'failed' ? 'The last request failed' : null;
+  return (
+    <li>
+      {/* Not "disabled", which would take the keyboard focus away. */}
+      <button
+        type="button"
+        className="open"
+        aria-current={isOpen ? 'true' : undefined}
+        aria-disabled={!canOpen}
+        onClick={() => {
+          if (canOpen) onOpen();
+        }}
+      >
+        <span className="title">{name}</span>
+        <span className="details">
+          <time dateTime={new Date(updated).toISOString()}>{lastUse(updated)}</time>
+          {state && <span className={`state ${status}`}>{state}</span>}
+        </span>
+      </button>
+      <button
+        type="button"
+        className="secondary delete"
+        aria-label={`Delete "${name}"`}
+        onClick={() => {
+          tell({ type: 'delete', id });
+        }}
+      >
+        Delete
+      </button>
+    </li>
+  );
+}
+
+/** The time if it was today, otherwise the day. */
+function lastUse(updated: number): string {
+  const date = new Date(updated);
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const year = date.getFullYear() === now.getFullYear() ? undefined : 'numeric';
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(year && { year }) });
+}

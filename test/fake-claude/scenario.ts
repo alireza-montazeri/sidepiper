@@ -20,6 +20,10 @@ export interface Scenario {
   readonly endsSlowly?: boolean;
   /** Saves the conversation only when the reply ends. Claude Code may not have written it yet right after its first text. */
   readonly savesLate?: boolean;
+  /** Anthropic refuses every picture, so Claude Code removes them and says so as an error. */
+  readonly refusesPictures?: boolean;
+  /** Models that Anthropic refuses for this account. Claude Code then says so as an error, and knows the message. */
+  readonly refusedModels?: readonly string[];
   /** One of the two things that keep Claude from reading a file named in a message, switched off. */
   readonly brokenFileBlock?: 'setting' | 'rule';
 }

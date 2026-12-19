@@ -1,12 +1,14 @@
-import { mkdirSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { HistoryItem, ProjectId } from '@sidepiper/protocol';
+import type { Attached, HistoryItem, PictureAnswer, ProjectId } from '@sidepiper/protocol';
 import type { ClaudeOutput } from '../claude/claudeOutput';
 import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { CHAT_TOOLS } from '../claude/conversationArguments';
-import { FORGOTTEN, GAVE_UP, LOST_CLAUDE, STOPPED, UNREADABLE, unexpectedTools } from './problems';
+import { FORGOTTEN, inPlainWords, LOST_CLAUDE, STOPPED, UNREADABLE, unexpectedTools } from './problems';
+import type { Message, MessageFile } from './message';
 import { reasonOf } from './sessionFile';
 import { SessionRecord, type SessionRecordOptions } from './sessionRecord';
 
@@ -22,7 +24,7 @@ const STOP_LIMIT_MS = 5_000;
 
 /** What Claude is working on: from the user's message until the reply ended, one way or another. */
 interface Request {
-  readonly text: string;
+  readonly message: Message;
   /** Claude has reported for work. Before that, nothing it says is about this request. */
   isReady: boolean;
   /** Claude was started as if it knew the conversation, and as if it didn't. */
@@ -30,6 +32,15 @@ interface Request {
   /** Told once it has ended. The user asked to stop it if somebody is waiting here. */
   readonly waiting: (() => void)[];
 }
+
+/** In the conversation's folder, so that deleting it removes them too. */
+const PICTURES = 'pictures';
+
+/**
+ * Claude Code keeps a copy of every picture it is sent in a temporary folder, and doesn't delete it. Moved in here, it
+ * goes when the conversation does.
+ */
+const CLAUDE_TEMPORARY = 'tmp';
 
 /** What Claude Code says when it was started the wrong way, in either direction. */
 const WRONG_START = /No conversation found with session ID|Session ID \S+ is already in use/;
@@ -60,14 +71,26 @@ export class Session {
     return this.record.summary.status === 'working';
   }
 
-  send(text: string, model = this.record.summary.model): void {
+  send(message: Message, model = this.record.summary.model): void {
     clearTimeout(this.#idleTimer);
     if (model !== this.record.summary.model) this.#dismiss();
-    const request = { text, isReady: false, hasTriedBoth: false, waiting: [] };
+    const request = { message, isReady: false, hasTriedBoth: false, waiting: [] };
     this.#request = request;
-    this.record.beginRequest(text, model);
-    if (this.#claude) this.#claude.send(text, this.record.lostText);
+    this.record.beginRequest(message.text, this.#keep(message.files), model);
+    if (this.#claude) this.#claude.send(message, this.record.lostText);
     else void this.#start(request);
+  }
+
+  /** Undefined if this conversation has no such picture, or it can't be read. */
+  async picture(id: string): Promise<PictureAnswer | undefined> {
+    // Only an ID from the history becomes part of a path.
+    const attached = this.record.findPicture(id);
+    if (!attached) return undefined;
+    try {
+      return { type: attached.type, data: (await readFile(join(this.#folder, PICTURES, attached.id))).toString('base64') };
+    } catch {
+      return undefined;
+    }
   }
 
   /** Settles once the reply has ended, which may be a moment before it was stopped. */
@@ -104,6 +127,27 @@ export class Session {
     };
   }
 
+  /**
+   * Pictures are kept, so that they can be shown again. A text file is only listed with its name and size: the user still
+   * has it, and Claude's own copy of the conversation holds it.
+   */
+  #keep(files: readonly MessageFile[]): Attached[] {
+    return files.map((file) => {
+      if (file.kind === 'text') return { kind: 'text', name: file.name, size: Buffer.byteLength(file.text) };
+      const id = randomUUID();
+      try {
+        mkdirSync(join(this.#folder, PICTURES), { recursive: true, mode: 0o700 });
+        writeFileSync(join(this.#folder, PICTURES, id), file.bytes, { mode: 0o600, flush: true });
+      } catch (error) {
+        // Claude still gets it. Only showing it again fails, and then the panel shows its name instead.
+        console.error(
+          `Couldn't keep a picture of conversation ${this.record.summary.id} (${reasonOf(error)}). Check that the disk has space and that this user owns that folder.`,
+        );
+      }
+      return { kind: 'picture', id, name: file.name, type: file.type, size: file.bytes.length };
+    });
+  }
+
   /** Nothing that Claude is still doing counts any more. Settles when it has ended. */
   async #abandon(): Promise<void> {
     clearTimeout(this.#idleTimer);
@@ -133,16 +177,18 @@ export class Session {
     void claude.gone.then((ending) => {
       if (claude === this.#claude) this.#onGone(ending);
     });
-    claude.send(request.text, this.record.lostText);
+    claude.send(request.message, this.record.lostText);
   }
 
   #startClaude(): ClaudeProcess | undefined {
     // Empty, because Claude treats the folder it starts in as the user's work.
     const cwd = join(this.#folder, 'scratch');
+    const temporary = join(this.#folder, CLAUDE_TEMPORARY);
     const { id, model } = this.record.summary;
     try {
       mkdirSync(cwd, { recursive: true, mode: 0o700 });
-      const claude = new ClaudeProcess(this.#program, { id, model, isKnown: this.record.knownToClaude !== 'no' }, cwd, (output) => {
+      mkdirSync(temporary, { recursive: true, mode: 0o700 });
+      const claude = new ClaudeProcess(this.#program, { id, model, isKnown: this.record.knownToClaude !== 'no' }, { cwd, temporary }, (output) => {
         // One that was ended can still have something to say.
         if (claude === this.#claude) this.#onOutput(output);
       });
@@ -244,7 +290,7 @@ export class Session {
         }
         if (this.record.knownToClaude === 'no') this.record.knownToClaude = 'likely';
         if (request.waiting.length > 0) this.#endStopped();
-        else this.#end('failed', { kind: 'error', text: output.text || GAVE_UP });
+        else this.#end('failed', { kind: 'error', text: inPlainWords(output.text, this.record.summary.model) });
         break;
       case 'unreadable':
         this.#fail(UNREADABLE);

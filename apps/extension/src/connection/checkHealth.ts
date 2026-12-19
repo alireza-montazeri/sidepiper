@@ -1,4 +1,4 @@
-import { HealthSchema, PROTOCOL_VERSION } from '@sidepiper/protocol';
+import { HealthSchema, PROTOCOL_VERSION, type Health } from '@sidepiper/protocol';
 import { readJson, requireAccepted } from './answers';
 import { ask } from './ask';
 import type { Login } from './login';
@@ -8,7 +8,7 @@ import { extensionOutdated, notSidePiper, ProblemError, serverFault, serverOutda
 const IdentitySchema = HealthSchema.pick({ name: true, protocol: true });
 
 /** Makes sure that this is a SidePiper server, that it accepts the key, and that both sides speak the same version. */
-export async function checkHealth(login: Login, signal: AbortSignal): Promise<void> {
+export async function checkHealth(login: Login, signal: AbortSignal): Promise<Health> {
   const answer = await ask(login, '/v1/health', signal);
   await requireAccepted(answer, login.server);
   const health = await readJson(answer);
@@ -17,5 +17,7 @@ export async function checkHealth(login: Login, signal: AbortSignal): Promise<vo
   if (!identity.success) throw new ProblemError(notSidePiper(login.server));
   if (identity.data.protocol < PROTOCOL_VERSION) throw new ProblemError(serverOutdated());
   if (identity.data.protocol > PROTOCOL_VERSION) throw new ProblemError(extensionOutdated());
-  if (!HealthSchema.safeParse(health).success) throw new ProblemError(serverFault(login.server));
+  const checked = HealthSchema.safeParse(health);
+  if (!checked.success) throw new ProblemError(serverFault(login.server));
+  return checked.data;
 }

@@ -105,9 +105,17 @@
   border-top: 1px solid var(--border);
 }
 
+/* Without this, a long name or several problems make the box wider than the panel. */
+.composer > * {
+  min-width: 0;
+}
+
+/* Several refused files at once must still leave room for the conversation. */
 .composer [role='alert']:not(:empty) {
   display: flex;
   gap: 8px;
+  max-height: 30vh;
+  overflow-y: auto;
 }
 
 .composer textarea {
@@ -321,4 +329,289 @@
   bottom: 8px;
   width: auto;
   box-shadow: 0 0 6px var(--vscode-widget-shadow);
+}
+
+/* The list of past conversations takes the place of the conversation while it is open. */
+.conversation-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding-bottom: 12px;
+  overflow-y: auto;
+}
+
+.conversation-list .list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.conversation-list .list-head button {
+  width: auto;
+}
+
+.conversation-list .list-note {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}
+
+.conversations {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conversations li {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+/* Looks like a row of a VS Code list, not like a button. */
+.conversations .open {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-color: transparent;
+  background: none;
+  color: var(--vscode-foreground);
+  font-size: inherit;
+  text-align: left;
+}
+
+.conversations .open:hover {
+  background: var(--vscode-list-hoverBackground);
+  color: var(--vscode-list-hoverForeground, var(--vscode-foreground));
+}
+
+.conversations .open[aria-current='true'] {
+  background: var(--vscode-list-inactiveSelectionBackground);
+  color: var(--vscode-list-inactiveSelectionForeground, var(--vscode-foreground));
+  outline: 1px solid var(--vscode-list-inactiveFocusOutline, transparent);
+}
+
+.conversations .title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversations .details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}
+
+.conversations .state.working {
+  color: var(--vscode-progressBar-background, var(--vscode-descriptionForeground));
+}
+
+.conversations .delete {
+  flex: none;
+  width: auto;
+  align-self: center;
+}
+
+.composer-frame {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
+.composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* As narrow as it can be, so that Send keeps its place in a narrow panel. */
+.composer-actions select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 2px 4px;
+  border: 1px solid var(--vscode-dropdown-border, transparent);
+  border-radius: var(--radius);
+  background: var(--vscode-dropdown-background);
+  color: var(--vscode-dropdown-foreground);
+  font: inherit;
+  font-size: var(--small-text);
+  text-overflow: ellipsis;
+}
+
+.composer-actions select:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.composer-note:empty {
+  display: none;
+}
+
+.composer-note {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}
+
+.composer .problems {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The files that go with the next message. */
+.attached {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 25vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.attached li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 2px 2px 4px;
+  border: 1px solid var(--vscode-input-border, var(--border));
+  border-radius: var(--radius);
+  background: var(--vscode-input-background);
+  font-size: var(--small-text);
+}
+
+.attached img {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  object-fit: cover;
+}
+
+/* A page, drawn with lines, for a text file. */
+.attached .text-mark {
+  flex: none;
+  width: 12px;
+  height: 16px;
+  border: 1px solid var(--vscode-descriptionForeground);
+  border-radius: 1px;
+}
+
+.attached .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attached .size {
+  flex: none;
+  color: var(--vscode-descriptionForeground);
+}
+
+.attached .remove {
+  flex: none;
+  width: auto;
+  min-height: 20px;
+  padding: 0 6px;
+}
+
+.composer-actions {
+  flex-wrap: wrap;
+}
+
+.composer-actions select {
+  flex: 1 1 0;
+}
+
+/* The file window opens from the input inside, which stays in the order of the keyboard. */
+.attach-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 26px;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 1px solid var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
+  border-radius: var(--radius);
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+  font-size: var(--small-text);
+  cursor: pointer;
+}
+
+.attach-button:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+  outline: 1px dashed var(--vscode-contrastActiveBorder);
+  outline-offset: 2px;
+}
+
+.attach-button:focus-within {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}
+
+.attach-button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.composer-hint {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}
+
+.composer-progress {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}
+
+/* The files of a sent message. */
+.sent-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sent-files li {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sent-files img {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.sent-files .file-name {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: var(--small-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

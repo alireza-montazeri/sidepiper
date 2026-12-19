@@ -157,6 +157,13 @@ export const notConnected = (): Problem => ({
   field: null,
 });
 
+/** Node.js gives a whole request five minutes to arrive, and then answers 408 by itself. */
+export const uploadTooSlow = (): Problem => ({
+  summary: 'Your message took too long to reach the server, so the server stopped waiting for it.',
+  nextStep: 'Remove some pictures, or send them in another message, then send it again.',
+  field: null,
+});
+
 export const serverFault = ({ name }: ServerAddress): Problem => ({
   summary: `The SidePiper server at ${name} ran into a problem.`,
   nextStep: 'Try again. If it keeps happening, restart the server and look at what it prints.',

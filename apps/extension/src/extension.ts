@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { PanelView } from './panel/panelView';
 import { openProject } from './project';
-import { SavedConversation } from './savedConversation';
+import { SavedConversation, savedGlobally, savedInWorkspace } from './savedConversation';
 import { SavedServer } from './savedServer';
 import { SidePiper } from './sidePiper';
 import { isThisComputer } from './thisComputer';
@@ -37,6 +37,8 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     project,
     servers: new SavedServer(context),
     conversations: new SavedConversation(context),
+    drafts: savedInWorkspace(context, 'sidepiper.drafts', {}),
+    lastModel: savedGlobally(context, 'sidepiper.lastModel', null),
     post: (message) => {
       panel.post(message);
     },
@@ -46,6 +48,7 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     onServerChange: () => {
       void vscode.commands.executeCommand('setContext', 'sidepiper.hasServer', sidePiper.serverName !== null);
     },
+    confirm: async ({ message, detail, action }) => (await vscode.window.showWarningMessage(message, { modal: true, detail }, action)) === action,
   });
   context.subscriptions.push(
     new vscode.Disposable(() => {

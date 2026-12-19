@@ -30,7 +30,7 @@ export async function answerRequest(api: Api, request: IncomingMessage, response
  * Checks the key before anything else, so that nobody without it can learn which addresses exist. Even a refusal waits
  * until the whole request has arrived, because a client that is still sending never sees the answer.
  */
-async function receive({ accessKey, routes }: Api, request: IncomingMessage): Promise<Pick<Exchange, 'url' | 'id' | 'body'> & { route: Route }> {
+async function receive({ accessKey, routes }: Api, request: IncomingMessage): Promise<Pick<Exchange, 'url' | 'id' | 'parts' | 'body'> & { route: Route }> {
   let url: URL;
   try {
     url = parseAddress(request.url);

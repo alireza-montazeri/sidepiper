@@ -130,3 +130,26 @@ test('a conversation that Claude has forgotten keeps its history, says so, and g
   ]);
   expect((await claude.asked()).at(-1)?.known).toHaveLength(3);
 });
+
+test('a model that Claude refuses is explained in plain words, and the conversation goes on with another one', async () => {
+  const { claude, client } = await startChat({ refusedModels: ['opus'] });
+  const id = await client.start({ model: 'haiku' });
+  await client.say(id, 'My number is 7');
+  await client.ended(id);
+
+  await client.say(id, 'What is my number?', 'opus');
+  await client.ended(id, 2);
+
+  const { history, session } = await client.load(id);
+  expect(session).toMatchObject({ model: 'opus', lastRequest: 'failed' });
+  expect(history.at(-1)).toEqual({
+    kind: 'error',
+    text: expect.stringMatching(/^Claude can't use the model "opus".*Choose another model, then send your message again\.$/s) as string,
+  });
+  await client.say(id, 'What is my number?', 'sonnet');
+  await client.ended(id, 3);
+  const asked = await claude.asked();
+  expect(asked.at(-1)?.model).toBe('sonnet');
+  expect(asked.at(-1)?.known[0]).toContain('My number is 7');
+  expect((await client.load(id)).session).toMatchObject({ model: 'sonnet', lastRequest: 'completed' });
+});

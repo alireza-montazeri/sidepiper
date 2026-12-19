@@ -1,5 +1,7 @@
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { describePicture } from './describePicture.ts';
 import { isRunning } from './isRunning.ts';
 import type { Asked, Scenario, Step } from './scenario';
 
@@ -7,6 +9,12 @@ import type { Asked, Scenario, Step } from './scenario';
 const LONGEST_HOLD_MS = 60_000;
 
 const HELLO: readonly Step[] = [{ write: 'Hello ' }, { write: 'from ' }, { write: 'Claude.' }];
+
+/** One part of a message, as Claude Code takes it in "stream-json". */
+type Part = { type: 'text'; text: string } | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } };
+
+/** What Claude Code 2.1.351 said when Anthropic refused a picture. It had removed the picture by then. */
+const PICTURE_REFUSED = 'API Error: An image in the conversation could not be processed. The image may be damaged or in a format that is not supported.';
 
 /** What Claude Code tells Claude when somebody stops a reply. */
 const INTERRUPTED = '[Request interrupted by user]';
@@ -56,9 +64,9 @@ export function holdConversation(folder: string, given: readonly string[]): void
 
   readInput(
     (line) => {
-      const input = JSON.parse(line) as { type: string; request_id?: string; message: { content: { type: string; text: string }[] } };
+      const input = JSON.parse(line) as { type: string; request_id?: string; message: { content: Part[] } };
       if (input.type === 'user') {
-        queue = queue.then(() => answer(input.message.content.map(({ text }) => text)));
+        queue = queue.then(() => answer(input.message.content));
       } else if (readScenario(folder).ignoresInterrupts !== true) {
         print({ type: 'control_response', response: { subtype: 'success', request_id: input.request_id, response: { still_queued: [] } } });
         interrupted = isReady;
@@ -70,10 +78,18 @@ export function holdConversation(folder: string, given: readonly string[]): void
     },
   );
 
-  async function answer(message: readonly string[]): Promise<void> {
+  async function answer(parts: readonly Part[]): Promise<void> {
     isWorking = true;
     interrupted = false;
     const scenario = readScenario(folder);
+    const texts = parts.flatMap((part) => (part.type === 'text' ? [part.text] : []));
+    const hasPicture = parts.some(({ type }) => type === 'image');
+    const isPictureRefused = scenario.refusesPictures === true && hasPicture;
+    for (const part of parts) if (part.type === 'image') keepCopy(part.source.data);
+    const message = parts.flatMap((part) => {
+      if (part.type === 'text') return [withFiles(scenario, part.text)];
+      return isPictureRefused ? [] : [describePicture(part.source.media_type, Buffer.from(part.source.data, 'base64'))];
+    });
     if (scenario.start === 'crashesAfterSaving') {
       remember(`user: ${message.join('\n')}`);
       process.exit(1);
@@ -84,20 +100,34 @@ export function holdConversation(folder: string, given: readonly string[]): void
     isReady = true;
     print({ type: 'system', subtype: 'init', session_id: id, tools, mcp_servers: [], model: valueOf('--model'), slash_commands: [], skills: [] });
     print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
-    const command = /^\/(clear|compact|cost|init|model)\b/.exec(message.at(-1) ?? '')?.[0];
+    // With a picture, the real program took "/clear" for a command again. Which part it looks at isn't known, so here any does.
+    const commands = (hasPicture ? texts : texts.slice(-1)).map((text) => /^\/(clear|compact|cost|init|model)\b/.exec(text)?.[0]);
+    const command = commands.find((found) => found !== undefined);
     if (command) runCommand(command);
-    else await reply(scenario, message.map((text) => withFiles(scenario, text)).join('\n'));
+    else await reply(isPictureRefused ? { ...scenario, reply: [{ error: PICTURE_REFUSED }] } : scenario, message.join('\n'));
 
     isWorking = false;
     isReady = false;
     if (isInputOver) end();
   }
 
+  /** Claude Code keeps a copy of every picture in a temporary folder. The fake's own folder stands in for the system's. */
+  function keepCopy(data: string): void {
+    const temporary = process.env.CLAUDE_CODE_TMPDIR ?? join(folder, 'tmp');
+    mkdirSync(join(temporary, 'claude-images'), { recursive: true });
+    writeFileSync(join(temporary, 'claude-images', randomUUID()), Buffer.from(data, 'base64'));
+  }
+
   function end(): void {
     setTimeout(() => process.exit(0), readScenario(folder).endsSlowly === true ? 300 : 0);
   }
 
-  async function reply({ reply: steps = HELLO, savesLate = false }: Scenario, message: string): Promise<void> {
+  async function reply({ reply: replySteps = HELLO, savesLate = false, refusedModels = [] }: Scenario, message: string): Promise<void> {
+    const model = valueOf('--model') ?? '';
+    // What Claude Code 2.1.351 printed for a model that the account can't use.
+    const steps = refusedModels.includes(model)
+      ? [{ error: `There's an issue with the selected model (${model}). It may not exist or you may not have access to it. Run --model to pick a different model.` }]
+      : replySteps;
     let isSaved = false;
     /** Claude Code saves the message only when the reply starts. Ended before that, it doesn't know the conversation. */
     const save = () => {
