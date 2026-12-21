@@ -1,6 +1,7 @@
 import { open } from 'node:fs/promises';
 import { MAX_FILE_BYTES, MAX_TOOL_RESULT_LENGTH } from '@sidepiper/protocol';
 import { decodeText, type DecodedText } from '../text/decodeText';
+import { splitLines } from '../text/splitLines';
 import { shorten, withNotes } from './answer';
 import { cantOpen, Refusal, type ProjectPath } from './projectPath';
 
@@ -111,11 +112,4 @@ function cutNote(cut: readonly number[]): string {
   const rest = cut.length - named.length;
   const list = rest > 0 ? `${named.join(', ')} and ${String(rest)} more` : `${named.slice(0, -1).join(', ')} and ${named.at(-1) ?? ''}`;
   return `Lines ${list} were cut after ${after}`;
-}
-
-/** Any kind of line ending counts. A last line ending doesn't start another line. */
-function splitLines(text: string): string[] {
-  const lines = text.split(/\r\n|\r|\n/);
-  if (lines.length > 1 && lines.at(-1) === '') lines.pop();
-  return lines;
 }
