@@ -3,6 +3,7 @@ import { ChatControl, type ConversationKind, type ConversationMemory } from './c
 import type { Kept, SavedDrafts } from './chat/drafts';
 import { ConnectionControl, type ServerStore } from './connectionControl';
 import { PanelMessageSchema, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
+import type { Changes as ProjectChanges } from './workspace/changes';
 import type { SavedRequests } from './workspace/openRequests';
 import { ToolCallControl, type ToolCallControlOptions } from './workspace/toolCallControl';
 
@@ -18,6 +19,8 @@ export interface SidePiperOptions {
   /** The folder open in VS Code, as it is now. */
   readonly folder: ToolCallControlOptions['folder'];
   readonly hasUnsavedChanges: ToolCallControlOptions['hasUnsavedChanges'];
+  /** What Claude changed in the project, and the originals. */
+  readonly changes: ProjectChanges;
   readonly servers: ServerStore;
   readonly kept: Readonly<Record<SessionMode, KeptByTab>>;
   /** What the user has asked for in Code in this folder, and Claude hasn't finished. */
@@ -88,6 +91,7 @@ export class SidePiper {
       project: options.project.id,
       folder: options.folder,
       hasUnsavedChanges: options.hasUnsavedChanges,
+      changes: options.changes,
       openRequests: options.openRequests,
       request: (request) => this.#control.request(request),
     });

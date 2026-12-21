@@ -10,7 +10,7 @@ import { openProject, type Files } from './project';
 
 /** One window with these files open, connected to a server whose every word the test decides. */
 export async function openCalls(files: Files) {
-  const { folder } = await openProject(files);
+  const { folder, changes } = await openProject(files);
   const server = await startScriptedServer();
   let started = 0;
   let kept: SavedRequests | null = null;
@@ -26,6 +26,7 @@ export async function openCalls(files: Files) {
         return { status: 'ready', path: folder };
       },
       hasUnsavedChanges: () => false,
+      changes,
       openRequests: {
         load: () => kept,
         save: (requests) => (kept = structuredClone(requests)),

@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { PanelView } from './panel/panelView';
 import { openProject } from './project';
@@ -6,6 +7,7 @@ import { SavedConversation, savedGlobally, savedInWorkspace } from './savedConve
 import { SavedServer } from './savedServer';
 import { SidePiper } from './sidePiper';
 import { isThisComputer } from './thisComputer';
+import { Changes } from './workspace/changes';
 
 /** Returns at once. VS Code waits for this while it starts, so nothing slow may hold it up. */
 export function activate(context: vscode.ExtensionContext): void {
@@ -38,6 +40,8 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     project,
     folder: projectFolder,
     hasUnsavedChanges,
+    // VS Code has no folder of its own for a window without a project, but then Claude can't change anything either.
+    changes: await Changes.open(join((context.storageUri ?? context.globalStorageUri).fsPath, 'changes')),
     servers: new SavedServer(context),
     kept: {
       chat: { conversation: new SavedConversation(context, 'sidepiper.lastConversation'), drafts: savedInWorkspace(context, 'sidepiper.drafts', {}) },

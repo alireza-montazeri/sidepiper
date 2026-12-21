@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { StepOutcomeSchema, type StepOutcome } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { parseJson } from '../connection/parseJson';
 import { countLines, type LineCounts } from './countLines';
-import { codeOf, fileKey, hashOf, isWithoutLinks, placeOf, removeIfEmpty, replaceFile, temporaryFor, type FileVersion } from './projectFiles';
+import { codeOf, fileKey, hashOf, isWithoutLinks, placeOf, removeFile, removeIfEmpty, replaceFile, temporaryFor, type FileVersion } from './projectFiles';
 import { Refusal } from './projectPath';
 
 /** One file of a project. The root is the project folder's real path, and the other path has "/" between folders. */
@@ -173,10 +173,8 @@ export class Changes {
     try {
       await check();
       for (const folder of newFolders) await mkdir(placeOf(root, folder));
-      if (after === null) {
-        await check();
-        await unlink(file);
-      } else await replaceFile(file, { bytes: after, mode: before?.mode ?? null }, { temporary: temporaryFor(file, entry.id), check });
+      if (after === null) await removeFile(file, check);
+      else await replaceFile(file, { bytes: after, mode: before?.mode ?? null }, { temporary: temporaryFor(file, entry.id), check });
     } catch (error) {
       await this.#settle(conversation, { ...record, folders: [...record.folders, ...folders] });
       throw error;

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, lstat, open, realpath, rename, rm, rmdir } from 'node:fs/promises';
+import { chmod, lstat, open, realpath, rename, rm, rmdir, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 
 /** What a file held at one moment, and which of its users may open or run it. */
 export interface FileVersion {
@@ -60,12 +61,36 @@ export async function replaceFile(
       await handle.close();
     }
     if (mode !== null) await chmod(temporary, mode & 0o7777);
-    await check();
-    await rename(temporary, file);
+    await whenFree(async () => {
+      await check();
+      await rename(temporary, file);
+    });
   } catch (error) {
     await rm(temporary, { force: true }).catch(() => undefined);
     throw error;
   }
+}
+
+/** The same for a file that has to go. */
+export async function removeFile(file: string, check: () => Promise<void>): Promise<void> {
+  await whenFree(async () => {
+    await check();
+    await unlink(file);
+  });
+}
+
+/** Virus scanners, search and sync tools on Windows hold a file for a moment after it changes. */
+async function whenFree(work: () => Promise<void>): Promise<void> {
+  for (const pause of process.platform === 'win32' ? [20, 50, 100, 200, 400] : []) {
+    try {
+      await work();
+      return;
+    } catch (error) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(codeOf(error) ?? '')) throw error;
+      await wait(pause);
+    }
+  }
+  await work();
 }
 
 /** Next to the file, because putting it in place in one go only works on the same drive. */

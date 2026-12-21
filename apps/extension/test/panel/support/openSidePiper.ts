@@ -5,8 +5,10 @@ import type { LastConversation } from '../../../src/chat/chatControl';
 import type { SavedDrafts } from '../../../src/chat/drafts';
 import type { Credentials } from '../../../src/connectionControl';
 import { SidePiper, type KeptByTab, type Question } from '../../../src/sidePiper';
+import { Changes } from '../../../src/workspace/changes';
 import type { SavedRequests } from '../../../src/workspace/openRequests';
 import type { ProjectFolder } from '../../../src/workspace/toolCallControl';
+import { temporaryFolder } from '../../workspace/support/project';
 import { fakeVsCode } from './fakeVsCode';
 
 /** What VS Code keeps for one tab. */
@@ -23,6 +25,8 @@ export interface Kept {
   openRequests: SavedRequests | null;
   /** The model chosen last, in any folder. */
   lastModel: string | null;
+  /** The folder for what Claude changed. */
+  readonly storage: string;
 }
 
 export interface RunningSidePiper {
@@ -57,6 +61,7 @@ export async function openSidePiper(
     code: { conversation: lastUsed(rememberedCode), drafts: {} },
     openRequests: null,
     lastModel,
+    storage: await temporaryFolder(),
   };
   return start(kept, folder);
 }
@@ -80,6 +85,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     project: { id: 'project-one', name: null },
     folder: () => folder,
     hasUnsavedChanges: () => false,
+    changes: await Changes.open(kept.storage),
     servers: {
       lastAddress: kept.server?.address ?? '',
       load: () => Promise.resolve(kept.server),

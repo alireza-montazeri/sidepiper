@@ -3,7 +3,9 @@ import * as z from 'zod';
 import type { Kept } from '../chat/drafts';
 import { RefusedError, StrangerError } from '../connection/answers';
 import type { Request } from '../connection/connection';
+import type { Changes } from './changes';
 import { OpenRequests, type SavedRequests } from './openRequests';
+import { SeenFiles } from './seenFiles';
 import { WorkspaceTools, type ToolOutcome, type WorkspaceToolsOptions } from './workspaceTools';
 
 /** The folder open in VS Code, and whether Claude may work on it. With several folders open, the first one counts. */
@@ -20,6 +22,8 @@ export interface ToolCallControlOptions {
   /** Asked again for every call, because the folder and its trust can change while Claude works. */
   readonly folder: () => ProjectFolder;
   readonly hasUnsavedChanges: NonNullable<WorkspaceToolsOptions['hasUnsavedChanges']>;
+  /** Makes Claude's changes and keeps the originals. */
+  readonly changes: Changes;
   /** What the user has asked for and Claude hasn't finished, kept between starts of VS Code. */
   readonly openRequests: Kept<SavedRequests | null>;
   /** Throws a ProblemError. */
@@ -100,6 +104,7 @@ export class ToolCallControl {
   /** Told what the user does in the Code tab. */
   readonly requests: OpenRequests;
   readonly #options: ToolCallControlOptions;
+  readonly #seen = new SeenFiles();
   /** Oldest first. */
   readonly #undelivered = new Map<string, Handled>();
   /** Those of them that wait their turn, oldest first. */
@@ -196,10 +201,10 @@ export class ToolCallControl {
   async #run(call: ToolCallEvent, signal: AbortSignal): Promise<ToolOutcome> {
     // The user may have stopped Claude while the call waited its turn.
     if (!this.requests.has(call.sessionId)) return NOT_ASKED;
-    const { folder: folderNow, hasUnsavedChanges } = this.#options;
+    const { folder: folderNow, hasUnsavedChanges, changes } = this.#options;
     const folder = folderNow();
     if (folder.status !== 'ready') return { text: NOT_READY[folder.status], isError: true };
-    return (await WorkspaceTools.open(folder.path, { hasUnsavedChanges })).run(call, signal);
+    return (await WorkspaceTools.open(folder.path, { hasUnsavedChanges, changes, seen: this.#seen })).run(call, signal);
   }
 
   /**
@@ -213,13 +218,13 @@ export class ToolCallControl {
     const { project, request } = this.#options;
     const { sessionId, callId, stop } = handled;
     // Asked once more as the result leaves the computer, because the user may have stopped Claude since.
-    const { text, isError } = this.requests.has(sessionId) ? outcome : NOT_ASKED;
+    const { text, isError, outcome: became } = this.requests.has(sessionId) ? outcome : NOT_ASKED;
     this.#sending += 1;
     try {
       await request({
         method: 'POST',
         path: `/v1/tool-results?project=${project}`,
-        body: { sessionId, callId, text, isError },
+        body: { sessionId, callId, text, isError, outcome: became },
         answer: z.object({}),
       });
     } catch (error) {
