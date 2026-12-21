@@ -281,18 +281,34 @@ check '... until the owner does' sidepiper restart
 # --- Other settings ---
 
 echo
+# A second name for a file shows whether it was replaced as a whole, and could never be half written, or written over.
+second_name() { sudo ln /opt/sidepiper/settings "/opt/$1"; }
+second_name settings-first
 says 'the installer can change the port' 0 'is installed and running' bash install.sh --port 8766
 SERVER=http://127.0.0.1:8766
 check '... and SidePiper is there now' is_up
+check '... and its settings were replaced as a whole' grep -q '^PORT=8765$' /opt/settings-first
 cp /opt/sidepiper/settings "$WORK/settings" && cp /etc/systemd/system/sidepiper.service "$WORK/unit"
 # Passes the check, but can't run the server.
 mkdir "$WORK/broken" && printf '#!/bin/sh\ncase $1 in -*) exec %s "$@" ;; esac\necho "broken on purpose" >&2\nexit 1\n' "$NODE" > "$WORK/broken/node" && chmod +x "$WORK/broken/node"
+# Once the settings with it are there, and before they are gone again.
+(wait_for 30 grep -q "$WORK/broken" /opt/sidepiper/settings && second_name settings-broken) &
 says 'a Node.js that does not work is noticed' 1 'broken on purpose' env PATH="$WORK/broken:$PATH" bash install.sh --port 8767
 also 'and what ran before runs again' 'is running again, as before'
 check '... with the settings it had' diff /opt/sidepiper/settings "$WORK/settings"
+check '... which were replaced as a whole too' grep -q "$WORK/broken" /opt/settings-broken
+sudo rm /opt/settings-*
 check '... also in the service file' diff /etc/systemd/system/sidepiper.service "$WORK/unit"
 check '... and answers' is_up
 says 'the installer keeps the port' 0 'Nothing was changed' bash install.sh
+for damage in 'cp /dev/null' 'cp VERSION' rm; do
+  sudo $damage /opt/sidepiper/settings
+  says "after \"$damage\" on its settings, sidepiper says how to repair them" 1 'bash /opt/sidepiper/current/install.sh' sidepiper status
+  says '... which works' 0 'is installed and running' bash /opt/sidepiper/current/install.sh
+  also 'and says what happens' 'settings of SidePiper are missing or damaged'
+  check '... and the settings are as before' diff /opt/sidepiper/settings "$WORK/settings"
+  check '... and it answers at the same port' is_up
+done
 says '... and can change it back' 0 'is installed and running' bash install.sh --port 8765
 SERVER=http://127.0.0.1:8765
 check 'with the same access key all the time' cmp "$KEY_FILE" "$WORK/key"
@@ -322,6 +338,9 @@ cp /opt/sidepiper/settings "$WORK/settings"
 says 'a new build with a Node.js that does not work goes back too' 1 "$second is running again, as before" env PATH="$WORK/broken:$PATH" bash "$WORK/c/sidepiper-server-0.1.0/install.sh"
 check '... to the settings that worked' diff /opt/sidepiper/settings "$WORK/settings"
 check '... and answers' is_up
+sudo cp /dev/null /opt/sidepiper/settings
+says 'so does a new build that does not answer, with damaged settings' 1 "$second is running again, as before" bash "$WORK/silent/sidepiper-server-0.1.0/install.sh"
+check '... which are repaired' diff /opt/sidepiper/settings "$WORK/settings"
 
 head -c 50000 b.tar.gz > half.tar.gz
 echo '# changed' >> b/sidepiper-server-0.1.0/common.sh && tar -czf changed.tar.gz -C b sidepiper-server-0.1.0
@@ -332,7 +351,9 @@ says 'another archive is refused' 1 'not a package of the SidePiper server' side
 says 'a missing file is named' 1 'no file nothing.tar.gz' sidepiper update nothing.tar.gz
 check '... and none of them changed anything' [ "$(build current) $(build previous)" = "$second $first" ]
 
-says 'rollback goes back' 0 "$first is running again" sidepiper rollback
+strict() { (umask 077 && "$@"); }
+says 'rollback goes back' 0 "$first is running again" strict sidepiper rollback
+check '... and leaves files that the installer can read, whatever the shell says about new ones' cat /opt/sidepiper/settings /etc/systemd/system/sidepiper.service
 check '... and the conversations are still there' lists "$CHAT"
 says 'rollback again goes forward, also with sudo' 0 "$second is running again" sudo sidepiper rollback
 

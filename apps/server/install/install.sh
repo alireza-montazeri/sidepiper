@@ -48,8 +48,11 @@ main() {
 If you only have the account "root", make one of your own first. Part 1 of GUIDE.md says how.'
 
   OWNER=$(id -un)
-  PORT=${PORT:-$(installed PORT)}
+  PORT=${PORT:-$(installed Environment=SIDEPIPER_PORT=)}
   PORT=${PORT:-8765}
+  if [ -L "$PROGRAM_DIR/current" ] && ! (read_settings); then
+    WARNINGS+=("The settings of SidePiper are missing or damaged. Installing writes them again, with port $PORT.")
+  fi
   find_programs
   check_system
   report
@@ -59,10 +62,9 @@ If you only have the account "root", make one of your own first. Part 1 of GUIDE
   exec sudo -- bash "$HERE/install.sh" --as-root "$OWNER" "$NODE" "$CLAUDE" "$PORT"
 }
 
-# A setting of the SidePiper that is installed. Empty if there is none.
-installed() {
-  if [ -f "$PROGRAM_DIR/settings" ]; then (. "$PROGRAM_DIR/settings" && say "${!1}"); fi
-}
+# What comes after <name> in the service file of the SidePiper that is installed. Empty if there is none. Not from the
+# settings: if they are damaged, repairing them must not change the account, or the port that the proxy knows.
+installed() { sed -n "s/^$1\([^ ]*\).*/\1/p" "$UNIT" 2> /dev/null || true; }
 
 # Looks where the owner's own shell looks. The service gets full paths, because it doesn't look there.
 find_programs() {
@@ -116,7 +118,7 @@ $(guide_commands node)")
    Stop that program, or choose another port: bash install.sh --port $((PORT + 1))")
   fi
 
-  installed_owner=$(installed OWNER)
+  installed_owner=$(installed User=)
   if [ -n "$installed_owner" ] && [ "$installed_owner" != "$OWNER" ]; then
     PROBLEMS+=("SidePiper is already installed here for $installed_owner. Sign in with that account, or remove it first with: sidepiper uninstall")
   fi
@@ -133,7 +135,7 @@ $(guide_commands node)")
 }
 
 # Whether the SidePiper that is installed runs there, so that installing again isn't refused because of itself.
-uses_port() { [ "$(installed PORT)" = "$1" ] && systemctl is-active --quiet sidepiper; }
+uses_port() { [ "$(installed Environment=SIDEPIPER_PORT=)" = "$1" ] && systemctl is-active --quiet sidepiper; }
 
 # The commands in GUIDE.md between the lines <!-- name --> and <!-- name end -->, so that they are written down only once.
 guide_commands() {
@@ -185,7 +187,7 @@ install_build() {
 is_running() { # <build>, exactly as it would be installed now
   [ "$(readlink "$PROGRAM_DIR/current" || true)" = "$1" ] &&
     verify_installed "$1" &&
-    [ "$(settings)" = "$(cat "$PROGRAM_DIR/settings")" ] &&
+    [ "$(settings)" = "$(cat "$PROGRAM_DIR/settings" 2> /dev/null)" ] &&
     [ "$(unit_for "$1")" = "$(cat "$UNIT")" ] &&
     [ -x "$COMMAND" ] && systemctl is-enabled --quiet sidepiper && wait_for_answer
 }

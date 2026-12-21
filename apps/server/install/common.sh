@@ -41,10 +41,17 @@ as_owner() (
   fi
 )
 
-load_settings() {
-  [ -f "$PROGRAM_DIR/settings" ] || fail 'SidePiper is not installed here. Unpack the package and run: bash install.sh'
+# Fails if they are missing or damaged. PORT is the last one, so if the end of the file is gone, that is too.
+read_settings() {
+  OWNER='' NODE='' CLAUDE='' PORT=''
   # shellcheck source=/dev/null
-  . "$PROGRAM_DIR/settings"
+  . "$PROGRAM_DIR/settings" 2> /dev/null && [ -n "$OWNER" ] && [ -n "$NODE" ] && [ -n "$CLAUDE" ] && [ -n "$PORT" ]
+}
+
+load_settings() {
+  [ -L "$PROGRAM_DIR/current" ] || fail 'SidePiper is not installed here. Unpack the package and run: bash install.sh'
+  read_settings || fail "The settings of SidePiper are missing or damaged. To repair them, without sudo: bash $PROGRAM_DIR/current/install.sh
+Your access key and conversations stay as they are."
 }
 
 settings() { printf '%s=%s\n' OWNER "$OWNER" NODE "$NODE" CLAUDE "$CLAUDE" PORT "$PORT"; }
@@ -81,6 +88,9 @@ wait_for_answer() {
   return 1
 }
 
+# <file>.new becomes <file> in one go, so that Ctrl+C or a power cut can't leave half a file.
+put_in_place() { sync "$1.new" && mv -T "$1.new" "$1"; }
+
 link() { # <target> <name>, replaced in one go
   ln -sfn "$1" "$2.new" && mv -T "$2.new" "$2"
 }
@@ -92,9 +102,12 @@ unit_for() { # <build>
 }
 
 start_build() { # <build>, with the settings as they are now. Succeeds once it answers
-  settings > "$PROGRAM_DIR/settings" &&
+  # The installer reads the service file as the owner, whatever the owner's shell says about new files.
+  umask 022
+  settings > "$PROGRAM_DIR/settings.new" &&
+    put_in_place "$PROGRAM_DIR/settings" &&
     unit_for "$1" > "$UNIT.new" &&
-    mv -T "$UNIT.new" "$UNIT" &&
+    put_in_place "$UNIT" &&
     link "$1" "$PROGRAM_DIR/current" &&
     link "$PROGRAM_DIR/current/sidepiper" "$COMMAND" &&
     systemctl daemon-reload &&
@@ -108,7 +121,8 @@ start_build() { # <build>, with the settings as they are now. Succeeds once it a
 change_to() { # <build>
   local before settings_before
   before=$(readlink "$PROGRAM_DIR/current" || true)
-  settings_before=$(cat "$PROGRAM_DIR/settings" 2> /dev/null || true)
+  # If they are damaged, the new ones have to do.
+  settings_before=$( (read_settings && settings) || settings)
   if start_build "$1"; then
     if [ -n "$before" ] && [ "$before" != "$1" ]; then link "$before" "$PROGRAM_DIR/previous"; fi
     remove_old_builds
@@ -120,8 +134,9 @@ change_to() { # <build>
   say 'SidePiper did not answer. These are its last messages:'
   last_messages
   say 'Going back to what ran before.'
-  printf '%s\n' "$settings_before" > "$PROGRAM_DIR/settings"
-  load_settings
+  # Starting it also writes them down again.
+  # shellcheck source=/dev/null
+  . <(say "$settings_before")
   start_build "$before" || fail 'That does not answer either. To see what it says: sidepiper log'
   remove_old_builds
   fail "SidePiper $before is running again, as before. Your access key and conversations are as they were."
