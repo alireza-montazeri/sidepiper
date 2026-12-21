@@ -31,10 +31,10 @@ export class EventStreams {
     for (const { response } of this.#streams) send(response, ': keep-alive\n\n');
   }, KEEP_ALIVE_MS).unref(); // A server that could not start has to exit, and this must not hold it open.
 
-  /** Turns the response into a stream for one project. It starts with the given event. */
-  open(project: ProjectId, response: ServerResponse, hello: ServerEvent): void {
+  /** Turns the response into a stream for one project. It starts with the given events, hello first. */
+  open(project: ProjectId, response: ServerResponse, hello: ServerEvent, ...more: ServerEvent[]): void {
     response.writeHead(200, HEADERS);
-    response.write(format(hello));
+    response.write([hello, ...more].map(format).join(''));
     const stream = { project, response };
     this.#streams.add(stream);
     // Also fires when the client left before this line.

@@ -10,7 +10,9 @@ export function eventsRoute(events: EventStreams, sessions: Sessions): Route {
     handle({ url, response }) {
       const project = requireProject(url);
       // Nothing may wait between making the list and opening the stream. A change in between would reach nobody.
-      events.open(project, response, { type: 'hello', sessions: sessions.list(project), unansweredCallIds: [] });
+      // The calls that wait come again after hello, because the window that had them may be gone.
+      const calls = sessions.waitingCalls(project);
+      events.open(project, response, { type: 'hello', sessions: sessions.list(project), unansweredCallIds: calls.map(({ callId }) => callId) }, ...calls);
     },
   };
 }

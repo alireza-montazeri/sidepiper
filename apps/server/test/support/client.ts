@@ -23,7 +23,14 @@ export class Client {
   readonly #events: SessionEvent[] = [];
   readonly #toolEvents: (ToolCallEvent | ToolCancelEvent)[] = [];
 
-  private constructor(server: TestServer, project: string, stream: OpenStream, readonly listed: readonly SessionSummary[]) {
+  private constructor(
+    server: TestServer,
+    project: string,
+    stream: OpenStream,
+    readonly listed: readonly SessionSummary[],
+    /** The calls that waited for this project when it connected. */
+    readonly unansweredCallIds: readonly string[],
+  ) {
     this.#server = server;
     this.#project = project;
     this.#stream = stream;
@@ -34,7 +41,7 @@ export class Client {
     const stream = await openStream(server, project);
     const hello = await stream.next();
     if (typeof hello === 'string' || hello.type !== 'hello') throw new Error('The stream did not start with hello.');
-    return new Client(server, project, stream, hello.sessions);
+    return new Client(server, project, stream, hello.sessions, hello.unansweredCallIds);
   }
 
   /** Every call Claude made that reached this project, oldest first, the ones sent again after a reconnect included. */

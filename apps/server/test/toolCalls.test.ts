@@ -1,12 +1,9 @@
-import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { expect, test } from 'vitest';
-import type { FakeClaude } from '../../../test/fake-claude/createFakeClaude';
 import { captureOutput } from './support/captureOutput';
 import { Client } from './support/client';
-import { send } from './support/send';
 import { startChat } from './support/startChat';
-import type { TestServer } from './support/testServer';
+import { callDirectly, never, toolAccessOf } from './support/toolServer';
 
 const CODE = { mode: 'code', env: { system: 'windows' } };
 
@@ -129,26 +126,4 @@ test('what Claude asks for and what it gets back reach neither the server\'s log
   expect(JSON.stringify(await client.load(id))).not.toContain('albatross');
 });
 
-/** Where the latest start of Claude for this conversation reaches its tools, and with which token, from the file it was given. */
-async function toolAccessOf(claude: FakeClaude, sessionId: string): Promise<{ path: string; token: string }> {
-  const starts = (await claude.calls()).filter(({ args }) => args.includes(sessionId) && args.includes('--mcp-config'));
-  const args = starts.at(-1)?.args ?? never();
-  const config = JSON.parse(await readFile(args[args.indexOf('--mcp-config') + 1] ?? never(), 'utf8')) as {
-    mcpServers: Record<string, { url: string; headers: { Authorization: string } }>;
-  };
-  const entry = config.mcpServers.sidepiper ?? never();
-  return { path: new URL(entry.url).pathname, token: entry.headers.Authorization.replace('Bearer ', '') };
-}
-
-/** As Claude Code sends a message to its tool server. */
-async function callDirectly(server: TestServer, path: string, token: string | null, message: object): Promise<{ status: number | undefined; answer: unknown }> {
-  const headers = { 'Content-Type': 'application/json', ...(token !== null && { Authorization: `Bearer ${token}` }) };
-  const { status, body } = await send(server.url, path, { method: 'POST', headers, body: Buffer.from(JSON.stringify(message)) });
-  return { status, answer: body === '' ? undefined : (JSON.parse(body) as unknown) };
-}
-
 const refusedAs = (text: RegExp) => ({ status: 200, answer: { jsonrpc: '2.0', id: 3, result: { isError: true, content: [{ type: 'text', text: expect.stringMatching(text) as string }] } } });
-
-function never(): never {
-  throw new Error('Expected a value.');
-}

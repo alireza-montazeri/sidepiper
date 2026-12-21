@@ -20,6 +20,16 @@ const PICTURE_REFUSED = 'API Error: An image in the conversation could not be pr
 /** What Claude Code tells Claude when somebody stops a reply. */
 const INTERRUPTED = '[Request interrupted by user]';
 
+/** What Claude Code tells Claude about a call that was open when somebody stopped the reply. */
+const INTERRUPTED_CALL = '[Request interrupted by user for tool use]';
+
+/** A call that waits for its tool server. */
+interface OpenCall {
+  readonly server: ToolServer;
+  readonly controller: AbortController;
+  requestId?: number;
+}
+
 /**
  * Holds a conversation the way Claude Code 2.1.351 does with "--input-format stream-json". What it prints and what it
  * still knows afterwards copy what the real program was seen to do on 18 December 2026, when Anthropic was a stand-in.
@@ -46,6 +56,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
   // Claude Code connects to its tool servers as soon as it starts, before any message.
   const toolServers = connectToolServers(valueOf('--mcp-config'));
   let nextToolUse = 1;
+  const openCalls = new Set<OpenCall>();
 
   // The real program doesn't notice a second one, and both would write to the same conversation.
   const runningFile = join(folder, 'running', id);
@@ -75,6 +86,8 @@ export function holdConversation(folder: string, given: readonly string[]): void
       } else if (readScenario(folder).ignoresInterrupts !== true) {
         print({ type: 'control_response', response: { subtype: 'success', request_id: input.request_id, response: { still_queued: [] } } });
         interrupted = isReady;
+        // Claude Code tells each tool server about each open call, then stops waiting for it.
+        if (interrupted) for (const open of openCalls) cancel(open);
       }
     },
     () => {
@@ -256,11 +269,24 @@ export function holdConversation(folder: string, given: readonly string[]): void
     if (!allowed.includes(name) && !allowed.includes(`mcp__${server.name}`)) {
       return { text: `Claude requested permissions to use ${name}, but you haven't granted it yet.`, isError: true };
     }
+    const open: OpenCall = { server, controller: new AbortController() };
+    openCalls.add(open);
     try {
-      return await server.call(tool, args, new AbortController().signal, () => undefined);
+      return await server.call(tool, args, open.controller.signal, (requestId) => {
+        open.requestId = requestId;
+      });
     } catch {
+      if (open.controller.signal.aborted) return { text: INTERRUPTED_CALL, isError: true };
       return { text: 'Error calling tool: the connection to the tool server was lost.', isError: true };
+    } finally {
+      openCalls.delete(open);
     }
+  }
+
+  function cancel({ server, controller, requestId }: OpenCall): void {
+    // Whether the server hears it makes no difference to Claude.
+    if (requestId !== undefined) server.cancel(requestId).catch(() => undefined);
+    controller.abort();
   }
 
   function serverOf(servers: readonly ToolServer[], tool: string): ToolServer | undefined {

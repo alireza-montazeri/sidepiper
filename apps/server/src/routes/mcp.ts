@@ -23,6 +23,8 @@ const InitializeSchema = z.object({ protocolVersion: z.string().max(200) });
 
 const CallSchema = z.object({ name: z.string().max(200), arguments: z.unknown().optional() });
 
+const CancelledSchema = z.object({ requestId: IdSchema });
+
 /** How each tool is described to Claude. They only read, so Claude Code may call several at once. */
 const TOOL_LIST = TOOL_NAMES.map((name) => {
   // Without "$schema", which only names the version of JSON Schema, and which tool descriptions don't need.
@@ -87,6 +89,8 @@ function answerMessage(session: Session, { body, response }: Exchange, version: 
   const { id, method, params } = message.data;
   if (id === undefined) {
     // A notification. None needs an answer.
+    const cancelled = method === 'notifications/cancelled' ? CancelledSchema.safeParse(params).data : undefined;
+    if (cancelled) session.cancelCall(cancelled.requestId);
     response.writeHead(202).end();
     return;
   }
@@ -120,6 +124,7 @@ function answerMessage(session: Session, { body, response }: Exchange, version: 
 /** A call that the server can judge by itself is answered at once. Any other waits, however long, for the user's computer. */
 function callTool(session: Session, requestId: string | number, params: unknown, response: ServerResponse): void {
   const answer = ({ text, isError }: ToolOutcome) => {
+    if (response.destroyed) return;
     sendJson(response, 200, { jsonrpc: '2.0', id: requestId, result: { content: [{ type: 'text', text }], isError } });
   };
   const call = CallSchema.safeParse(params);
@@ -134,4 +139,8 @@ function callTool(session: Session, requestId: string | number, params: unknown,
     return;
   }
   session.callTool({ requestId, tool: name, args: args.data }, answer);
+  // Claude Code doesn't try a dropped call again, so nobody would ever read the result.
+  response.once('close', () => {
+    if (!response.writableEnded) session.cancelCall(requestId);
+  });
 }

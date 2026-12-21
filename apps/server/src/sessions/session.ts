@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Attached, HistoryItem, PictureAnswer, ProjectEnvironment, ProjectId, ServerEvent, ToolName } from '@sidepiper/protocol';
+import type { Attached, HistoryItem, PictureAnswer, ProjectEnvironment, ProjectId, ServerEvent, ToolCallEvent, ToolName } from '@sidepiper/protocol';
 import type { ClaudeOutput } from '../claude/claudeOutput';
 import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
@@ -108,6 +108,12 @@ export class Session {
     return timingSafeEqual(hash(token), access.tokenHash);
   }
 
+  /** Oldest first, as the events that asked for them. */
+  get waitingCalls(): ToolCallEvent[] {
+    const sessionId = this.record.summary.id;
+    return this.#calls.waiting.map(({ callId, tool, args }) => ({ type: 'tool_call', sessionId, callId, tool, args }));
+  }
+
   /** Goes to the user's computer as an event, and waits however long it takes. The step in the history says what it is about. */
   callTool({ requestId, tool, args }: NewCall, answer: (outcome: ToolOutcome) => void): void {
     const callId = randomUUID();
@@ -123,6 +129,12 @@ export class Session {
     this.record.endStep(call.step, stepStatusOf(outcome));
     call.answer(outcome);
     return true;
+  }
+
+  /** Claude no longer waits for the call it gave this number. Changes nothing if it has ended already. */
+  cancelCall(requestId: string | number): void {
+    const call = this.#calls.waiting.find((waiting) => waiting.requestId === requestId);
+    if (call) this.#stopCall(call.callId);
   }
 
   /** Undefined if this conversation has no such picture, or it can't be read. */
@@ -190,6 +202,20 @@ export class Session {
       }
       return { kind: 'picture', id, name: file.name, type: file.type, size: file.bytes.length };
     });
+  }
+
+  /** The user's computer is told, because it may still be working on the call or waiting to be asked again. */
+  #stopCall(callId: string): void {
+    const call = this.#calls.take(callId);
+    if (!call) return;
+    this.record.endStep(call.step, 'stopped');
+    this.#publish({ type: 'tool_cancel', sessionId: this.record.summary.id, callId });
+    call.answer({ text: 'This was stopped before it was done.', isError: true });
+  }
+
+  /** With the reply over, nobody waits for these any more. */
+  #stopCalls(): void {
+    for (const { callId } of this.#calls.waiting) this.#stopCall(callId);
   }
 
   /** Nothing that Claude is still doing counts any more. Settles when it has ended. */
@@ -292,6 +318,7 @@ export class Session {
   }
 
   #end(how: 'completed' | 'stopped' | 'failed', lastItem?: HistoryItem): void {
+    this.#stopCalls();
     this.record.endRequest(how, lastItem);
     this.#finishRequest();
     if (!this.#claude) return;

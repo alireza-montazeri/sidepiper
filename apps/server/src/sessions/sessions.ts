@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { ProjectEnvironment, ProjectId, ServerEvent, SessionMode, SessionSummary } from '@sidepiper/protocol';
+import type { ProjectEnvironment, ProjectId, ServerEvent, SessionMode, SessionSummary, ToolCallEvent } from '@sidepiper/protocol';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { Session } from './session';
 import { loadSessions, type SavedSession } from './sessionFile';
@@ -27,6 +27,11 @@ export class Sessions {
 
   list(project: ProjectId): SessionSummary[] {
     return [...this.#sessions.values()].filter((session) => session.project === project).map(({ record }) => record.summary);
+  }
+
+  /** Every call that waits for this project's computer, as the event that first asked for it. */
+  waitingCalls(project: ProjectId): ToolCallEvent[] {
+    return [...this.#sessions.values()].filter((session) => session.project === project).flatMap((session) => session.waitingCalls);
   }
 
   /** In this project, or on the whole server. */
