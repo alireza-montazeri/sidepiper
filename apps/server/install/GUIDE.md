@@ -8,7 +8,7 @@ SidePiper is unofficial. It is not made or endorsed by Anthropic. It runs Claude
 
 ## What you need
 
-- **A server** with a 64-bit Linux that uses systemd, and at least 4 GB of memory. It can be a rented one, or a small computer at home. Tested with Ubuntu 26.04 on an Intel or AMD processor. Debian 13 and Raspberry Pi OS should work too, but nobody has tried them yet.
+- **A server** with a 64-bit Linux that uses systemd, and at least 4 GB of memory. It can be a rented one, or a small computer at home. Tested with Ubuntu 26.04 on an Intel or AMD processor. Debian 13 and Raspberry Pi OS should work too, but nobody has tried them yet. Use a server that holds nothing else that matters to you. [Part 1](#1-your-own-account-on-the-server) says why.
 - **Your own Claude account**, and a browser that can open claude.ai. The browser can be on another computer.
 - **A domain name**, such as `example.com`. SidePiper gets an address under it, such as `sidepiper.example.com`.
 - **Two files:** `sidepiper-server-0.1.0.tar.gz` for the server, and `sidepiper-0.1.0.vsix` for VS Code.
@@ -28,16 +28,35 @@ SidePiper is unofficial. It is not made or endorsed by Anthropic. It runs Claude
 
 SidePiper runs as the account that Claude Code is signed in with. That must not be `root`, the administrator.
 
-If you already sign in with an account of your own, and `sudo` works, go on with part 2. If you only have `root`, sign in as `root` and make an account:
+**Use a server that holds nothing else that matters, and an account whose `sudo` asks for a password.** Whoever breaks into SidePiper can do what this account can. Without a password for `sudo`, that is everything on the server. With one it is harder, but not impossible.
+
+If you already sign in with an account of your own, see whether `sudo` asks:
 
 ```bash
-apt update
-apt install -y sudo
-adduser alex
-usermod -aG sudo alex
+sudo -k; sudo true
 ```
 
-It asks for a new password, and for details that you can leave empty. Then sign out, and sign in again as `alex`. Do everything from here on with that account.
+- **It asks for your password, and takes it:** go on with part 2.
+- **Nothing happens:** it doesn't ask, as on many rented servers. Make a new account. Don't change the settings of `sudo` instead, because a mistake there can lock you out.
+- **It doesn't work, or you only have `root`:** sign in as `root` and run `apt update && apt install -y sudo`. Then make a new account.
+
+To make a new account:
+
+```bash
+sudo adduser alex
+sudo usermod -aG sudo alex
+```
+
+It asks for a new password, and for details that you can leave empty.
+
+If you sign in to the server with a key file instead of a password, the new account needs the key too:
+
+```bash
+sudo install -d -m 700 -o alex -g alex /home/alex/.ssh
+sudo install -m 600 -o alex -g alex ~/.ssh/authorized_keys /home/alex/.ssh/
+```
+
+Now open a second window and sign in as `alex`. Once that works, close the first one, and do everything from here on as `alex`.
 
 ## 2. Install Node.js and Claude Code
 
