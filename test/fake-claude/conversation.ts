@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describePicture } from './describePicture.ts';
 import { isRunning } from './isRunning.ts';
@@ -68,7 +68,10 @@ export function holdConversation(folder: string, given: readonly string[]): void
   if (known.at(-1)?.startsWith('user: ')) known.push('assistant: No response requested.');
   const remember = (entry: string) => {
     known.push(entry);
-    writeFileSync(memoryFile, JSON.stringify(known));
+    // In one go, because the server may end this process at any moment. Claude Code only adds lines to its file, so an
+    // end halfway doesn't cost it the conversation either.
+    writeFileSync(`${memoryFile}.new`, JSON.stringify(known));
+    renameSync(`${memoryFile}.new`, memoryFile);
   };
 
   let interrupted = false;

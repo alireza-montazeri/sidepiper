@@ -1,4 +1,4 @@
-import { TOOL_NAMES, TOOL_SERVER, type ComputerSystem, type ProjectEnvironment } from '@sidepiper/protocol';
+import { TOOL_NAMES, TOOL_SERVER, type ComputerSystem, type ProjectEnvironment, type SessionMode } from '@sidepiper/protocol';
 import { WITHOUT_SETTINGS } from './claudeProgram';
 
 const CHAT_INSTRUCTIONS = `You are the assistant inside SidePiper, a side panel in the user's VS Code. This is a general chat.
@@ -7,10 +7,22 @@ You cannot see or change the user's files here. Searching the web is the only th
 The user may not be a programmer, so explain things in plain language.`;
 
 /** The only tools Claude gets in a chat. */
-export const CHAT_TOOLS = ['WebSearch'];
+const CHAT_TOOLS = ['WebSearch'];
 
-/** The tools Claude gets in Code mode, by the names Claude Code reports them under. */
-export const CODE_TOOLS = [...CHAT_TOOLS, ...TOOL_NAMES.map((name) => `mcp__${TOOL_SERVER}__${name}`)];
+/** SidePiper's own tools, which Claude gets in Code mode too. */
+const PROJECT_TOOLS = TOOL_NAMES.map((name) => ({ name, reportedAs: `mcp__${TOOL_SERVER}__${name}` }));
+
+/**
+ * How the tools that Claude Code reports differ from the ones it should have. Web search may be missing, because not
+ * every account has it, and Claude can answer without it. In Code mode none of SidePiper's own tools may be.
+ */
+export function compareTools(mode: SessionMode, reported: readonly string[]): { missing: string[]; unexpected: string[] } {
+  const project = mode === 'code' ? PROJECT_TOOLS : [];
+  return {
+    missing: project.filter(({ reportedAs }) => !reported.includes(reportedAs)).map(({ name }) => name),
+    unexpected: reported.filter((tool) => !CHAT_TOOLS.includes(tool) && !project.some(({ reportedAs }) => reportedAs === tool)),
+  };
+}
 
 const SYSTEM_NAMES: Record<ComputerSystem, string> = {
   windows: 'Windows',
@@ -61,6 +73,12 @@ export const CONVERSATION_ENVIRONMENT = {
   // The owner's own CLAUDE.md would tell a stranger with the key about the owner. "--setting-sources" already keeps it
   // out; this is the second lock, in case an update changes that.
   CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
+  // Otherwise Claude Code gives up on a tool call after five minutes without a sign of life, long before a user who is
+  // away from the computer can answer.
+  CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: '0',
+  // Claude waits for each call, also if the owner's own settings let long ones go on in the background. It would answer
+  // without the result.
+  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
 };
 
 export interface ConversationStart {

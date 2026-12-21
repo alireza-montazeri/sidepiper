@@ -6,9 +6,9 @@ import type { Attached, HistoryItem, PictureAnswer, ProjectEnvironment, ProjectI
 import type { ClaudeOutput } from '../claude/claudeOutput';
 import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
-import { CHAT_TOOLS, CODE_TOOLS, toolServerConfig } from '../claude/conversationArguments';
+import { compareTools, toolServerConfig } from '../claude/conversationArguments';
 import { stepStatusOf, targetOf, ToolCalls, type ToolOutcome } from '../tools/toolCalls';
-import { FORGOTTEN, inPlainWords, LOST_CLAUDE, STOPPED, UNREADABLE, unexpectedTools } from './problems';
+import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, STOPPED, UNREADABLE, unexpectedTools } from './problems';
 import type { Message, MessageFile } from './message';
 import { reasonOf } from './sessionFile';
 import { SessionRecord, type SessionRecordOptions } from './sessionRecord';
@@ -362,10 +362,14 @@ export class Session {
     switch (output.type) {
       case 'ready': {
         request.isReady = true;
-        const expected = this.record.summary.mode === 'code' ? CODE_TOOLS : CHAT_TOOLS;
-        const unexpected = output.tools.filter((tool) => !expected.includes(tool));
+        const { missing, unexpected } = compareTools(this.record.summary.mode, output.tools);
         if (unexpected.length > 0) this.#fail(unexpectedTools(unexpected));
-        else if (request.waiting.length > 0) this.#claude?.interrupt();
+        else if (missing.length > 0) {
+          console.warn(
+            `Claude started without SidePiper's tools (${missing.join(', ')}) in conversation ${this.record.summary.id}. Check that programs on this computer can reach ${this.#toolAddress()}, and that Claude Code isn't too new for this version of SidePiper.`,
+          );
+          this.#fail(missingTools(missing));
+        } else if (request.waiting.length > 0) this.#claude?.interrupt();
         break;
       }
       case 'begin':

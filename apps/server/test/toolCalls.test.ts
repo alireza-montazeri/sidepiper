@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { until } from '../../../test/support/clock';
 import { captureOutput } from './support/captureOutput';
 import { Client } from './support/client';
 import { startChat } from './support/startChat';
-import { callDirectly, never, toolAccessOf } from './support/toolServer';
+import { callDirectly, never, toolAccessOf, toolFileOf } from './support/toolServer';
 
 const CODE = { mode: 'code', env: { system: 'windows' } };
 
@@ -86,10 +88,12 @@ test('the tool server answers only the Claude that runs for that conversation no
   expect(await ask(secondAccess.path, firstAccess.token)).toBe(401);
   expect(await ask(`/mcp/${randomUUID()}`, firstAccess.token)).toBe(401);
   expect(await ask(firstAccess.path, server.key)).toBe(401);
+  const firstFile = await toolFileOf(claude, first);
   await claude.goOn();
   await client.ended(first);
   await client.say(first, 'Hello again', 'opus');
   await claude.holding();
+  await until(() => !existsSync(firstFile));
   expect(await ask(firstAccess.path, firstAccess.token)).toBe(401);
   expect(client.toolCalls).toEqual([]);
   expect((await client.load(first)).history.some((item) => item.kind === 'step')).toBe(false);

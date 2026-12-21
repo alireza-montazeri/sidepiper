@@ -1,0 +1,30 @@
+import { expect, test } from 'vitest';
+import { captureOutput } from './support/captureOutput';
+import { startChat } from './support/startChat';
+
+const CODE = { mode: 'code', env: { system: 'macos' } };
+const TOOLS = ['mcp__sidepiper__list_files', 'mcp__sidepiper__read_file', 'mcp__sidepiper__search_text'];
+
+test.each<[string, string[], RegExp]>([
+  ['without the tool server', ['WebSearch'], /without the tools.*list_files, read_file, search_text.*send your message again/is],
+  ['without one of its tools', ['WebSearch', ...TOOLS.slice(1)], /without the tools.*: list_files\..*send your message again/is],
+  ['without any tool', [], /without the tools.*list_files, read_file, search_text.*send your message again/is],
+  ['with a tool too many', ['WebSearch', 'Bash', ...TOOLS], /shouldn't have: Bash\..*send your message again/is],
+])('Claude started %s is stopped before it answers, and the user reads what to do', async (_description, tools, problem) => {
+  captureOutput();
+  const { client, imitate } = await startChat({ tools, reply: [{ write: 'An answer made up without the project.' }] });
+  const id = await client.start(CODE);
+
+  await client.say(id, 'What does this project do?');
+  await client.ended(id);
+
+  expect((await client.load(id)).history).toEqual([
+    { kind: 'user', text: 'What does this project do?' },
+    { kind: 'error', text: expect.stringMatching(problem) as string },
+  ]);
+  expect(client.heard(id).some(({ type }) => type === 'delta')).toBe(false);
+  await imitate({});
+  await client.say(id, 'And now?');
+  await client.ended(id, 2);
+  expect((await client.load(id)).history.at(-1)).toEqual({ kind: 'assistant', text: 'Hello from Claude.' });
+});

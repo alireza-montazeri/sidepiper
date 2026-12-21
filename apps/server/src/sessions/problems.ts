@@ -26,8 +26,16 @@ export const FORGOTTEN =
 
 export function unexpectedTools(tools: readonly string[]): string {
   return (
-    `Claude was stopped, because on the server it has tools that it shouldn't have in a chat: ${tools.join(', ')}. ` +
+    `Claude was stopped, because on the server it has tools that it shouldn't have: ${tools.join(', ')}. ` +
     'Ask whoever set up the server to check the Claude Code settings there, then send your message again.'
+  );
+}
+
+/** Claude Code says nothing about this. Claude would answer without having seen the project. */
+export function missingTools(tools: readonly string[]): string {
+  return (
+    `Claude was stopped, because it started without the tools it needs to look at your project: ${tools.join(', ')}. ` +
+    'Send your message again. If this keeps happening, ask whoever set up the server to look at what it printed.'
   );
 }
 
