@@ -156,6 +156,11 @@ export class Changes {
     return files.sort((a, b) => (a.path < b.path ? -1 : 1));
   }
 
+  /** Where they are, for looking at them. */
+  files(conversation: string): (FileInProject & { readonly isDeleted: boolean })[] {
+    return this.#record(conversation).files.map(({ root, path, after }) => ({ root, path, isDeleted: after === null }));
+  }
+
   /** What the file held before Claude first changed it in this conversation. Null if there was none. */
   async original(conversation: string, file: FileInProject): Promise<Uint8Array | null> {
     const entry = this.#find(conversation, file);

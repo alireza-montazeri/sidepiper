@@ -23,6 +23,16 @@ export class Approvals {
     return this.#open.get(conversation)?.question ?? null;
   }
 
+  /** The conversations that wait for an answer. */
+  get conversations(): string[] {
+    return [...this.#open.keys()];
+  }
+
+  find(id: string): OpenQuestion | null {
+    for (const { question } of this.#open.values()) if (question.id === id) return question;
+    return null;
+  }
+
   /** Settles with whether the user said yes, or with false when the question is withdrawn. */
   async ask(question: Question, signal?: AbortSignal): Promise<boolean> {
     const { conversation } = question;
@@ -45,7 +55,8 @@ export class Approvals {
 
   /** Does nothing if the question is no longer there. */
   answer(id: string, isAllowed: boolean): void {
-    for (const [conversation, { question }] of this.#open) if (question.id === id) this.#close(conversation, isAllowed);
+    const question = this.find(id);
+    if (question) this.#close(question.conversation, isAllowed);
   }
 
   withdraw(conversation: string): void {

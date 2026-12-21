@@ -93,6 +93,140 @@
   stroke: var(--vscode-testing-iconPassed, currentColor);
 }
 
+/* What Claude changed, and what it asks. Above the message box, and never so high that the conversation is gone. */
+.work {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 60vh;
+  padding-bottom: 8px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.work:empty {
+  display: none;
+}
+
+.file-path {
+  font-family: var(--vscode-editor-font-family);
+}
+
+.approval {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--vscode-inputValidation-infoBorder, var(--vscode-focusBorder));
+  border-radius: var(--radius);
+  background: var(--vscode-editorWidget-background);
+  color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
+}
+
+.approval > * {
+  min-width: 0;
+}
+
+.approval .reason {
+  display: flex;
+  gap: 6px;
+}
+
+.approval-actions,
+.modified-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.approval-actions button,
+.modified-actions button {
+  width: auto;
+}
+
+.modified {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.modified > * {
+  min-width: 0;
+}
+
+.modified .fold {
+  padding: 2px 4px;
+  border: none;
+  background: none;
+  color: var(--vscode-foreground);
+  font-weight: 600;
+  text-align: left;
+}
+
+/* The triangle that VS Code's own lists have. */
+.modified .fold::before {
+  display: inline-block;
+  width: 12px;
+  content: '▾' / '';
+}
+
+.modified .fold[aria-expanded='false']::before {
+  content: '▸' / '';
+}
+
+.modified-list {
+  display: grid;
+  gap: 6px;
+  max-height: 25vh;
+  overflow-y: auto;
+}
+
+.modified ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.modified .file {
+  display: grid;
+  padding: 3px 4px;
+  border: none;
+  background: none;
+  color: var(--vscode-foreground);
+  text-align: left;
+}
+
+.modified .fold:hover,
+.modified .file:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.modified .fold:hover,
+.modified .file:hover,
+.modified .fold:focus-visible,
+.modified .file:focus-visible {
+  outline-offset: -1px;
+}
+
+.modified .details,
+.modified-note,
+.approval .details {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}
+
+.modified li .problem {
+  padding: 0 4px 4px;
+  color: var(--vscode-errorForeground);
+}
+
+.modified-note:empty {
+  display: none;
+}
+
 .entry.error {
   display: flex;
   gap: 8px;

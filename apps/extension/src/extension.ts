@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { ChangeView } from './changeView';
 import { PanelView } from './panel/panelView';
 import { openProject } from './project';
 import { askBeforeEveryChange, hasUnsavedChanges, onProjectFolderChange, projectFolder } from './projectFolder';
@@ -36,6 +37,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
 async function start(context: vscode.ExtensionContext, panel: PanelView): Promise<SidePiper> {
   const project = await openProject(context);
+  const changeView = new ChangeView();
+  context.subscriptions.push(changeView.register());
   const sidePiper = new SidePiper({
     project,
     folder: projectFolder,
@@ -69,6 +72,12 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
       void vscode.commands.executeCommand('setContext', 'sidepiper.hasServer', sidePiper.serverName !== null);
     },
     confirm: async ({ message, detail, action }) => (await vscode.window.showWarningMessage(message, { modal: true, detail }, action)) === action,
+    choose: async ({ message, detail, actions }) => (await vscode.window.showWarningMessage(message, { modal: true, detail }, ...actions)) ?? null,
+    showChange: (change) => {
+      changeView.show(change).catch(() => {
+        void vscode.window.showErrorMessage("VS Code couldn't show this change. Open the file itself to look at it.");
+      });
+    },
   });
   context.subscriptions.push(
     new vscode.Disposable(() => {

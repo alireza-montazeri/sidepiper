@@ -1,5 +1,6 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
+import { visible } from '../text/visible';
 import { blockedReason } from './blockedFiles';
 import { codeOf, isMissing } from './projectFiles';
 
@@ -132,15 +133,9 @@ function plainName(part: string, given: string): string {
   return part;
 }
 
-/**
- * Letters that a new name can't have. Windows refuses some, and others are invisible or turn the text around, so that a
- * name looks like another one when the user is asked about it.
- */
-// eslint-disable-next-line no-control-regex -- Control characters are what it looks for.
-const UNUSABLE = /[<>"|?*\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff\p{Cs}]/u;
-
+/** Windows refuses some letters in a new name. With others it would look like another one when the user is asked about it. */
 function refuseUnusable(name: string, given: string): void {
-  if (UNUSABLE.test(name)) throw new Refusal(`"${given}" has a character that can't be used in the name of a new file or folder. Use letters, numbers, "-", "_" and ".".`);
+  if (/[<>"|?*]/.test(name) || visible(name) !== name) throw new Refusal(`"${given}" has a character that can't be used in the name of a new file or folder. Use letters, numbers, "-", "_" and ".".`);
 }
 
 /** What Claude wants a file for, which decides how a refusal is worded. */

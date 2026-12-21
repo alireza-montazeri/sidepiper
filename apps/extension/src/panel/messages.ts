@@ -128,6 +128,50 @@ const DraftViewSchema = z.object({
   lostFiles: z.array(z.string()),
 });
 
+/** Lines added and removed, or why there are none to count. */
+const LineCountsSchema = z.union([z.object({ added: z.int(), removed: z.int() }), z.enum(['endings', 'notText', 'tooLarge'])]);
+
+/** What Claude wants to do, and the user has to decide. SidePiper worked it out, so none of it is in Claude's words. */
+const ApprovalSchema = z.object({
+  id: z.string(),
+  path: z.string(),
+  kind: z.enum(['create', 'change', 'delete']),
+  /** Why SidePiper asks: always before deleting, or the file can make something run, or the user chose to be asked. */
+  why: z.enum(['delete', 'runs', 'setting']),
+  lines: LineCountsSchema,
+});
+
+const ModifiedFileSchema = z.object({
+  path: z.string(),
+  kind: z.enum(['new', 'changed', 'deleted']),
+  lines: LineCountsSchema,
+  /** Why it couldn't be undone, and what to do about it. */
+  problem: z.string().nullable(),
+});
+
+/** What Claude changed in one conversation, for as long as it can be undone. */
+const ModifiedSchema = z.object({
+  conversationId: z.string(),
+  /** The server doesn't have the conversation any more. */
+  isGone: z.boolean(),
+  files: z.array(ModifiedFileSchema),
+  /** What was noted about some earlier changes can't be read, so those can't be undone. */
+  isDamaged: z.boolean(),
+  /** What came of the last undo. */
+  result: z.string().nullable(),
+  /** Claude may still change something, so nothing can be undone yet. */
+  isBusy: z.boolean(),
+});
+
+/** What Claude does to the files of the project. Only in Code. */
+const WorkSchema = z.object({
+  /** In the open conversation. */
+  approval: ApprovalSchema.nullable(),
+  modified: ModifiedSchema.nullable(),
+  /** All conversations that wait for an answer of the user. */
+  asking: z.array(z.string()),
+});
+
 /** The folder open in VS Code, and why Claude can't work on it, if it can't. */
 const FolderStatusSchema = z.enum(['ready', 'noFolder', 'notLocal', 'restricted']);
 
@@ -144,6 +188,7 @@ export const PanelStateSchema = z.object({
   folder: FolderStatusSchema,
   chat: ChatViewSchema,
   code: ChatViewSchema,
+  work: WorkSchema,
 });
 
 /**
@@ -201,6 +246,16 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('open'), ...ofTab, id: z.string().max(100) }),
   /** The extension asks first. */
   z.object({ type: z.literal('delete'), ...ofTab, id: z.string().max(100) }),
+  /** What the user decided about a question. The extension ignores one that is no longer asked. */
+  z.object({ type: z.literal('answerApproval'), id: z.string().max(100), isAllowed: z.boolean() }),
+  /** Opens VS Code's before-and-after view of what a question is about. */
+  z.object({ type: z.literal('viewApproval'), id: z.string().max(100) }),
+  /** The same for a file that Claude changed. */
+  z.object({ type: z.literal('viewModified'), conversationId: z.string().max(100), path: z.string() }),
+  /** Forgets the originals. No file changes. */
+  z.object({ type: z.literal('keepAll'), conversationId: z.string().max(100) }),
+  /** The extension asks first. */
+  z.object({ type: z.literal('undoAll'), conversationId: z.string().max(100) }),
   /** Shows VS Code's dialog for opening a folder. */
   z.object({ type: z.literal('openFolder') }),
   /** Shows VS Code's page for trusting the folder. Only the user can do that. */
@@ -217,6 +272,11 @@ export type SendView = z.infer<typeof SendViewSchema>;
 export type ListedConversation = z.infer<typeof ListedConversationSchema>;
 export type FolderStatus = z.infer<typeof FolderStatusSchema>;
 export type ChatView = z.infer<typeof ChatViewSchema>;
+export type LineCounts = z.infer<typeof LineCountsSchema>;
+export type Approval = z.infer<typeof ApprovalSchema>;
+export type ModifiedFile = z.infer<typeof ModifiedFileSchema>;
+export type Modified = z.infer<typeof ModifiedSchema>;
+export type Work = z.infer<typeof WorkSchema>;
 export type DraftView = z.infer<typeof DraftViewSchema>;
 export type DraftFile = z.infer<typeof DraftFileSchema>;
 export type PictureView = z.infer<typeof PictureViewSchema>;

@@ -3,6 +3,7 @@ import { act } from '@testing-library/react';
 import { onTestFinished } from 'vitest';
 import type { LastConversation } from '../../../src/chat/chatControl';
 import type { SavedDrafts } from '../../../src/chat/drafts';
+import type { Choice, ShownChange } from '../../../src/changesControl';
 import type { Credentials } from '../../../src/connectionControl';
 import { SidePiper, type KeptByTab, type Question } from '../../../src/sidePiper';
 import { Changes } from '../../../src/workspace/changes';
@@ -42,6 +43,16 @@ export interface RunningSidePiper {
   changeFolder(folder: ProjectFolder): void;
   /** What the user answers to the next question. */
   answer: 'yes' | 'cancel';
+  /** Every question with several ways to go ahead, oldest first. */
+  readonly choices: Choice[];
+  /** Files with changes that VS Code hasn't saved. */
+  readonly unsaved: string[];
+  /** The setting of the user. */
+  asksAlways: boolean;
+  /** Which one the user takes. Null to cancel. */
+  choice: string | null;
+  /** Every change that VS Code was asked to show, oldest first. */
+  readonly views: ShownChange[];
   /** Stops this one, and starts SidePiper again with what it kept, as after a restart of VS Code. */
   restart(): Promise<RunningSidePiper>;
 }
@@ -80,12 +91,14 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
   let isRunning = true;
   const opened: string[] = [];
   const asked: Question[] = [];
+  const choices: Choice[] = [];
+  const views: ShownChange[] = [];
   const listeners = new Set<() => void>();
   const sidePiper = new SidePiper({
     project: { id: 'project-one', name: null },
     folder: () => folder,
-    hasUnsavedChanges: () => false,
-    askBeforeEveryChange: () => false,
+    hasUnsavedChanges: (file) => running.unsaved.includes(file),
+    askBeforeEveryChange: () => running.asksAlways,
     changes: await Changes.open(kept.storage),
     servers: {
       lastAddress: kept.server?.address ?? '',
@@ -139,6 +152,15 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
         });
       });
     },
+    choose(question) {
+      choices.push(question);
+      return new Promise((resolve) => {
+        soon(() => {
+          resolve(running.choice);
+        });
+      });
+    },
+    showChange: (change) => views.push(change),
   });
   fakeVsCode.deliver = (message) => {
     soon(() => {
@@ -162,6 +184,11 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
       sidePiper.folderChanged();
     },
     answer: 'yes',
+    choices,
+    choice: null,
+    views,
+    unsaved: [],
+    asksAlways: false,
     async restart() {
       stop();
       return start(kept, folder);

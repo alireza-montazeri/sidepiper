@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import * as z from 'zod';
 import { Conversation } from '../chat/Conversation';
-import { loadDraft, saveDraft } from '../host';
+import { loadDraft, saveDraft, usePanel } from '../host';
 
 const TabSchema = z.enum(['chat', 'code', 'agents']);
 type Tab = z.infer<typeof TabSchema>;
@@ -15,6 +15,8 @@ const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
 /** Chat, Code and Agents. The arrow keys move between them, as in every other list of tabs. */
 export function Tabs() {
   const [selected, setSelected] = useState<Tab>(() => TabSchema.catch('chat').parse(loadDraft('tab')));
+  const { state } = usePanel();
+  const isAsking = (state?.work.asking.length ?? 0) > 0;
   const buttons = useRef(new Map<Tab, HTMLButtonElement>());
 
   const select = (tab: Tab) => {
@@ -53,6 +55,11 @@ export function Tabs() {
             }}
           >
             {label}
+            {id === 'code' && isAsking && (
+              <span className="tab-mark">
+                <span className="visually-hidden">, waiting for your answer</span>
+              </span>
+            )}
           </button>
         ))}
       </div>

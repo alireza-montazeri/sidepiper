@@ -1,4 +1,5 @@
-import type { HistoryItem, StepStatus } from '@sidepiper/protocol';
+import type { HistoryItem, StepOutcome, StepStatus } from '@sidepiper/protocol';
+import { visible } from '../../src/text/visible';
 import { DoneIcon, ErrorIcon, RunningIcon, StoppedIcon } from '../shared/icons';
 
 type StepItem = Extract<HistoryItem, { kind: 'step' }>;
@@ -7,8 +8,9 @@ const ICONS: Record<StepStatus, () => React.JSX.Element> = { running: RunningIco
 
 /** One use of a tool, on one line. The words say how it went, so that nothing depends on the icon or its colour. */
 export function Step({ step }: { readonly step: StepItem }) {
-  const { status } = step;
-  const Icon = ICONS[status];
+  const { status, outcome } = step;
+  // The user said no, so nothing went wrong.
+  const Icon = outcome === 'declined' ? StoppedIcon : ICONS[status];
   return (
     <p className={`step ${status}`}>
       <Icon />
@@ -17,8 +19,9 @@ export function Step({ step }: { readonly step: StepItem }) {
   );
 }
 
-function describe({ tool, target, status }: StepItem): string {
-  const { doing, did, tried } = wordsFor(tool, target);
+function describe({ tool, target, status, outcome }: StepItem): string {
+  const { doing, did, tried } = wordsFor(tool, target, outcome);
+  if (outcome === 'declined') return `You didn't allow ${doing}`;
   switch (status) {
     case 'running':
       return `${capitalized(doing)}…`;
@@ -32,7 +35,7 @@ function describe({ tool, target, status }: StepItem): string {
 }
 
 /** A newer server may have tools that this version doesn't know. */
-function wordsFor(tool: string, target: string): { doing: string; did: string; tried: string } {
+function wordsFor(tool: string, target: string, outcome: StepOutcome | undefined): { doing: string; did: string; tried: string } {
   switch (tool) {
     case 'read_file':
       return { doing: `reading ${target}`, did: `read ${target}`, tried: `read ${target}` };
@@ -42,6 +45,17 @@ function wordsFor(tool: string, target: string): { doing: string; did: string; t
     }
     case 'search_text':
       return { doing: `searching for '${target}'`, did: `searched for '${target}'`, tried: `search for '${target}'` };
+    case 'write_file':
+    case 'edit_file': {
+      const file = visible(target);
+      const verb = tool === 'write_file' ? { doing: 'writing', tried: 'write' } : { doing: 'changing', tried: 'change' };
+      const did = outcome === 'created' ? `created ${file}` : outcome === 'changed' ? `changed ${file}` : `nothing to change in ${file}`;
+      return { doing: `${verb.doing} ${file}`, did, tried: `${verb.tried} ${file}` };
+    }
+    case 'delete_file': {
+      const file = visible(target);
+      return { doing: `deleting ${file}`, did: `deleted ${file}`, tried: `delete ${file}` };
+    }
     default:
       return { doing: `using ${tool}`, did: `used ${tool}`, tried: `use ${tool}` };
   }
