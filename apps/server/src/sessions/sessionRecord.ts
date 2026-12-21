@@ -1,4 +1,5 @@
-import type { Attached, HistoryItem, LastRequest, ServerEvent, SessionHistory, SessionSummary, StepStatus } from '@sidepiper/protocol';
+import type { Attached, HistoryItem, LastRequest, ServerEvent, SessionHistory, SessionSummary } from '@sidepiper/protocol';
+import type { StepEnd } from '../tools/toolCalls';
 import { deleteSession, reasonOf, saveSession, type SavedSession } from './sessionFile';
 
 type KnownToClaude = SavedSession['knownToClaude'];
@@ -129,10 +130,10 @@ export class SessionRecord {
   }
 
   /** Changes nothing if the step has ended already. */
-  endStep(index: number, status: Exclude<StepStatus, 'running'>): void {
+  endStep(index: number, end: StepEnd): void {
     const item = this.#saved.history[index];
     if (item?.kind !== 'step' || item.status !== 'running') return;
-    this.#commit(this.#replace(index, { ...item, status }));
+    this.#commit(this.#replace(index, { ...item, ...end }));
   }
 
   /** A text that Claude won't finish stays, because the user has read it. Claude has to be told about it later. */

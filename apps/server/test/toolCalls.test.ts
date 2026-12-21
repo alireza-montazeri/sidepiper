@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { until } from '../../../test/support/clock';
+import { settle, until } from '../../../test/support/clock';
 import { captureOutput } from './support/captureOutput';
 import { Client } from './support/client';
 import { startChat } from './support/startChat';
@@ -114,6 +114,52 @@ test('a call for a tool that isn\'t offered, or with arguments that don\'t fit, 
   expect(await callDirectly(server, path, token, call('read_file', { path: 42 }))).toEqual(refusedAs(/arguments for read_file aren't right/));
   expect(client.toolCalls).toEqual([]);
   expect((await client.load(id)).history.some((item) => item.kind === 'step')).toBe(false);
+});
+
+test.each([
+  ['write_file', { path: 'index.html', content: 'albatross' }, 'created', 'done'],
+  ['edit_file', { path: 'index.html', old_text: 'albatross', new_text: 'pelican' }, 'changed', 'done'],
+  ['delete_file', { path: 'index.html' }, 'deleted', 'done'],
+  ['delete_file', { path: 'index.html' }, 'declined', 'failed'],
+] as const)('a step with %s and %j that ended with "%s" says so in the history, and holds nothing of the file', async (tool, args, outcome, status) => {
+  const printed = captureOutput();
+  const { client, claude } = await startChat({ reply: [{ call: { tool, args } }, { write: 'Done.' }] });
+  const id = await client.start(CODE);
+  await client.say(id, 'Go on.');
+  const [call = never()] = await client.calls(1);
+
+  expect(call).toMatchObject({ tool, args });
+  expect(await client.answerCall(call, `What came of it.`, outcome === 'declined', outcome)).toBe(200);
+  await client.ended(id);
+
+  expect((await claude.received()).map(({ text, isError }) => ({ text, isError }))).toEqual([{ text: 'What came of it.', isError: outcome === 'declined' }]);
+  const { history } = await client.load(id);
+  expect(history[1]).toEqual({ kind: 'step', tool, target: 'index.html', status, outcome });
+  expect(JSON.stringify(history)).not.toMatch(/albatross|pelican/);
+  expect(printed()).not.toMatch(/albatross|pelican|index\.html/);
+});
+
+test('tools that change something are carried out one after another, and those that only read may go together', async () => {
+  const change = (path: string) => ({ tool: 'write_file', args: { path, content: '' } });
+  const look = (path: string) => ({ tool: 'read_file', args: { path } });
+  const { client, claude } = await startChat({ reply: [{ calls: [look('a.txt'), look('b.txt'), change('c.txt'), change('d.txt')] }, { write: 'Done.' }] });
+  const id = await client.start(CODE);
+  await client.say(id, 'Go on.');
+  const paths = () => client.toolCalls.map(({ args }) => (args as { path: string }).path);
+
+  const together = await client.calls(2);
+  await settle();
+  expect(paths().sort()).toEqual(['a.txt', 'b.txt']);
+  for (const call of together) await client.answerCall(call, 'Done.');
+  const [, , first = never()] = await client.calls(3);
+  await settle();
+  expect(paths().slice(2)).toEqual(['c.txt']);
+  await client.answerCall(first, 'Done.');
+  const [, , , second = never()] = await client.calls(4);
+  expect(paths().slice(2)).toEqual(['c.txt', 'd.txt']);
+  await client.answerCall(second, 'Done.');
+  await client.ended(id);
+  expect(await claude.received()).toHaveLength(4);
 });
 
 test('what Claude asks for and what it gets back reach neither the server\'s log nor the history', async () => {

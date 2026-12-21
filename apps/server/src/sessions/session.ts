@@ -7,7 +7,7 @@ import type { ClaudeOutput } from '../claude/claudeOutput';
 import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { compareTools, toolServerConfig } from '../claude/conversationArguments';
-import { stepStatusOf, targetOf, ToolCalls, type ToolOutcome } from '../tools/toolCalls';
+import { stepEndOf, targetOf, ToolCalls, type ToolOutcome } from '../tools/toolCalls';
 import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, STOPPED, UNREADABLE, unexpectedTools } from './problems';
 import type { Message, MessageFile } from './message';
 import { reasonOf } from './sessionFile';
@@ -134,7 +134,7 @@ export class Session {
   answerCall(callId: string, outcome: ToolOutcome): boolean {
     const call = this.#calls.take(callId);
     if (!call) return false;
-    this.record.endStep(call.step, stepStatusOf(outcome));
+    this.record.endStep(call.step, stepEndOf(outcome));
     call.answer(outcome);
     return true;
   }
@@ -216,7 +216,7 @@ export class Session {
   #stopCall(callId: string): void {
     const call = this.#calls.take(callId);
     if (!call) return;
-    this.record.endStep(call.step, 'stopped');
+    this.record.endStep(call.step, { status: 'stopped' });
     this.#publish({ type: 'tool_cancel', sessionId: this.record.summary.id, callId });
     call.answer(STOPPED_CALL);
   }

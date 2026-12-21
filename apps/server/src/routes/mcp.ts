@@ -1,5 +1,5 @@
 import type { ServerResponse } from 'node:http';
-import { isToolName, TOOL_NAMES, TOOL_SERVER, TOOLS } from '@sidepiper/protocol';
+import { isToolName, MAX_FILE_BYTES, TOOL_NAMES, TOOL_SERVER, TOOLS } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { HttpError } from '../http/httpError';
 import type { Exchange, Guard, Route } from '../http/route';
@@ -15,8 +15,11 @@ import type { ToolOutcome } from '../tools/toolCalls';
  */
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
-/** Claude's calls need a few thousand bytes at most while they only read. A message from the user needs far more, for pictures. */
-const MAX_MESSAGE_BYTES = 1024 * 1024;
+/**
+ * The largest is a whole file to write. JSON makes two bytes of each line break, tab and quote, so it can be twice as long
+ * there. The rest is room for everything around it.
+ */
+const MAX_MESSAGE_BYTES = 2 * MAX_FILE_BYTES + 1024 * 1024;
 
 const IdSchema = z.union([z.string().max(200), z.int()]);
 
@@ -28,7 +31,7 @@ const CallSchema = z.object({ name: z.string().max(200), arguments: z.unknown().
 
 const CancelledSchema = z.object({ requestId: IdSchema });
 
-/** How each tool is described to Claude. They only read, so Claude Code may call several at once. */
+/** How each tool is described to Claude. Claude Code calls several at once only of those that say they only read. */
 const TOOL_LIST = TOOL_NAMES.map((name) => {
   // Without "$schema", which only names the version of JSON Schema, and which tool descriptions don't need.
   const inputSchema: Record<string, unknown> = { ...z.toJSONSchema(TOOLS[name].args) };
@@ -37,7 +40,7 @@ const TOOL_LIST = TOOL_NAMES.map((name) => {
     name,
     description: TOOLS[name].description,
     inputSchema,
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: TOOLS[name].onlyReads, destructiveHint: !TOOLS[name].onlyReads, idempotentHint: TOOLS[name].onlyReads, openWorldHint: false },
   };
 });
 

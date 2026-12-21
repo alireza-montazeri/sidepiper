@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises';
-import { isToolName, ListFilesSchema, ReadFileSchema, SearchTextSchema } from '@sidepiper/protocol';
+import { DeleteFileSchema, EditFileSchema, isToolName, ListFilesSchema, ReadFileSchema, SearchTextSchema, WriteFileSchema } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { fit } from './answer';
 import { Refusal, resolvePath } from './projectPath';
@@ -72,9 +72,20 @@ export class WorkspaceTools {
         const { text, path = '.' } = parse(tool, SearchTextSchema, args);
         return searchText({ folder: await resolvePath(this.#root, path), text, signal });
       }
+      case 'write_file':
+        parse(tool, WriteFileSchema, args);
+        throw new Refusal(NOT_YET);
+      case 'edit_file':
+        parse(tool, EditFileSchema, args);
+        throw new Refusal(NOT_YET);
+      case 'delete_file':
+        parse(tool, DeleteFileSchema, args);
+        throw new Refusal(NOT_YET);
     }
   }
 }
+
+const NOT_YET = "SidePiper on the user's computer can't change files yet, so nothing was changed. Tell the user step by step what to change instead.";
 
 /** Claude sees what was wrong, so that it can call again with better arguments. */
 function parse<Schema extends z.ZodType>(tool: string, schema: Schema, args: unknown): z.infer<Schema> {
