@@ -59,13 +59,17 @@ export async function replaceFile(
   { temporary, check }: { readonly temporary: string; readonly check: () => Promise<void> },
 ): Promise<void> {
   try {
-    const handle = await open(temporary, 'wx', 0o666);
+    // Made with the permissions of the file it replaces, before anything is in it, so that the new contents of a private
+    // file are never open to others, not even for a moment. A new file gets this computer's usual permissions, which it
+    // has once it is in place anyway.
+    const handle = await open(temporary, 'wx', mode === null ? 0o666 : mode & 0o777);
     try {
       await handle.writeFile(bytes);
       await handle.sync();
     } finally {
       await handle.close();
     }
+    // Exactly, because what this computer takes away from new files by default may differ.
     if (mode !== null) await chmod(temporary, mode & 0o7777);
     await whenFree(async () => {
       await check();
