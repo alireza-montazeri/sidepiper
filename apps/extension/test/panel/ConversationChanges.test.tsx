@@ -80,7 +80,7 @@ test('a question shows in the conversation, is announced once, and leaves the ke
   expect(messageBox().value).toBe('And then some more');
   await user.click(button('View change'));
   await until(() => running.views.length === 1);
-  expect(running.views).toEqual([{ path: 'old.txt', before: Buffer.from('one\ntwo\n'), after: null }]);
+  expect(running.views).toEqual([{ path: 'old.txt', before: Buffer.from('one\ntwo\n'), after: null, isText: true }]);
 
   await read();
   await user.click(button('Allow'));
@@ -199,9 +199,10 @@ test('the list shows each file, what became of it, and how many lines, and opens
   await user.click(button(/^photo\.png/));
   await until(() => running.views.length === 3);
   expect(running.views).toEqual([
-    { path: 'index.html', before: Buffer.from('a\nb\nc\n'), after: { root: folder } },
-    { path: 'new/page.html', before: null, after: { root: folder } },
-    { path: 'photo.png', before: Buffer.from(PICTURE), after: null },
+    { path: 'index.html', before: Buffer.from('a\nb\nc\n'), after: { root: folder }, isText: true },
+    { path: 'new/page.html', before: null, after: { root: folder }, isText: true },
+    // VS Code can't compare a picture with nothing, so it shows the picture alone.
+    { path: 'photo.png', before: Buffer.from(PICTURE), after: null, isText: false },
   ]);
 });
 

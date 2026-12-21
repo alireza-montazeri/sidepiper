@@ -25,8 +25,13 @@ export class ChangeView implements vscode.FileSystemProvider {
     );
   }
 
-  async show({ path, before, after }: ShownChange): Promise<void> {
+  async show({ path, before, after, isText }: ShownChange): Promise<void> {
     const right = after instanceof Uint8Array || after === null ? this.#hold(path, after) : await this.#fileOrNothing(path, after.root);
+    // VS Code shows a picture beside nothing as an error, so the side that is there shows alone.
+    if (!isText && (before === null || after === null)) {
+      await vscode.commands.executeCommand('vscode.open', before === null ? right : this.#hold(path, before));
+      return;
+    }
     await vscode.commands.executeCommand('vscode.diff', this.#hold(path, before), right, `${visible(basename(path))} (before and after Claude's change)`);
   }
 

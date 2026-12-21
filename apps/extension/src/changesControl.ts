@@ -11,6 +11,7 @@ export interface ShownChange {
   readonly before: Uint8Array | null;
   /** The file as it is now, or what it would become. */
   readonly after: { readonly root: string } | Uint8Array | null;
+  readonly isText: boolean;
 }
 
 /** A question with several ways to go ahead. The first is the one that loses the least. */
@@ -75,15 +76,16 @@ export class ChangesControl {
   /** What the user is asked about, exactly as it would be written. */
   showApproval(id: string): void {
     const question = this.#options.approvals.find(id);
-    if (question) this.#options.showChange({ path: question.path, before: question.before, after: question.after });
+    if (question) this.#options.showChange({ path: question.path, before: question.before, after: question.after, isText: question.lines !== 'notText' });
   }
 
   async showModified(conversation: string, path: string): Promise<void> {
     const { changes, showChange } = this.#options;
     const file = changes.files(conversation).find((known) => known.path === path);
-    if (!file) return;
+    const listed = changes.list(conversation).find((known) => known.path === path);
+    if (!file || !listed) return;
     try {
-      showChange({ path, before: await changes.original(conversation, file), after: file.isDeleted ? null : { root: file.root } });
+      showChange({ path, before: await changes.original(conversation, file), after: file.isDeleted ? null : { root: file.root }, isText: listed.lines !== 'notText' });
     } catch {
       this.#tell(conversation, `SidePiper couldn't read the copy it kept of ${visible(path)}. Open the file itself to look at it.`);
     }
