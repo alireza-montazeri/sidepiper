@@ -3,7 +3,7 @@ import { fakeVsCode } from './support/fakeVsCode';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { ApprovalCard } from '../../panel/code/ApprovalCard';
+import { announcementOf, ApprovalCard } from '../../panel/code/ApprovalCard';
 import type { Approval } from '../../src/panel/messages';
 
 beforeEach(() => {
@@ -73,11 +73,13 @@ test('a click meant for something else, just as the card appears, or the second 
   expect(fakeVsCode.told).toEqual([]);
 });
 
-test('a long path is there in full, and characters that would make it look like another one show as codes', () => {
+test('a long path is there in full, and characters that would make it look like another one show as codes, also when it is announced', () => {
   const folder = 'a-very-long-folder-name/'.repeat(12);
-  show({ ...DELETE, path: `${folder}photo\u202Egnp.exe` });
+  const approval = { ...DELETE, path: `${folder}photo\u202Egnp.exe` };
+  show(approval);
 
   expect(within(card()).getByText((_, element) => element?.tagName === 'CODE').textContent).toBe(`${folder}photo\\u{202e}gnp.exe`);
+  expect(announcementOf(approval)).toContain(`${folder}photo\\u{202e}gnp.exe.`);
 });
 
 test('says so when it goes while the keyboard is on it, so that the keyboard can go somewhere', () => {

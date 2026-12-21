@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Approval } from '../../src/panel/messages';
+import { visible } from '../../src/text/visible';
 import { tell } from '../host';
 import { WarningIcon } from '../shared/icons';
 import { describeLines } from './describeLines';
@@ -20,9 +21,9 @@ const REASONS: Record<Approval['why'], string> = {
   setting: 'You chose to be asked before every change, in the settings of VS Code.',
 };
 
-/** For a screen reader, when the question appears. */
+/** For a screen reader, when the question appears. The path as the card shows it, so that it can't sound like another. */
 export function announcementOf({ kind, path }: Approval): string {
-  return `${WANTS[kind]}: ${path}. Choose Allow or Don't allow, above the message box.`;
+  return `${WANTS[kind]}: ${visible(path)}. Choose Allow or Don't allow, above the message box.`;
 }
 
 interface ApprovalCardProps {
