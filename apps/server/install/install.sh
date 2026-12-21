@@ -35,7 +35,11 @@ main() {
   while [ $# -gt 0 ]; do
     case $1 in
       --check) only_check=yes ;;
-      --port) PORT=${2:-} && shift ;;
+      --port)
+        PORT=${2:-}
+        [ -n "$PORT" ] || fail 'Name the port too. For example: bash install.sh --port 8766'
+        shift
+        ;;
       *) fail 'Run it like this: bash install.sh [--check] [--port <number>]' ;;
     esac
     shift

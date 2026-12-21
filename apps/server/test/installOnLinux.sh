@@ -189,6 +189,7 @@ node -e 'require("node:net").createServer().listen(8765, "127.0.0.1")' &
 sleep 0.5
 says 'a port that is taken is reported with another one' 1 'install.sh --port 8766' bash install.sh
 says '... and another port can be chosen' 0 'ready for SidePiper' bash install.sh --check --port 8766
+says '... which has to be named' 1 'For example: bash install.sh --port 8766' bash install.sh --port
 kill %1; wait %1 2> /dev/null
 sed 's/^MemTotal:.*/MemTotal: 1900000 kB/' /proc/meminfo > "$WORK/meminfo"
 # In a view of the system of its own, so that nothing really changes.
