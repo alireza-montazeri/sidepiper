@@ -66,6 +66,16 @@ test('replace_all replaces every place, each with its own line endings', async (
   expect(now.toString()).toBe('x\nz\r\nx\r\nz\nxy');
 });
 
+test('replace_all that would make a file far larger than 5 MB is refused at once, without asking, and changes nothing', async () => {
+  // Five million places, each to become a thousand characters: billions in all, if SidePiper built them before measuring.
+  const before = 'a'.repeat(5_000_000);
+  const { outcome, now, changes, conversation } = await edited({ 'a.txt': before }, { old_text: 'a', new_text: 'b\n'.repeat(500), replace_all: true });
+
+  expect(outcome).toEqual({ text: expect.stringMatching(/a\.txt would be larger than 5 MB.*nothing was changed.*fewer places/is) as string, isError: true });
+  expect(now.toString()).toBe(before);
+  expect(changes.list(conversation)).toEqual([]);
+});
+
 test('a file that doesn\'t exist is refused, with what to use instead', async () => {
   const { tools } = await openProject({ 'b.txt': '' });
 

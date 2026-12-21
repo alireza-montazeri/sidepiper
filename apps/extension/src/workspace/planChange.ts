@@ -1,7 +1,7 @@
 import { MAX_FILE_BYTES, type DeleteFileSchema, type EditFileSchema, type WriteFileSchema } from '@sidepiper/protocol';
 import type * as z from 'zod';
 import { decodeText, type DecodedText } from '../text/decodeText';
-import { encodeLike } from '../text/encodeText';
+import { encodeLike, sizeLike } from '../text/encodeText';
 import { replaceAllText, replaceText } from '../text/replaceText';
 import { mayWrite, type FileVersion } from './projectFiles';
 import { Refusal, resolvePath, resolveTarget, type ProjectPath } from './projectPath';
@@ -45,7 +45,9 @@ export async function planWrite({ path, content }: z.infer<typeof WriteFileSchem
   }
   const { before, decoded } = await openText(file, options);
   refuseUnknown(file, options.knowledge(file, before));
-  const after = encodeAgain(file, before, decoded, replaceAllText(decoded.text, withoutMark(content)));
+  const text = replaceAllText(decoded.text, withoutMark(content), MAX_FILE_BYTES);
+  if (text === null) throw tooLarge(file, SMALLER);
+  const after = encodeAgain(file, before, decoded, text);
   return { file, newFolders: [], before, after, isKnown: true, places: 1 };
 }
 
@@ -57,7 +59,7 @@ export async function planEdit(
   const file = await resolvePath(options.root, path, 'change');
   options.refuseIfUndone(file);
   const { before, decoded } = await openText(file, options);
-  const { text, count } = replaceText(decoded.text, oldText, newText);
+  const { text, count } = replaceText(decoded.text, oldText, newText, MAX_FILE_BYTES);
   if (count === 0) {
     throw new Refusal(`old_text isn't in ${file.relative}, so nothing was changed. Read the file again, and copy the text exactly, without the line numbers.`);
   }
@@ -66,6 +68,7 @@ export async function planEdit(
       `old_text is in ${file.relative} ${String(count)} times, so nothing was changed. Include more of the text around the place you mean, or set replace_all to change every one.`,
     );
   }
+  if (text === null) throw tooLarge(file, count > 1 ? 'Change fewer places at once, or put less text in each.' : SMALLER);
   const after = encodeAgain(file, before, decoded, text);
   return { file, newFolders: [], before, after, isKnown: options.knowledge(file, before) === 'all', places: count };
 }
@@ -93,7 +96,8 @@ async function openText(file: ProjectPath, options: PlanOptions): Promise<{ befo
   if (!isWritable(decoded)) {
     throw new Refusal(`${file.relative} isn't saved as UTF-8, so SidePiper can't change it without damaging some letters. Ask the user to save it as UTF-8 in VS Code first.`);
   }
-  if (!isSame(encodeLike(before.bytes, decoded.encoding, decoded.text), before.bytes)) {
+  const { bytes } = before;
+  if (sizeLike(bytes, decoded.encoding, decoded.text) !== bytes.length || !isSame(encodeLike(bytes, decoded.encoding, decoded.text), bytes)) {
     throw new Refusal(`${file.relative} has damaged letters, so SidePiper can't write it back without losing something. Ask the user to save it as UTF-8 in VS Code first.`);
   }
   return { before, decoded };
@@ -135,21 +139,27 @@ function refuseUnknown({ relative: path }: ProjectPath, knowledge: Knowledge): v
   throw new Refusal(`You haven't read ${seen}. Read on from start_line ${String(upTo + 1)} first, ${notLost}. For a small change, use edit_file.`);
 }
 
+// Measured before the bytes are made, so that nothing much larger than the largest file is ever made.
 function encodeNew(file: ProjectPath, content: string): Uint8Array {
+  if (Buffer.byteLength(content, 'utf8') > MAX_FILE_BYTES) throw tooLarge(file, SMALLER);
   return checked(file, Buffer.from(content, 'utf8'), withoutMark(content));
 }
 
 function encodeAgain(file: ProjectPath, { bytes }: FileVersion, { encoding }: Writable, text: string): Uint8Array {
+  if (sizeLike(bytes, encoding, text) > MAX_FILE_BYTES) throw tooLarge(file, SMALLER);
   return checked(file, encodeLike(bytes, encoding, text), text);
 }
 
 /** Refuses what the next reader, Claude included, wouldn't get back as it was meant. */
 function checked({ relative: path }: ProjectPath, bytes: Uint8Array, text: string): Uint8Array {
-  if (bytes.length > MAX_FILE_BYTES) {
-    throw new Refusal(`${path} would be larger than 5 MB, which is the most SidePiper writes, so nothing was changed. Make it smaller, or spread it over several files.`);
-  }
   if (decodeText(bytes)?.text !== text) throw new Refusal(`The text for ${path} has characters that can't be saved in this file, so nothing was changed. Leave them out.`);
   return bytes;
+}
+
+const SMALLER = 'Make it smaller, or spread it over several files.';
+
+function tooLarge({ relative: path }: ProjectPath, advice: string): Refusal {
+  return new Refusal(`${path} would be larger than 5 MB, which is the most SidePiper writes, so nothing was changed. ${advice}`);
 }
 
 /** An invisible mark that some Windows programs put at the start. The file decides whether it has one, unless it is new. */
