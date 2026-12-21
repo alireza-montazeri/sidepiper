@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --project tsconfig.json",
-    "build": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/sidepiper-server.mjs"
+    "build": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/sidepiper-server.mjs",
+    "package": "node makePackage.ts"
   },
   "dependencies": {
     "@sidepiper/protocol": "*",

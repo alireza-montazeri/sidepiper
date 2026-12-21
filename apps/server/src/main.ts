@@ -1,8 +1,8 @@
 import { PROTOCOL_VERSION } from '@sidepiper/protocol';
-import { loadAccessKey } from './accessKey';
+import { loadAccessKey, replaceAccessKey } from './accessKey';
 import { HELP, parseCommand, type ServerOptions } from './options';
 import { startServer } from './server';
-import { StartupError } from './startupError';
+import { OWNER_MUST_FIX, StartupError } from './startupError';
 import { VERSION } from './version';
 
 async function main(): Promise<void> {
@@ -16,6 +16,9 @@ async function main(): Promise<void> {
       return;
     case 'showKey':
       console.log(loadAccessKey(command.dataDir));
+      return;
+    case 'newKey':
+      console.log(replaceAccessKey(command.dataDir));
       return;
     case 'start':
       await start(command.options);
@@ -36,6 +39,7 @@ async function start(options: ServerOptions): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof StartupError ? error.message : error);
-  process.exitCode = 1;
+  const canOwnerFixIt = error instanceof StartupError;
+  console.error(canOwnerFixIt ? error.message : error);
+  process.exitCode = canOwnerFixIt ? OWNER_MUST_FIX : 1;
 });

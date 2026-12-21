@@ -5,10 +5,14 @@ import { onTestFinished } from 'vitest';
 import type { ServerOptions } from '../../src/options';
 import { startServer, type RunningServer } from '../../src/server';
 
-export interface TestServer extends RunningServer {
+/** What someone needs to use a server. */
+export interface Access {
+  readonly url: string;
   /** Read from the key file, as the owner would. */
   readonly key: string;
 }
+
+export interface TestServer extends RunningServer, Access {}
 
 /** An empty folder that is deleted when the test ends. */
 export async function temporaryFolder(): Promise<string> {
@@ -23,5 +27,9 @@ export async function startTestServer(options: Partial<Pick<ServerOptions, 'port
   const claude = options.claude ?? { command: join(dataDir, 'no-claude-here'), args: [] };
   const server = await startServer({ host: '127.0.0.1', port: options.port ?? 0, dataDir, claude });
   onTestFinished(() => server.close());
-  return { ...server, key: (await readFile(join(dataDir, 'access-key'), 'utf8')).trim() };
+  return { ...server, key: await keyIn(dataDir) };
+}
+
+export async function keyIn(dataDir: string): Promise<string> {
+  return (await readFile(join(dataDir, 'access-key'), 'utf8')).trim();
 }

@@ -16,17 +16,18 @@ You need Node.js 24 and VS Code 1.101 or newer.
 | `npm run check` | Type check and lint |
 | `npm test` | All tests |
 | `npm run build` | Builds the server and the extension |
-| `npm run package` | Builds both, then makes the installable `.vsix` |
+| `npm run package` | Builds both, then makes the installable `.vsix` and the package for the server |
 
 `npm run package` leaves two files:
 
 - **Extension:** `apps/extension/sidepiper-<version>.vsix`. In VS Code, open Extensions, then the `...` menu, then **Install from VSIX**.
-- **Server:** `apps/server/dist/sidepiper-server.mjs`. Copy it anywhere and run it with `node`. It needs no other files. `--show-key` prints the access key, and `--help` lists the options.
+- **Server:** `apps/server/sidepiper-server-<version>.tar.gz`, with an installer for Linux. The [owner's guide](apps/server/install/GUIDE.md) goes from a fresh server to an address for VS Code, step by step.
 
-To try both on one computer, start the server, open SidePiper in VS Code's activity bar, and enter `localhost:8765` and the access key. To change servers later, run **SidePiper: Disconnect from Server** from the Command Palette.
+To try both on one computer, run `node apps/server/dist/sidepiper-server.mjs`. This one file needs no others. `--show-key` prints the access key, and `--help` lists the options. Then open SidePiper in VS Code's activity bar, and enter `localhost:8765` and the access key. To change servers later, run **SidePiper: Disconnect from Server** from the Command Palette.
 
 ## Documents
 
+- [The owner's guide to the server](apps/server/install/GUIDE.md)
 - [Design and decisions](_docs/DESIGN.md)
 - [Tasks for version 0.1](_docs/v0.1/TASKS.md)
 - [Rules for changing the code](CLAUDE.md)

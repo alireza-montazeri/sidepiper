@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { request, type IncomingHttpHeaders, type IncomingMessage } from 'node:http';
 import { ServerEventSchema, type ServerEvent } from '@sidepiper/protocol';
 import { bearer } from './send';
-import type { TestServer } from './testServer';
+import type { Access } from './testServer';
 
 export interface OpenStream {
   readonly status: number | undefined;
@@ -13,7 +13,7 @@ export interface OpenStream {
   disconnect(): void;
 }
 
-export async function openStream(server: TestServer, project: string): Promise<OpenStream> {
+export async function openStream(server: Access, project: string): Promise<OpenStream> {
   const outgoing = request(`${server.url}/v1/events?project=${project}`, { headers: bearer(server.key), agent: false });
   outgoing.end();
   const [incoming] = (await once(outgoing, 'response')) as [IncomingMessage];

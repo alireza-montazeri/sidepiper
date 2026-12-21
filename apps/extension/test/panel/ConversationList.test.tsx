@@ -96,10 +96,11 @@ test('deleting asks first, saying what is lost and what is not, and cancelling c
   await until(() => running.asked.length === 1);
   expect(running.asked[0]).toEqual({
     message: 'Delete "Plan a trip"?',
-    detail: expect.stringMatching(/removed from your server.*project are not affected.*Claude's own copy.*30 days/s) as string,
+    detail: expect.stringMatching(/removed from your server.*project are not affected.*Claude's own copy.*stays on the server.*delete it there/s) as string,
     action: 'Delete',
   });
-  expect(running.asked[0]?.detail).not.toMatch(/working/);
+  // Nothing removes that copy by itself, so nothing may be promised.
+  expect(running.asked[0]?.detail).not.toMatch(/working|days/);
   await settle();
   expect(server.asked.filter(({ method }) => method === 'DELETE')).toEqual([]);
   expect(listed()).toHaveLength(3);

@@ -1,0 +1,16 @@
+# SidePiper behind Caddy.
+#
+# Put your own domain in place of sidepiper.example.com. Caddy gets its certificate by itself and renews it.
+# SidePiper has to use port 8765, which it does unless you chose another one.
+
+sidepiper.example.com {
+	# Everything VS Code needs. Live text passes through as it is written.
+	handle /v1/* {
+		reverse_proxy 127.0.0.1:8765
+	}
+
+	# Caddy answers everything else itself, so nothing else on the server can be reached from outside.
+	handle {
+		respond "Not found" 404
+	}
+}

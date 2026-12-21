@@ -6,8 +6,9 @@ dist/
 *.tsbuildinfo
 coverage/
 
-# Packaged extensions
+# Packages
 *.vsix
+/apps/server/*.tar.gz
 
 # Test copies of VS Code
 .vscode-test/
