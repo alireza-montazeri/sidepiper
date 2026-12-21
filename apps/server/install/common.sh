@@ -98,7 +98,7 @@ start_build() { # <build>, with the settings as they are now. Succeeds once it a
     link "$PROGRAM_DIR/current/sidepiper" "$COMMAND" &&
     systemctl daemon-reload &&
     systemctl enable --quiet sidepiper &&
-    systemctl restart sidepiper &&
+    systemctl restart sidepiper 2> /dev/null &&
     wait_for_answer
 }
 
@@ -113,11 +113,11 @@ change_to() { # <build>
     remove_old_builds
     return
   fi
-  say 'SidePiper did not answer. These are its last messages:'
-  recent_messages
   if [ -z "$before" ] || [ "$before $settings_before" = "$1 $(settings)" ]; then
-    fail 'It is installed, but it does not run. Once the problem is solved, run: sidepiper restart'
+    fail "SidePiper is installed, but it does not run. $(explain_problem)"
   fi
+  say 'SidePiper did not answer. These are its last messages:'
+  last_messages
   say 'Going back to what ran before.'
   printf '%s\n' "$settings_before" > "$PROGRAM_DIR/settings"
   load_settings
@@ -138,8 +138,29 @@ remove_old_builds() {
   done
 }
 
+# For when SidePiper doesn't run. The server doesn't know this command, so what it says is not enough.
+explain_problem() {
+  local said
+  said=$(last_messages)
+  say 'These are its last messages:'
+  say "$said"
+  case $said in
+    *'access key in '*' is damaged'*) say 'To get a new access key: sidepiper key --new' ;;
+    *'is already in use'*) say "To see which program uses the port: sudo ss -ltnp 'sport = :$PORT'" ;;
+  esac
+  say 'Once the problem is solved, run: sidepiper restart'
+}
+
+# What SidePiper said since it was last started. If it said nothing, what the system says about that start.
+last_messages() {
+  local start
+  start=$(systemctl show sidepiper --property InvocationID --value)
+  journalctl --sync || true
+  messages "_SYSTEMD_INVOCATION_ID=$start" --lines 10 | grep . || messages "INVOCATION_ID=$start" --lines 10
+}
+
 # With the time of each, because they can be from long ago.
-recent_messages() { journalctl --unit sidepiper --lines "${1:-10}" --no-pager --no-hostname; }
+messages() { journalctl --quiet --no-pager --no-hostname "$@"; }
 
 describe_claude() {
   local state billing

@@ -34,7 +34,7 @@ main() {
 
   case "$1 ${2:-}" in
     'status ') status ;;
-    'log ') recent_messages 100 ;;
+    'log ') messages --unit sidepiper --lines 100 ;;
     'key ') server_program --show-key ;;
     'key --new') change_key ;;
     'restart ') restart && say 'SidePiper is running.' ;;
@@ -48,25 +48,22 @@ main() {
 server_program() { as_owner "$NODE" "$PROGRAM_DIR/current/sidepiper-server.mjs" --data "$(data_folder)" "$@"; }
 
 status() {
-  local previous
+  local previous code=0
   if systemctl is-active --quiet sidepiper && wait_for_answer; then
     say "SidePiper $(readlink "$PROGRAM_DIR/current") is running as $OWNER, at http://127.0.0.1:$PORT on this server."
     describe_claude
   else
-    say 'SidePiper is not running. These are its last messages:'
-    recent_messages
-    say 'Once the problem is solved, run: sidepiper restart'
+    say "SidePiper is not running. $(explain_problem)"
+    code=1
   fi
   previous=$(readlink "$PROGRAM_DIR/previous" || true)
   if [ -n "$previous" ]; then say "The version before was $previous. To go back to it: sidepiper rollback"; fi
-  systemctl is-active --quiet sidepiper
+  return $code
 }
 
 restart() {
-  systemctl restart sidepiper || true
-  wait_for_answer || fail "SidePiper does not answer. These are its last messages:
-$(recent_messages)
-Once the problem is solved, run: sidepiper restart"
+  systemctl restart sidepiper 2> /dev/null || true
+  wait_for_answer || fail "SidePiper does not answer. $(explain_problem)"
 }
 
 change_key() {

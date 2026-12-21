@@ -70,6 +70,58 @@ snapshot() {
   sudo find /etc /opt /usr/local "$HOME" -path "$WORK" -prune -o -printf '%p %y %m %u %s %T@ %l\n' | sort > "$WORK/$1"
 }
 
+wait_for() { # <seconds> <command>
+  local end=$((SECONDS + $1))
+  until "${@:2}" > /dev/null 2>&1; do
+    [ $SECONDS -lt $end ] || return 1
+    sleep 0.2
+  done
+}
+
+# --- What the extension and the owner would do ---
+
+SERVER=http://127.0.0.1:8765
+KEY_FILE=~/.sidepiper/access-key
+
+ask() { # <key> <curl's arguments>. The key goes in through the back, because everyone can see what a program was started with
+  printf 'header = "Authorization: Bearer %s"\n' "$1" | curl -sS -m 20 -K - "${@:2}"
+}
+
+answers_with() { # <status> <key> <path>
+  [ "$(ask "$2" -m 2 -o /dev/null -w '%{http_code}' "$SERVER$3" 2> /dev/null)" = "$1" ]
+}
+
+is_up() { answers_with 200 "$(cat "$KEY_FILE")" /v1/health; }
+
+lists() { # <conversation>
+  local events
+  events=$(ask "$(cat "$KEY_FILE")" -m 2 "$SERVER/v1/events?project=project-one" 2> /dev/null)
+  [[ $events == *"$1"* ]]
+}
+
+# Starts a conversation, in which Claude then works until it is told to go on. Its ID is in CHAT.
+start_chat() {
+  local key working
+  key=$(cat "$KEY_FILE")
+  working=$(working_claudes)
+  CHAT=$(ask "$key" -d '{"project":"project-one","mode":"chat"}' "$SERVER/v1/sessions" | sed 's/.*"id":"\([^"]*\)".*/\1/')
+  ask "$key" -o /dev/null -d '{"text":"Count"}' "$SERVER/v1/sessions/$CHAT/messages?project=project-one"
+  wait_for 10 works_on $((working + 1))
+}
+
+works_on() { [ "$(working_claudes)" = "$1" ]; }
+
+# The fake leaves a file with its number while it holds. One that was ended leaves it behind.
+working_claudes() {
+  local file count=0
+  for file in "$FAKE"/holding/*; do
+    if kill -0 "$(basename "$file")" 2> /dev/null; then count=$((count + 1)); fi
+  done
+  echo $count
+}
+
+service() { systemctl show sidepiper --property "$1" --value; }
+
 unpack() { # <package> <folder>
   mkdir -p "$WORK/$2" && tar -xzf "$1" -C "$WORK/$2" --strip-components=1
 }
@@ -77,7 +129,14 @@ unpack() { # <package> <folder>
 mkdir -p "$WORK/bin" "$WORK/empty" "$FAKE"/{memory,holding,running}
 touch "$FAKE"/{calls,asked,received}.jsonl
 echo '{"signIn":"subscription","reply":[{"write":"One "},"hold",{"write":"two"}]}' > "$FAKE/scenario.json"
-printf '#!/bin/sh\nexec %s %s/test/fake-claude/program.ts %s "$@"\n' "$NODE" "$REPOSITORY" "$FAKE" > "$WORK/bin/claude"
+cat > "$WORK/bin/claude" << CLAUDE
+#!/bin/sh
+# While the file "hungry" is there, a conversation does nothing but use up the memory.
+case "$FAKE/hungry \$*" in
+  *stream-json*) [ ! -e $FAKE/hungry ] || exec $NODE -e 'const all = []; setInterval(() => all.push(Buffer.alloc(2e7, 1)), 20)' ;;
+esac
+exec $NODE $REPOSITORY/test/fake-claude/program.ts $FAKE "\$@"
+CLAUDE
 chmod +x "$WORK/bin/claude"
 # Everything the system has, without a Node.js or Claude Code that it may have too.
 mkdir "$WORK/system" && ln -s /usr/bin/* "$WORK/system" && rm -f "$WORK/system"/{node,claude}
@@ -130,6 +189,98 @@ unpack "$PACKAGE" damaged && echo '# changed' >> "$WORK/damaged/common.sh"
 says 'a damaged package is refused' 1 'damaged or not complete' bash "$WORK/damaged/install.sh"
 snapshot after
 check 'none of this changed anything on the system' diff "$WORK/before" "$WORK/after"
+
+# --- Installing ---
+
+own_files() { find ~/.claude ~/.claude.json -type f -exec sha256sum {} + | sort > "$WORK/$1"; }
+mkdir -p ~/.claude && echo 'Belongs to Claude Code' > ~/.claude/install-check
+own_files claude-before
+
+says 'the installer installs and starts SidePiper' 0 'is installed and running' bash install.sh
+also 'and says that Claude is signed in' 'signed in with a subscription'
+check '... without showing the access key' not grep -q -F -f "$KEY_FILE" "$WORK/output"
+check 'the access key opens it' is_up
+check 'it starts with the system' systemctl is-enabled sidepiper
+check "it runs as the owner's account" [ "$(ps -o user= -p "$(service MainPID)")" = "$USER" ]
+check 'only this server can reach it' [ "$(ss -ltnH 'sport = :8765' | awk '{ print $4 }')" = 127.0.0.1:8765 ]
+check 'only the owner can open its data' [ "$(stat -c '%U %a' ~/.sidepiper "$KEY_FILE" | xargs)" = "$USER 700 $USER 600" ]
+check "it can't become root" grep -q $'^NoNewPrivs:\t1$' "/proc/$(service MainPID)/status"
+check "it can't change the system" not sudo nsenter --target "$(service MainPID)" --mount touch /etc/sidepiper-check
+start_chat
+sudo cat "/proc/$(service MainPID)/environ" "/proc/$(ls "$FAKE/holding")/environ" | tr '\0' '\n' > "$WORK/environment"
+check "neither it nor Claude sees the API key of the owner's shell" not grep ANTHROPIC "$WORK/environment"
+check "Claude Code doesn't update itself" [ "$(grep -c '^DISABLE_AUTOUPDATER=1$' "$WORK/environment")" = 2 ]
+
+echo
+snapshot before
+main=$(service MainPID)
+says 'installing it again says that nothing was changed' 0 'already installed and running. Nothing was changed' bash install.sh
+snapshot after
+check '... which is true' diff "$WORK/before" "$WORK/after"
+check '... and Claude goes on working' [ "$main $(working_claudes)" = "$(service MainPID) 1" ]
+
+# --- When something ends ---
+
+echo
+sudo kill -KILL "$main"
+check 'killed while Claude works, it comes back' wait_for 15 is_up
+check '... as a new program' [ "$(service MainPID)" != "$main" ]
+check '... and the old Claude is gone' works_on 0
+check '... and the conversation is still there' lists "$CHAT"
+start_chat
+sudo systemctl stop sidepiper
+check 'stopped while Claude works, it ends well' [ "$(service Result) $(service ExecMainStatus)" = 'success 0' ]
+check '... and no Claude is left' works_on 0
+says 'restart starts it again' 0 'is running' sidepiper restart
+
+start_chat
+main=$(service MainPID)
+sudo systemctl set-property --runtime sidepiper MemoryMax=400M MemorySwapMax=0
+touch "$FAKE/hungry"
+key=$(cat "$KEY_FILE")
+hungry=$(ask "$key" -d '{"project":"project-one","mode":"chat"}' "$SERVER/v1/sessions" | sed 's/.*"id":"\([^"]*\)".*/\1/')
+ask "$key" -o /dev/null -d '{"text":"Eat"}' "$SERVER/v1/sessions/$hungry/messages?project=project-one"
+has_failed() { ask "$key" "$SERVER/v1/sessions/$hungry?project=project-one" | grep -q '"lastRequest":"failed"'; }
+check 'a Claude that uses up the memory is ended' wait_for 30 has_failed
+check '... by the system' [ "$(awk '$1 == "oom_kill" { print $2 }' /sys/fs/cgroup/system.slice/sidepiper.service/memory.events)" = 1 ]
+check '... and the server and the other Claude go on' [ "$main $(working_claudes)" = "$(service MainPID) 1" ]
+rm "$FAKE/hungry"
+sudo rm -r /run/systemd/system.control/sidepiper.service.d && sudo systemctl daemon-reload
+
+cp "$KEY_FILE" "$WORK/key" && echo damaged > "$KEY_FILE"
+sudo systemctl restart sidepiper
+sleep 5
+check 'with a damaged key, it stops and is not started again' [ "$(service ActiveState) $(service ExecMainStatus) $(service NRestarts)" = 'failed 78 0' ]
+says '... and status says what is wrong' 1 'access key in .* is damaged' sidepiper status
+also 'and how to get a new key' 'sidepiper key --new'
+cp "$WORK/key" "$KEY_FILE"
+says 'with the right key again, restart helps' 0 'is running' sidepiper restart
+sudo systemctl stop sidepiper
+node -e 'require("node:net").createServer().listen(8765, "127.0.0.1")' &
+sleep 0.5
+says 'with its port taken, it says how to find the other program' 1 "sudo ss -ltnp 'sport = :8765'" sidepiper restart
+check '... and is not started again either' [ "$(service ActiveState) $(service ExecMainStatus)" = 'failed 78' ]
+kill %1; wait %1 2> /dev/null
+check '... until the owner does' sidepiper restart
+
+# --- Other settings ---
+
+echo
+says 'the installer can change the port' 0 'is installed and running' bash install.sh --port 8766
+SERVER=http://127.0.0.1:8766
+check '... and SidePiper is there now' is_up
+cp /opt/sidepiper/settings "$WORK/settings" && cp /etc/systemd/system/sidepiper.service "$WORK/unit"
+# Passes the check, but can't run the server.
+mkdir "$WORK/broken" && printf '#!/bin/sh\ncase $1 in -*) exec %s "$@" ;; esac\necho "broken on purpose" >&2\nexit 1\n' "$NODE" > "$WORK/broken/node" && chmod +x "$WORK/broken/node"
+says 'a Node.js that does not work is noticed' 1 'broken on purpose' env PATH="$WORK/broken:$PATH" bash install.sh --port 8767
+also 'and what ran before runs again' 'is running again, as before'
+check '... with the settings it had' diff /opt/sidepiper/settings "$WORK/settings"
+check '... also in the service file' diff /etc/systemd/system/sidepiper.service "$WORK/unit"
+check '... and answers' is_up
+says 'the installer keeps the port' 0 'Nothing was changed' bash install.sh
+says '... and can change it back' 0 'is installed and running' bash install.sh --port 8765
+SERVER=http://127.0.0.1:8765
+check 'with the same access key all the time' cmp "$KEY_FILE" "$WORK/key"
 
 # --- The end ---
 
