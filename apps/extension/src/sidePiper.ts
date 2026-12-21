@@ -223,7 +223,7 @@ export class SidePiper {
       message: conversation.title === '' ? 'Delete this conversation?' : `Delete "${conversation.title}"?`,
       detail:
         `It is removed from your server.${stops} The files of your project are not affected. ` +
-        "Claude's own copy of the conversation stays on the server for up to 30 days.",
+        "Claude's own copy of the conversation stays on the server. Whoever set up the server can delete it there.",
       action: 'Delete',
     });
     if (isSure) await control.delete(id);

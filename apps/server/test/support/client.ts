@@ -11,20 +11,20 @@ import { expect } from 'vitest';
 import { until } from '../../../../test/support/clock';
 import { openStream, type OpenStream } from './openStream';
 import { bearer, send } from './send';
-import type { TestServer } from './testServer';
+import type { Access } from './testServer';
 
 type SessionEvent = Exclude<ServerEvent, { type: 'hello' | 'tool_call' | 'tool_cancel' }>;
 
 /** Does what the extension does: it holds the event stream of one project open, and sends requests for it. */
 export class Client {
-  readonly #server: TestServer;
+  readonly #server: Access;
   readonly #project: string;
   readonly #stream: OpenStream;
   readonly #events: SessionEvent[] = [];
   readonly #toolEvents: (ToolCallEvent | ToolCancelEvent)[] = [];
 
   private constructor(
-    server: TestServer,
+    server: Access,
     project: string,
     stream: OpenStream,
     readonly listed: readonly SessionSummary[],
@@ -37,7 +37,7 @@ export class Client {
     void this.#listen();
   }
 
-  static async connect(server: TestServer, project = 'project-one'): Promise<Client> {
+  static async connect(server: Access, project = 'project-one'): Promise<Client> {
     const stream = await openStream(server, project);
     const hello = await stream.next();
     if (typeof hello === 'string' || hello.type !== 'hello') throw new Error('The stream did not start with hello.');
