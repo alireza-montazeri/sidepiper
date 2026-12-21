@@ -98,6 +98,19 @@ test('a file that is back to its original is no longer listed, and one that Clau
   expect(await readdir(storage)).toEqual([]);
 });
 
+test('a folder that someone else makes just before Claude would is left to them, also once it is empty', async () => {
+  const { changes, root, conversation } = await openChanges({ 'index.html': 'one' });
+  const theirs = () => mkdir(join(root, 'new'));
+
+  await expect(change(changes, { root, conversation, path: 'new/deep/page.html', after: 'x', newFolders: ['new', 'new/deep'], check: theirs })).rejects.toThrow(/EEXIST/);
+  expect(await contentsOf(root)).toMatchObject({ 'new/': '' });
+
+  // Claude's own change ends with a tidy-up, which goes through the folders Claude made.
+  await change(changes, { root, conversation, path: 'index.html', after: 'two' });
+  await changes.undo(conversation, { hasUnsavedChanges: () => false });
+  expect(Object.keys(await contentsOf(root))).toEqual(['index.html', 'new/']);
+});
+
 /** One of each kind of change, with what the record calls it. */
 const EACH_KIND = [
   { path: 'src/index.html', after: 'two', outcome: 'changed', kind: 'changed' },

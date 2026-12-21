@@ -208,13 +208,18 @@ export class Changes {
       );
     }
     const file = placeOf(root, path);
+    /** Someone else may make one of them first. That one is theirs, and stays when it is empty. */
+    const created: typeof folders = [];
     try {
       await check();
-      for (const folder of newFolders) await mkdir(placeOf(root, folder));
+      for (const folder of folders) {
+        await mkdir(placeOf(root, folder.path));
+        created.push(folder);
+      }
       if (after === null) await removeFile(file, check);
       else await replaceFile(file, { bytes: after, mode: before?.mode ?? null }, { temporary: temporaryFor(file, entry.id), check });
     } catch (error) {
-      await this.#settle(conversation, { ...record, folders: [...record.folders, ...folders] });
+      await this.#settle(conversation, { ...record, folders: [...record.folders, ...created] });
       throw error;
     }
     this.#problems.delete(entry.id);
