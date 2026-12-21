@@ -5,6 +5,7 @@ import type { LastConversation } from '../../../src/chat/chatControl';
 import type { SavedDrafts } from '../../../src/chat/drafts';
 import type { Credentials } from '../../../src/connectionControl';
 import { SidePiper, type KeptByTab, type Question } from '../../../src/sidePiper';
+import type { SavedRequests } from '../../../src/workspace/openRequests';
 import type { ProjectFolder } from '../../../src/workspace/toolCallControl';
 import { fakeVsCode } from './fakeVsCode';
 
@@ -19,6 +20,7 @@ export interface Kept {
   server: Credentials | null;
   chat: KeptTab;
   code: KeptTab;
+  openRequests: SavedRequests | null;
   /** The model chosen last, in any folder. */
   lastModel: string | null;
 }
@@ -53,6 +55,7 @@ export async function openSidePiper(
     server: { address: server.url, key: server.key },
     chat: { conversation: lastUsed(remembered), drafts: {} },
     code: { conversation: lastUsed(rememberedCode), drafts: {} },
+    openRequests: null,
     lastModel,
   };
   return start(kept, folder);
@@ -96,6 +99,12 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
       },
     },
     kept: { chat: keeping(kept.chat), code: keeping(kept.code) },
+    openRequests: {
+      load: () => kept.openRequests,
+      save(requests) {
+        kept.openRequests = structuredClone(requests);
+      },
+    },
     lastModel: {
       load: () => kept.lastModel,
       save(model) {

@@ -3,6 +3,7 @@ import { ChatControl, type ConversationKind, type ConversationMemory } from './c
 import type { Kept, SavedDrafts } from './chat/drafts';
 import { ConnectionControl, type ServerStore } from './connectionControl';
 import { PanelMessageSchema, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
+import type { SavedRequests } from './workspace/openRequests';
 import { ToolCallControl, type ToolCallControlOptions } from './workspace/toolCallControl';
 
 /** What a tab keeps for this folder between starts of VS Code. */
@@ -19,6 +20,8 @@ export interface SidePiperOptions {
   readonly hasUnsavedChanges: ToolCallControlOptions['hasUnsavedChanges'];
   readonly servers: ServerStore;
   readonly kept: Readonly<Record<SessionMode, KeptByTab>>;
+  /** What the user has asked for in Code in this folder, and Claude hasn't finished. */
+  readonly openRequests: Kept<SavedRequests | null>;
   /** The model chosen last, in any folder. */
   readonly lastModel: Kept<string | null>;
   /** To the panel. Lost while it is hidden: it asks for everything again when it is shown. */
@@ -78,12 +81,14 @@ export class SidePiper {
       },
       onLeave: () => {
         for (const { control } of this.#allTabs) control.forget();
+        this.#tools.requests.clear();
       },
     });
     this.#tools = new ToolCallControl({
       project: options.project.id,
       folder: options.folder,
       hasUnsavedChanges: options.hasUnsavedChanges,
+      openRequests: options.openRequests,
       request: (request) => this.#control.request(request),
     });
     this.#tabs = {
@@ -100,6 +105,7 @@ export class SidePiper {
         kind,
         memory: kept[kind.mode].conversation,
         drafts: kept[kind.mode].drafts,
+        openRequests: kind.mode === 'code' ? this.#tools.requests : null,
         lastModel,
         request: (request) => this.#control.request(request),
         onChange: () => {

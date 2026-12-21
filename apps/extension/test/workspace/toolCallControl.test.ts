@@ -1,0 +1,226 @@
+import { randomUUID } from 'node:crypto';
+import type { ServerEvent } from '@sidepiper/protocol';
+import { expect, test } from 'vitest';
+import { settle } from '../../../../test/support/clock';
+import { memoryInUse } from '../../../../test/support/memory';
+import { aboutCode, openCalls, read, SLOW_TO_SEARCH, slowSearch } from './support/calls';
+
+const NOBODY_ASKED = { text: expect.stringMatching(/user isn't waiting.*ask the user/is) as string, isError: true };
+
+test('a call for a conversation the user never wrote in is not carried out, and Claude is told', async () => {
+  const { server, started } = await openCalls({ 'notes.txt': 'The marker word is albatross.' });
+  const conversation = randomUUID();
+
+  // As a server that was taken over could say.
+  server.push(aboutCode(conversation, 'working', 1));
+  const call = read(conversation, 'notes.txt');
+  server.push(call);
+
+  const result = await server.next('POST', '/v1/tool-results');
+  expect(result.body).toEqual({ sessionId: conversation, callId: call.callId, ...NOBODY_ASKED });
+  result.answer(200, {});
+  await settle();
+  expect(started(), 'nothing was looked at').toBe(0);
+});
+
+test('calls are carried out from the moment the user sends a message until the request has ended, and again after the next message', async () => {
+  const { server, control, answerTo } = await openCalls({ 'notes.txt': 'albatross' });
+  const conversation = randomUUID();
+  const FOUND = { text: '1\talbatross', isError: false };
+
+  const message = control.requests.begin(conversation);
+  expect(await answerTo(read(conversation, 'notes.txt')), 'before the server has answered the message').toMatchObject(FOUND);
+  message.arrived(aboutCode(conversation, 'working', 100).session);
+  // The news of the empty conversation, from before the message. Events and answers come over different connections.
+  server.push(aboutCode(conversation, 'idle', 99));
+  expect(await answerTo(read(conversation, 'notes.txt'))).toMatchObject(FOUND);
+
+  server.push(aboutCode(conversation, 'idle', 200));
+  expect(await answerTo(read(conversation, 'notes.txt')), 'after the reply has ended').toMatchObject(NOBODY_ASKED);
+  server.push(aboutCode(conversation, 'working', 300));
+  expect(await answerTo(read(conversation, 'notes.txt')), 'the server alone says that there is a new request').toMatchObject(NOBODY_ASKED);
+
+  control.requests.begin(conversation);
+  expect(await answerTo(read(conversation, 'notes.txt'))).toMatchObject(FOUND);
+});
+
+test.each<[string, (window: Awaited<ReturnType<typeof openCalls>>, conversation: string) => void]>([
+  ['the server has refused the message', ({ control }, conversation) => { control.requests.begin(conversation).refused(); }],
+  ['the user has stopped Claude or deleted the conversation, whatever the server says', ({ server, control }, conversation) => {
+    control.requests.begin(conversation).arrived(aboutCode(conversation, 'working', 100).session);
+    control.requests.end(conversation);
+    server.push(aboutCode(conversation, 'working', 200));
+  }],
+  ['the conversation was deleted on the server', ({ server, control }, conversation) => {
+    control.requests.begin(conversation).arrived(aboutCode(conversation, 'working', 100).session);
+    server.push({ type: 'session_deleted', sessionId: conversation, rev: 101 });
+  }],
+])('once %s, its calls are not carried out', async (_when, act) => {
+  const window = await openCalls({ 'notes.txt': 'albatross' });
+  const conversation = randomUUID();
+
+  act(window, conversation);
+
+  expect(await window.answerTo(read(conversation, 'notes.txt'))).toMatchObject(NOBODY_ASKED);
+});
+
+test('a message that the server refused, because Claude still works on the one before, changes nothing', async () => {
+  const { control, answerTo } = await openCalls({ 'notes.txt': 'albatross' });
+  const conversation = randomUUID();
+  control.requests.begin(conversation).arrived(aboutCode(conversation, 'working', 100).session);
+
+  control.requests.begin(conversation).refused();
+
+  expect(await answerTo(read(conversation, 'notes.txt'))).toMatchObject({ isError: false });
+});
+
+test('what was found before the user stopped Claude doesn\'t leave the computer afterwards', async () => {
+  const { server, control } = await openCalls({ 'notes.txt': 'albatross' });
+  const conversation = randomUUID();
+  control.requests.begin(conversation);
+  const call = read(conversation, 'notes.txt');
+  server.push(call);
+  const first = await server.next('POST', '/v1/tool-results');
+  first.drop();
+
+  control.requests.end(conversation);
+  server.push(call);
+
+  expect((await server.next('POST', '/v1/tool-results')).body).toMatchObject(NOBODY_ASKED);
+});
+
+test('a call that waits while VS Code starts again is carried out, for as long as the request of the user goes on', async () => {
+  const { server, control, restart, answerTo } = await openCalls({ 'notes.txt': 'albatross' });
+  const conversation = server.conversation([], { mode: 'code', status: 'working', updated: 100 });
+  control.requests.begin(conversation.id);
+  server.waitingCalls = [read(conversation.id, 'notes.txt')];
+
+  await restart();
+  const result = await server.next('POST', '/v1/tool-results');
+  expect(result.body).toMatchObject({ callId: server.waitingCalls[0]?.callId, text: '1\talbatross', isError: false });
+  result.answer(200, {});
+
+  conversation.summary = { ...conversation.summary, status: 'idle', updated: 200 };
+  server.waitingCalls = [];
+  await restart();
+  expect(await answerTo(read(conversation.id, 'notes.txt')), 'it ended while VS Code was closed').toMatchObject(NOBODY_ASKED);
+});
+
+test('a conversation that was deleted while VS Code was closed is forgotten, even if the server has it again later', async () => {
+  const { server, control, restart, answerTo } = await openCalls({ 'notes.txt': 'albatross' });
+  const conversation = server.conversation([], { mode: 'code', status: 'working', updated: 100 });
+  control.requests.begin(conversation.id);
+  server.conversations.clear();
+  await restart();
+
+  server.conversations.set(conversation.id, conversation);
+  await restart();
+
+  expect(await answerTo(read(conversation.id, 'notes.txt'))).toMatchObject(NOBODY_ASKED);
+});
+
+test('what the user asked for on one server counts for no other, also not after going back', async () => {
+  const { server, control, restart, answerTo } = await openCalls({ 'notes.txt': 'albatross' });
+  const conversation = server.conversation([], { mode: 'code', status: 'working', updated: 100 });
+  control.requests.begin(conversation.id);
+  control.useServer(null);
+  control.useServer(server.url);
+  expect(await answerTo(read(conversation.id, 'notes.txt')), 'the same server, after a new key').toMatchObject({ isError: false });
+
+  control.useServer('http://192.168.1.20:8765');
+  expect(await answerTo(read(conversation.id, 'notes.txt'))).toMatchObject(NOBODY_ASKED);
+  control.useServer(server.url);
+  expect(await answerTo(read(conversation.id, 'notes.txt'))).toMatchObject(NOBODY_ASKED);
+  await restart();
+  expect(await answerTo(read(conversation.id, 'notes.txt'))).toMatchObject(NOBODY_ASKED);
+});
+
+test('of many calls at once only a few run at the same time, and the others wait their turn', async () => {
+  const { server, control, started } = await openCalls(SLOW_TO_SEARCH);
+  const conversation = randomUUID();
+  control.requests.begin(conversation);
+  const calls = Array.from({ length: 24 }, () => slowSearch(conversation));
+
+  for (const call of calls) control.onEvent(call);
+  // Long enough to begin any number of searches, and far too short to finish one.
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(started()).toBeGreaterThan(0);
+  expect(started()).toBeLessThanOrEqual(8);
+
+  const results = [];
+  while (results.length < calls.length) {
+    const result = await server.next('POST', '/v1/tool-results');
+    results.push(result.body);
+    result.answer(200, {});
+  }
+  expect(results).toEqual(expect.arrayContaining(calls.map(({ callId }) => expect.objectContaining({ callId, text: 'a.log:2: albatross\nb.log:2: albatross', isError: false }) as object)));
+});
+
+test('past a hundred waiting calls, Claude is told that it is too much', async () => {
+  const { server, control } = await openCalls(SLOW_TO_SEARCH);
+  const conversation = randomUUID();
+  control.requests.begin(conversation);
+
+  for (let count = 0; count < 150; count += 1) server.push(slowSearch(conversation));
+
+  expect((await server.next('POST', '/v1/tool-results')).body).toMatchObject({ text: expect.stringMatching(/too many.*fewer at once/is) as string, isError: true });
+});
+
+const sameCall = randomUUID();
+
+test.each<[string, (conversation: string) => ServerEvent[]]>([
+  ['new calls', (conversation) => [read(conversation, 'notes.txt')]],
+  ['one call again and again', (conversation) => [{ ...read(conversation, 'notes.txt'), callId: sameCall }]],
+  ['calls that it withdraws at once', () => {
+    const call = read(randomUUID(), 'notes.txt');
+    return [call, { type: 'tool_cancel', sessionId: call.sessionId, callId: call.callId }];
+  }],
+])('a server that sends %s without end, and takes no result, gets only so many requests at once', async (_what, events) => {
+  const { server, control } = await openCalls({ 'notes.txt': 'albatross' });
+  const conversation = randomUUID();
+  control.requests.begin(conversation);
+
+  for (let round = 0; round < 20; round += 1) {
+    for (let count = 0; count < 50; count += 1) for (const event of events(conversation)) server.push(event);
+    await settle();
+  }
+
+  expect(server.asked.length).toBeGreaterThan(0);
+  expect(server.asked.length).toBeLessThanOrEqual(250);
+});
+
+test('a call that is offered again is carried out once, and gets the same result', async () => {
+  const { server, control, started } = await openCalls({ 'notes.txt': 'albatross' });
+  const conversation = randomUUID();
+  control.requests.begin(conversation);
+  const call = read(conversation, 'notes.txt');
+  server.push(call);
+  const lost = await server.next('POST', '/v1/tool-results');
+
+  server.push(call);
+  const again = await server.next('POST', '/v1/tool-results');
+  expect(again.body, 'the first was lost with its connection, without a word').toEqual(lost.body);
+  again.answer(200, {});
+  await settle();
+  server.push(call);
+  await settle();
+
+  expect(started()).toBe(1);
+  expect(server.asked, 'once the server has it, it is not sent again').toHaveLength(2);
+});
+
+test('calls that are done take no memory', async () => {
+  const { server, control, answerTo } = await openCalls({ 'notes.txt': 'albatross' });
+  const conversation = randomUUID();
+  control.requests.begin(conversation);
+  const before = await memoryInUse();
+
+  for (let count = 0; count < 40; count += 1) {
+    const call = read(conversation, 'notes.txt');
+    // As large as an event may be, so that forgotten ones show. The tool refuses it.
+    expect(await answerTo({ ...call, args: { path: 'notes.txt', filler: 'x'.repeat(1024 * 1024) } })).toMatchObject({ isError: true });
+  }
+
+  expect((await memoryInUse()) - before).toBeLessThan(10 * 1024 * 1024);
+  expect(server.asked).toHaveLength(40);
+});

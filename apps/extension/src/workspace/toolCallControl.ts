@@ -1,8 +1,10 @@
 import type { ProjectId, ServerEvent, ToolCallEvent } from '@sidepiper/protocol';
 import * as z from 'zod';
+import type { Kept } from '../chat/drafts';
 import { RefusedError } from '../connection/answers';
 import type { Request } from '../connection/connection';
-import { WorkspaceTools, type ToolCall, type ToolOutcome, type WorkspaceToolsOptions } from './workspaceTools';
+import { OpenRequests, type SavedRequests } from './openRequests';
+import { WorkspaceTools, type ToolOutcome, type WorkspaceToolsOptions } from './workspaceTools';
 
 /** The folder open in VS Code, and whether Claude may work on it. With several folders open, the first one counts. */
 export type ProjectFolder =
@@ -18,23 +20,38 @@ export interface ToolCallControlOptions {
   /** Asked again for every call, because the folder and its trust can change while Claude works. */
   readonly folder: () => ProjectFolder;
   readonly hasUnsavedChanges: NonNullable<WorkspaceToolsOptions['hasUnsavedChanges']>;
+  /** What the user has asked for and Claude hasn't finished, kept between starts of VS Code. */
+  readonly openRequests: Kept<SavedRequests | null>;
   /** Throws a ProblemError. */
   readonly request: <Answer>(request: Request<Answer>) => Promise<Answer>;
 }
 
-interface Handled {
-  readonly call: ToolCallEvent;
+/** A call whose result the server doesn't have yet. */
+interface Handled extends Pick<ToolCallEvent, 'sessionId' | 'callId'> {
   readonly stop: AbortController;
-  /**
-   * Waits to be sent. Null while the call is being carried out, and again once the server has it. The call stays known
-   * even then, because the server may have offered it once more just before the result arrived.
-   */
+  /** Null until the call has been carried out or refused. */
   outcome: ToolOutcome | null;
   /** Only the newest attempt to send the result goes on trying. */
   attempt: number;
   retry: NodeJS.Timeout | undefined;
   retryWait: number;
 }
+
+/** Each search reads many files, in a process that VS Code's other extensions share. */
+const MOST_AT_ONCE = 4;
+
+/** Claude Code calls several reading tools at a time, in at most four conversations, and none of those may be refused. */
+const MOST_WAITING = 100;
+
+/**
+ * Calls without a delivered result, refused ones included, and requests with a result at the same time. Past it, calls
+ * are left out. Only a server that sends them without end gets there. An honest one offers a call again after it
+ * reconnects.
+ */
+const MOST_UNDELIVERED = 200;
+
+/** Delivered calls that are remembered. The server can only have offered one again just before its result arrived. */
+const MOST_DELIVERED = 1_000;
 
 const FIRST_RETRY_MS = 1_000;
 const LONGEST_RETRY_MS = 30_000;
@@ -44,6 +61,16 @@ const NOT_READY: Record<Exclude<ProjectFolder['status'], 'ready'>, string> = {
   noFolder: "No folder is open in the user's VS Code, so there is no project to look at. Ask the user to open their project's folder.",
   notLocal: "The folder open in the user's VS Code isn't on their own computer, so SidePiper can't reach it. Ask the user to open a folder on their computer.",
   restricted: "The user hasn't told VS Code to trust this folder, so SidePiper can't read it. Ask the user to trust it in VS Code if they know where it comes from.",
+};
+
+const NOT_ASKED: ToolOutcome = {
+  text: "The user isn't waiting for an answer in this conversation, so SidePiper on their computer didn't do this. Don't try it again. If something is still to be done, ask the user to send a new message.",
+  isError: true,
+};
+
+const TOO_MANY: ToolOutcome = {
+  text: "Too many calls are waiting on the user's computer, so this one wasn't done. Wait for the others, then try again with fewer at once.",
+  isError: true,
 };
 
 const FAILED: ToolOutcome = {
@@ -56,26 +83,42 @@ const FAILED: ToolOutcome = {
  * server offers a call again after every reconnect until it has the result, and then gets the one from before.
  */
 export class ToolCallControl {
+  /** Told what the user does in the Code tab. */
+  readonly requests: OpenRequests;
   readonly #options: ToolCallControlOptions;
-  readonly #handled = new Map<string, Handled>();
+  /** Oldest first. */
+  readonly #undelivered = new Map<string, Handled>();
+  /** Those of them that wait their turn, oldest first. */
+  readonly #waiting = new Map<string, { readonly handled: Handled; readonly call: ToolCallEvent }>();
+  /** Oldest first. */
+  readonly #delivered = new Set<string>();
+  #running = 0;
+  /** Requests with a result that have no answer yet, also of calls that were withdrawn since. */
+  #sending = 0;
   #server: string | null = null;
 
   constructor(options: ToolCallControlOptions) {
     this.#options = options;
+    this.requests = new OpenRequests(options.openRequests);
   }
 
   /** Call after every change of the connection. What one server asked for never goes to another. */
   useServer(address: string | null): void {
+    // Without one for now, as when the key is wrong, Claude may still be waiting on the server from before.
+    if (address !== null) this.requests.useServer(address);
     if (address === this.#server) return;
     this.#server = address;
     this.close();
   }
 
   onEvent(event: ServerEvent): void {
+    this.requests.onEvent(event);
     switch (event.type) {
-      case 'hello':
-        for (const id of this.#handled.keys()) if (!event.unansweredCallIds.includes(id)) this.#forget(id);
+      case 'hello': {
+        const unanswered = new Set(event.unansweredCallIds);
+        for (const id of [...this.#undelivered.keys(), ...this.#delivered]) if (!unanswered.has(id)) this.#forget(id);
         break;
+      }
       case 'tool_call':
         this.#onCall(event);
         break;
@@ -89,36 +132,56 @@ export class ToolCallControl {
 
   /** Stops whatever is being done. */
   close(): void {
-    for (const id of this.#handled.keys()) this.#forget(id);
+    for (const id of [...this.#undelivered.keys(), ...this.#delivered]) this.#forget(id);
   }
 
   #onCall(call: ToolCallEvent): void {
-    const known = this.#handled.get(call.callId);
-    if (!known) {
-      const handled: Handled = {
-        call,
-        stop: new AbortController(),
-        outcome: null,
-        attempt: 0,
-        retry: undefined,
-        retryWait: FIRST_RETRY_MS,
-      };
-      this.#handled.set(call.callId, handled);
-      void this.#carryOut(handled);
-    } else if (known.outcome) {
+    if (this.#sending >= MOST_UNDELIVERED) return;
+    const { sessionId, callId } = call;
+    const known = this.#undelivered.get(callId);
+    if (known?.outcome) {
       known.retryWait = FIRST_RETRY_MS;
       void this.#deliver(known, known.outcome);
     }
+    if (known || this.#delivered.has(callId) || this.#undelivered.size >= MOST_UNDELIVERED) return;
+    const handled: Handled = {
+      sessionId,
+      callId,
+      stop: new AbortController(),
+      outcome: null,
+      attempt: 0,
+      retry: undefined,
+      retryWait: FIRST_RETRY_MS,
+    };
+    this.#undelivered.set(callId, handled);
+    if (!this.requests.has(sessionId)) void this.#deliver(handled, NOT_ASKED);
+    else if (this.#waiting.size >= MOST_WAITING) void this.#deliver(handled, TOO_MANY);
+    else {
+      this.#waiting.set(callId, { handled, call });
+      this.#startNext();
+    }
   }
 
-  async #carryOut(handled: Handled): Promise<void> {
-    const outcome = await this.#run(handled.call, handled.stop.signal).catch(() => FAILED);
-    if (handled.stop.signal.aborted) return;
-    handled.outcome = outcome;
-    await this.#deliver(handled, outcome);
+  #startNext(): void {
+    const [next] = this.#waiting.values();
+    if (!next || this.#running >= MOST_AT_ONCE) return;
+    this.#waiting.delete(next.call.callId);
+    this.#running += 1;
+    void this.#carryOut(next.handled, next.call).finally(() => {
+      this.#running -= 1;
+      this.#startNext();
+    });
   }
 
-  async #run(call: ToolCall, signal: AbortSignal): Promise<ToolOutcome> {
+  async #carryOut(handled: Handled, call: ToolCallEvent): Promise<void> {
+    const outcome = await this.#run(call, handled.stop.signal).catch(() => FAILED);
+    // Not waited for, because the next call can start meanwhile.
+    if (!handled.stop.signal.aborted) void this.#deliver(handled, outcome);
+  }
+
+  async #run(call: ToolCallEvent, signal: AbortSignal): Promise<ToolOutcome> {
+    // The user may have stopped Claude while the call waited its turn.
+    if (!this.requests.has(call.sessionId)) return NOT_ASKED;
     const { folder: folderNow, hasUnsavedChanges } = this.#options;
     const folder = folderNow();
     if (folder.status !== 'ready') return { text: NOT_READY[folder.status], isError: true };
@@ -126,11 +189,15 @@ export class ToolCallControl {
   }
 
   /** Tries for as long as Claude waits. Without the result, Claude would wait for ever. */
-  async #deliver(handled: Handled, { text, isError }: ToolOutcome): Promise<void> {
+  async #deliver(handled: Handled, outcome: ToolOutcome): Promise<void> {
     clearTimeout(handled.retry);
+    handled.outcome = outcome;
     const attempt = ++handled.attempt;
     const { project, request } = this.#options;
-    const { sessionId, callId } = handled.call;
+    const { sessionId, callId, stop } = handled;
+    // Asked once more as the result leaves the computer, because the user may have stopped Claude since.
+    const { text, isError } = this.requests.has(sessionId) ? outcome : NOT_ASKED;
+    this.#sending += 1;
     try {
       await request({
         method: 'POST',
@@ -142,21 +209,31 @@ export class ToolCallControl {
       // Refused, because nobody waits for it any more.
       const isOver = error instanceof RefusedError && error.status === 404;
       if (!isOver) {
-        if (attempt !== handled.attempt || handled.stop.signal.aborted) return;
-        handled.retry = setTimeout(() => void this.#deliver(handled, { text, isError }), handled.retryWait);
+        if (attempt !== handled.attempt || stop.signal.aborted) return;
+        handled.retry = setTimeout(() => void this.#deliver(handled, outcome), handled.retryWait);
         handled.retryWait = Math.min(handled.retryWait * 2, LONGEST_RETRY_MS);
         return;
       }
+    } finally {
+      this.#sending -= 1;
     }
-    clearTimeout(handled.retry);
-    handled.outcome = null;
+    if (!stop.signal.aborted) this.#remember(callId);
+  }
+
+  /** The server has the result. The call stays known, because the server may have offered it once more just before. */
+  #remember(id: string): void {
+    this.#forget(id);
+    this.#delivered.add(id);
+    const [oldest] = this.#delivered;
+    if (oldest !== undefined && this.#delivered.size > MOST_DELIVERED) this.#delivered.delete(oldest);
   }
 
   #forget(id: string): void {
-    const handled = this.#handled.get(id);
-    if (!handled) return;
-    this.#handled.delete(id);
-    handled.stop.abort();
-    clearTimeout(handled.retry);
+    const handled = this.#undelivered.get(id);
+    this.#undelivered.delete(id);
+    this.#waiting.delete(id);
+    this.#delivered.delete(id);
+    handled?.stop.abort();
+    clearTimeout(handled?.retry);
   }
 }

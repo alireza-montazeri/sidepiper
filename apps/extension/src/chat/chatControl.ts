@@ -18,6 +18,7 @@ import { RefusedError } from '../connection/answers';
 import { UnansweredError, type Request } from '../connection/connection';
 import { ProblemError, type Problem } from '../connection/problems';
 import type { ChatView, DraftView, ListedConversation, PictureView, SendView } from '../panel/messages';
+import type { OpenRequests } from '../workspace/openRequests';
 import { Drafts, NEW, type Kept, type SavedDrafts } from './drafts';
 
 /** The conversation used last in a folder, and the server that has it. */
@@ -40,6 +41,8 @@ export interface ChatControlOptions {
   readonly kind: ConversationKind;
   readonly memory: ConversationMemory;
   readonly drafts: Kept<SavedDrafts>;
+  /** Told what the user asks for, because that lets Claude use the project. Null in Chat, where Claude never may. */
+  readonly openRequests: OpenRequests | null;
   /** The model chosen last, in any folder. New conversations start with it. */
   readonly lastModel: Kept<string | null>;
   /** Throws a ProblemError. */
@@ -296,12 +299,17 @@ export class ChatControl {
         this.#options.onDraft();
       }
       const changed = model !== null && model !== this.#listed?.get(shown.id)?.model ? { model } : {};
+      const asked = this.#options.openRequests?.begin(shown.id);
       const { session } = await request({
         method: 'POST',
         path: `/v1/sessions/${shown.id}/messages?project=${project}`,
         body: { text, ...(files.length > 0 && { attachments: files }), ...changed },
         answer: SessionAnswerSchema,
+      }).catch((error: unknown) => {
+        if (error instanceof RefusedError) asked?.refused();
+        throw error;
       });
+      asked?.arrived(session);
       if (sending !== this.#sending) return;
       // Before the event about it, so that the model it now has shows at once.
       this.#listed?.set(session.id, session);
@@ -353,6 +361,8 @@ export class ChatControl {
     const shown = this.#shown;
     if (shown?.status !== 'working' || this.#isStopping) return;
     this.#isStopping = true;
+    // At once, and whatever becomes of the request: the user wants nothing more from Claude now.
+    this.#options.openRequests?.end(shown.id);
     this.#options.onChange();
     try {
       await this.#options.request({ method: 'POST', path: `/v1/sessions/${shown.id}/stop?project=${this.#options.project}`, answer: SessionAnswerSchema });
@@ -569,6 +579,7 @@ export class ChatControl {
   #onDeleted(id: string): void {
     this.#listed?.delete(id);
     this.#drafts.drop(id);
+    this.#options.openRequests?.end(id);
     if (this.#shown?.id === id) {
       this.#close();
       this.#forgetIfLast(id);

@@ -2,10 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { request, type IncomingMessage } from 'node:http';
 import { text } from 'node:stream/consumers';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
 import { expect, test } from 'vitest';
-import { settle } from '../../../test/support/clock';
+import { memoryInUse } from '../../../test/support/memory';
 import { startChat } from './support/startChat';
 import { bearer } from './support/send';
 import { callDirectly, toolAccessOf } from './support/toolServer';
@@ -26,10 +24,10 @@ test.each(['POST', 'GET', 'DELETE'])('%s without the right token gets the same a
   const { server, path } = await startWorking();
   const unknown = `/mcp/${randomUUID()}`;
   const size = 20 * MB;
-  const before = await memoryInBuffers();
+  const before = await memoryInUse();
 
   const uploads = await Promise.all([path, path, path, unknown, unknown].map((to) => startUpload(`${server.url}${to}`, method, 'not-the-token', size)));
-  const kept = (await memoryInBuffers()) - before;
+  const kept = (await memoryInUse()) - before;
 
   expect(kept, `${String(uploads.length)} requests of ${String(size)} bytes have arrived but for their last byte`).toBeLessThan(size);
   expect(uploads.map(({ isAnswered }) => isAnswered()), 'a client that is still sending would never see an answer').not.toContain(true);
@@ -75,15 +73,4 @@ async function startUpload(url: string, method: string, token: string, size: num
       return { status: answer.statusCode, body: await text(answer) };
     },
   };
-}
-
-/** Bytes in buffers that are still in use. What was dropped is cleared away first, which goes on for a moment by itself. */
-async function memoryInBuffers(): Promise<number> {
-  setFlagsFromString('--expose-gc');
-  const clearAway = runInNewContext('gc') as () => void;
-  for (let round = 0; round < 4; round += 1) {
-    clearAway();
-    await settle();
-  }
-  return process.memoryUsage().arrayBuffers;
 }

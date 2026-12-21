@@ -46,6 +46,7 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
         drafts: savedInWorkspace(context, 'sidepiper.codeDrafts', {}),
       },
     },
+    openRequests: savedInWorkspace(context, 'sidepiper.openRequests', null),
     lastModel: savedGlobally(context, 'sidepiper.lastModel', null),
     post: (message) => {
       panel.post(message);
