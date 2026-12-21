@@ -11,12 +11,32 @@ export interface Exchange {
   readonly response: ServerResponse;
 }
 
-export interface Route {
+/** Who may use a route that the access key doesn't open, and how much they may send. */
+export interface Guard {
+  /** Throws an HttpError for everyone else. Asked before any of the body is kept, so it can only go by the headers. */
+  readonly admit: (asking: Pick<Exchange, 'id' | 'request'>) => void;
+  readonly maxBytes: number;
+}
+
+interface AnyRoute {
   readonly method: string;
   /** ":id", or any other name after ":", stands for any one part of the address. */
   readonly path: string;
   readonly handle: (exchange: Exchange) => void | Promise<void>;
 }
+
+/** Everything under "/v1/" needs the access key, which is checked before a route is even looked for. */
+interface KeyRoute extends AnyRoute {
+  readonly path: `/v1/${string}`;
+  readonly guard?: undefined;
+}
+
+/** Nothing else is checked by itself, so a route anywhere else can't be written without saying who may use it. */
+interface GuardedRoute extends AnyRoute {
+  readonly guard: Guard;
+}
+
+export type Route = KeyRoute | GuardedRoute;
 
 export function findRoute(
   routes: readonly Route[],

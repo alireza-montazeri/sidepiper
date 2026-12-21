@@ -2,7 +2,7 @@ import type { ServerResponse } from 'node:http';
 import { isToolName, TOOL_NAMES, TOOL_SERVER, TOOLS } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { HttpError } from '../http/httpError';
-import type { Exchange, Route } from '../http/route';
+import type { Exchange, Guard, Route } from '../http/route';
 import { sendJson } from '../http/sendJson';
 import { parseJson } from '../parseJson';
 import type { Session } from '../sessions/session';
@@ -14,6 +14,9 @@ import type { ToolOutcome } from '../tools/toolCalls';
  * Claude asks for, or offers the newest.
  */
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+
+/** Claude's calls need a few thousand bytes at most while they only read. A message from the user needs far more, for pictures. */
+const MAX_MESSAGE_BYTES = 1024 * 1024;
 
 const IdSchema = z.union([z.string().max(200), z.int()]);
 
@@ -44,7 +47,7 @@ const TOOL_LIST = TOOL_NAMES.map((name) => {
  */
 export function mcpRoutes(sessions: Sessions, version: string): Route[] {
   /** An unknown conversation gets the same answer as a wrong token, so that nobody can learn which ones exist. */
-  const requireSession = ({ id, request }: Exchange): Session => {
+  const requireSession = ({ id, request }: Pick<Exchange, 'id' | 'request'>): Session => {
     const [, token = ''] = /^Bearer +(\S+)$/i.exec(request.headers.authorization ?? '') ?? [];
     const session = sessions.findAnywhere(id);
     if (!session?.acceptsToken(token)) {
@@ -52,10 +55,13 @@ export function mcpRoutes(sessions: Sessions, version: string): Route[] {
     }
     return session;
   };
+  // Each route asks for the session once more as it answers, because Claude may have ended while its message arrived.
+  const guard: Guard = { admit: requireSession, maxBytes: MAX_MESSAGE_BYTES };
   return [
     {
       method: 'POST',
       path: '/mcp/:id',
+      guard,
       handle(exchange) {
         answerMessage(requireSession(exchange), exchange, version);
       },
@@ -64,6 +70,7 @@ export function mcpRoutes(sessions: Sessions, version: string): Route[] {
       // Claude Code asks for a stream of messages from the server. There are none, and this is how to say so.
       method: 'GET',
       path: '/mcp/:id',
+      guard,
       handle(exchange) {
         requireSession(exchange);
         sendJson(exchange.response, 405, { error: 'This tool server sends nothing by itself.' });
@@ -72,6 +79,7 @@ export function mcpRoutes(sessions: Sessions, version: string): Route[] {
     {
       method: 'DELETE',
       path: '/mcp/:id',
+      guard,
       handle(exchange) {
         requireSession(exchange);
         sendJson(exchange.response, 200, {});

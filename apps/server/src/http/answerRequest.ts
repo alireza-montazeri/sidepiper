@@ -27,22 +27,27 @@ export async function answerRequest(api: Api, request: IncomingMessage, response
 }
 
 /**
- * Checks the key before anything else, so that nobody without it can learn which addresses exist. Even a refusal waits
- * until the whole request has arrived, because a client that is still sending never sees the answer.
+ * Checks the key before anything else, so that nobody without it can learn which addresses exist. Nothing that is sent is
+ * kept before the sender may use the route, or strangers could fill the memory. Even a refusal waits until the whole
+ * request has arrived, because a client that is still sending never sees the answer.
  */
 async function receive({ accessKey, routes }: Api, request: IncomingMessage): Promise<Pick<Exchange, 'url' | 'id' | 'parts' | 'body'> & { route: Route }> {
   let url: URL;
+  let found: ReturnType<typeof findRoute>;
   try {
     url = parseAddress(request.url);
     if (isApiPath(url.pathname)) requireSecret(request, accessKey);
+    found = findRoute(routes, request.method, url.pathname);
+    found?.route.guard?.admit({ id: found.id, request });
   } catch (refusal) {
-    await readBody(request, { keep: false });
+    await readBody(request, { keepUpTo: 0 });
     throw refusal;
   }
-  const found = findRoute(routes, request.method, url.pathname);
-  const { size, body } = await readBody(request, { keep: found !== undefined });
-  if (size > MAX_REQUEST_BYTES) {
-    throw new HttpError(413, `That is too large to send. The limit is ${MAX_REQUEST_BYTES / 1024 / 1024} MB, including attachments. Send less at once.`);
+  const limit = found?.route.guard?.maxBytes ?? MAX_REQUEST_BYTES;
+  const { size, body } = await readBody(request, { keepUpTo: found ? limit : 0 });
+  if (size > limit) {
+    const what = limit === MAX_REQUEST_BYTES ? ', including attachments' : '';
+    throw new HttpError(413, `That is too large to send. The limit is ${limit / 1024 / 1024} MB${what}. Send less at once.`);
   }
   if (!found) throw new HttpError(404, 'There is nothing at this address. Check the server address.');
   return { url, body, ...found };
