@@ -27,12 +27,12 @@
   ],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": false,
-      "description": "SidePiper can change files and run commands, so it only works in folders you trust."
+      "supported": "limited",
+      "description": "Chat works here. In the Code tab, Claude only works on a folder you trust."
     },
     "virtualWorkspaces": {
-      "supported": false,
-      "description": "SidePiper needs a folder on this computer."
+      "supported": "limited",
+      "description": "Chat works here. The Code tab needs a folder on this computer."
     }
   },
   "contributes": {

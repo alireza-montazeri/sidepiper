@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { PanelView } from './panel/panelView';
 import { openProject } from './project';
+import { hasUnsavedChanges, projectFolder } from './projectFolder';
 import { SavedConversation, savedGlobally, savedInWorkspace } from './savedConversation';
 import { SavedServer } from './savedServer';
 import { SidePiper } from './sidePiper';
@@ -35,6 +36,8 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
   const project = await openProject(context);
   const sidePiper = new SidePiper({
     project,
+    folder: projectFolder,
+    hasUnsavedChanges,
     servers: new SavedServer(context),
     conversations: new SavedConversation(context),
     drafts: savedInWorkspace(context, 'sidepiper.drafts', {}),

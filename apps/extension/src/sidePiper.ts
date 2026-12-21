@@ -3,9 +3,13 @@ import { ChatControl, type ConversationMemory } from './chat/chatControl';
 import type { Kept, SavedDrafts } from './chat/drafts';
 import { ConnectionControl, type ServerStore } from './connectionControl';
 import { PanelMessageSchema, type ExtensionMessage, type PanelState } from './panel/messages';
+import { ToolCallControl, type ToolCallControlOptions } from './workspace/toolCallControl';
 
 export interface SidePiperOptions {
   readonly project: { readonly id: ProjectId; readonly name: string | null };
+  /** The folder open in VS Code, as it is now. */
+  readonly folder: ToolCallControlOptions['folder'];
+  readonly hasUnsavedChanges: ToolCallControlOptions['hasUnsavedChanges'];
   readonly servers: ServerStore;
   readonly conversations: ConversationMemory;
   /** The unsent message of each conversation in this folder. */
@@ -34,6 +38,7 @@ export class SidePiper {
   readonly #options: SidePiperOptions;
   readonly #control: ConnectionControl;
   readonly #chat: ChatControl;
+  readonly #tools: ToolCallControl;
   #isStatePending = false;
   /** Entries from here on have changed since the panel was last told. */
   #changedFrom: number | null = null;
@@ -47,15 +52,23 @@ export class SidePiper {
       store: options.servers,
       onChange: () => {
         this.#chat.useServer(this.#control.serverAddress, this.#control.isConnected, this.#control.models);
+        this.#tools.useServer(this.#control.serverAddress);
         options.onServerChange();
         this.#showState();
       },
       onEvent: (event) => {
         this.#chat.onEvent(event);
+        this.#tools.onEvent(event);
       },
       onLeave: () => {
         this.#chat.forget();
       },
+    });
+    this.#tools = new ToolCallControl({
+      project: options.project.id,
+      folder: options.folder,
+      hasUnsavedChanges: options.hasUnsavedChanges,
+      request: (request) => this.#control.request(request),
     });
     this.#chat = new ChatControl({
       project: options.project.id,
@@ -96,6 +109,7 @@ export class SidePiper {
   close(): void {
     this.#control.close();
     this.#chat.close();
+    this.#tools.close();
   }
 
   /** Checks what the panel says first, because the panel shows text from the network. */

@@ -52,6 +52,8 @@ async function start(kept: Kept): Promise<RunningSidePiper> {
   const listeners = new Set<() => void>();
   const sidePiper = new SidePiper({
     project: { id: 'project-one', name: null },
+    folder: () => ({ status: 'noFolder' }),
+    hasUnsavedChanges: () => false,
     servers: {
       lastAddress: kept.server?.address ?? '',
       load: () => Promise.resolve(kept.server),
