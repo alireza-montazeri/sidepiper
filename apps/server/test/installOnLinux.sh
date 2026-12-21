@@ -206,6 +206,7 @@ check 'none of this changed anything on the system' diff "$WORK/before" "$WORK/a
 
 own_files() { find ~ -path "$HOME/.claude*" -type f -exec sha256sum {} + | sort > "$WORK/$1"; }
 mkdir -p ~/.claude && echo 'Belongs to Claude Code' > ~/.claude/install-check
+mkdir -p ~/.ssh && echo 'An invented key' > ~/.ssh/install-check
 own_files claude-before
 cp "$WORK/before" "$WORK/before-installing"
 
@@ -219,8 +220,14 @@ check 'it starts with the system' systemctl is-enabled sidepiper
 check "it runs as the owner's account" [ "$(ps -o user= -p "$(service MainPID)")" = "$USER" ]
 check 'only this server can reach it' [ "$(ss -ltnH 'sport = :8765' | awk '{ print $4 }')" = 127.0.0.1:8765 ]
 check 'only the owner can open its data' [ "$(stat -c '%U %a' ~/.sidepiper "$KEY_FILE" | xargs)" = "$USER 700 $USER 600" ]
-check "it can't become root" grep -q $'^NoNewPrivs:\t1$' "/proc/$(service MainPID)/status"
+check "it can't use sudo" grep -q $'^NoNewPrivs:\t1$' "/proc/$(service MainPID)/status"
 check "it can't change the system" not sudo nsenter --target "$(service MainPID)" --mount touch /etc/sidepiper-check
+# As the owner, with the files as the service sees them.
+inside() { sudo nsenter --target "$(service MainPID)" --mount --setuid "$(id -u)" --setgid "$(id -g)" env HOME="$HOME" bash -c "$1"; }
+check 'it can write where Claude Code keeps its files' inside 'touch ~/.claude/install-check ~/.claude.json.install-check && rm ~/.claude.json.install-check'
+for attempt in 'cat ~/.ssh/install-check' 'echo key >> ~/.ssh/authorized_keys' 'mv ~/.ssh ~/.ssh-install-check'; do
+  check "... but not: $attempt" not inside "$attempt"
+done
 start_chat
 sudo cat "/proc/$(service MainPID)/environ" "/proc/$(ls "$FAKE/holding")/environ" | tr '\0' '\n' > "$WORK/environment"
 check "neither it nor Claude sees the API key of the owner's shell" not grep ANTHROPIC "$WORK/environment"
@@ -302,7 +309,7 @@ check '... also in the service file' diff /etc/systemd/system/sidepiper.service 
 check '... and answers' is_up
 says 'the installer keeps the port' 0 'Nothing was changed' bash install.sh
 for damage in 'cp /dev/null' 'cp VERSION' rm; do
-  sudo $damage /opt/sidepiper/settings
+  sudo sh -c "$damage /opt/sidepiper/settings"
   says "after \"$damage\" on its settings, sidepiper says how to repair them" 1 'bash /opt/sidepiper/current/install.sh' sidepiper status
   says '... which works' 0 'is installed and running' bash /opt/sidepiper/current/install.sh
   also 'and says what happens' 'settings of SidePiper are missing or damaged'
@@ -401,6 +408,8 @@ snapshot after
 places() { grep -v " $HOME\|^$HOME" "$WORK/$1" | cut -d ' ' -f 1-4; }
 check '... and nothing outside the home folder' diff <(places before-installing) <(places after)
 check '... but keeps the access key and the conversation' [ "$(tail -n 1 "$WORK/keys")" = "$(cat "$KEY_FILE")" -a -f ~/".sidepiper/sessions/$CHAT/session.json" ]
+# It also has to start where there is no such folder.
+rm ~/.ssh/install-check && rmdir ~/.ssh
 says 'installed again, it goes on with them' 0 'is installed and running' bash "$WORK/a/install.sh"
 check '... with the same key and conversation' lists "$CHAT"
 echo yes > "$WORK/one-yes"

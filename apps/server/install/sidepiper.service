@@ -32,11 +32,15 @@ TimeoutStopSec=20
 # If one Claude uses up the memory, only that one ends.
 OOMPolicy=continue
 
-# It can't become root, and can write only in the owner's home folder. Claude Code keeps its own files there.
+# It runs without administrator rights, can't use sudo, and can write only in the owner's home folder, where Claude Code
+# keeps its own files. Someone who takes it over can still get further, through what the owner starts from there later.
+# DESIGN D-66 says what follows from that.
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 ProtectSystem=strict
 ReadWritePaths=@HOME@
+# A key added here would let someone sign in to the server. This helps only if the folder is there when SidePiper starts.
+InaccessiblePaths=-@HOME@/.ssh
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
