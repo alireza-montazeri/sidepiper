@@ -1,0 +1,159 @@
+# Shared by install.sh and the sidepiper command, which run it. It does nothing by itself.
+#
+# It works with these four settings. The installer finds them out, and they are kept in $PROGRAM_DIR/settings:
+#   OWNER    the account SidePiper runs as, which is the one Claude Code is signed in with
+#   NODE     the full path of Node.js
+#   CLAUDE   the full path of Claude Code
+#   PORT     where SidePiper listens, for this server only
+
+PROGRAM_DIR=/opt/sidepiper
+UNIT=/etc/systemd/system/sidepiper.service
+COMMAND=/usr/local/bin/sidepiper
+
+# What SidePiper said about itself when it last answered, such as "0.1.0 signedIn subscription".
+HEALTH=''
+
+say() { printf '%s\n' "$*"; }
+
+fail() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+confirm() {
+  local answer=''
+  read -r -p "$1 Type yes to go on: " answer || true
+  [ "$answer" = yes ]
+}
+
+owner_home() { getent passwd "$OWNER" | cut -d: -f6; }
+
+data_folder() { say "$(owner_home)/.sidepiper"; }
+
+# Never as root, so that every file it makes can be opened by the service. Settings of the current shell are left out.
+as_owner() (
+  if [ "$(id -u)" = 0 ]; then
+    # From a folder that the owner can surely open.
+    cd / && runuser -u "$OWNER" -- env -i HOME="$(owner_home)" PATH=/usr/local/bin:/usr/bin:/bin "$@"
+  else
+    "$@"
+  fi
+)
+
+load_settings() {
+  [ -f "$PROGRAM_DIR/settings" ] || fail 'SidePiper is not installed here. Unpack the package and run: bash install.sh'
+  # shellcheck source=/dev/null
+  . "$PROGRAM_DIR/settings"
+}
+
+settings() { printf '%s=%s\n' OWNER "$OWNER" NODE "$NODE" CLAUDE "$CLAUDE" PORT "$PORT"; }
+
+# Finds damage, for example from copying. $1 is the folder of an unpacked package.
+verify_package() {
+  (cd "$1" && sha256sum --check --strict --quiet SHA256SUMS) > /dev/null 2>&1 ||
+    fail 'This package is damaged or not complete. Copy it to the server again, unpack it, and try once more. Nothing was changed.'
+}
+
+# Succeeds once SidePiper answers with its own access key. The key goes to this server only and is never printed.
+ask_health() {
+  as_owner "$NODE" - "$PORT" "$(data_folder)/access-key" << 'JS'
+const [port, keyFile] = process.argv.slice(2);
+const key = require('node:fs').readFileSync(keyFile, 'utf8').trim();
+fetch(`http://127.0.0.1:${port}/v1/health`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) })
+  .then((answer) => answer.json())
+  .then(({ name, version, claude }) => {
+    if (name !== 'sidepiper') throw new Error();
+    console.log(version, claude.state, claude.billing ?? '');
+  })
+  .catch(() => process.exit(1));
+JS
+}
+
+wait_for_answer() {
+  local try
+  for ((try = 0; try < 30; try++)); do
+    if systemctl is-active --quiet sidepiper && HEALTH=$(ask_health 2> /dev/null); then return 0; fi
+    # Stopped for good: a problem that only the owner can fix.
+    if systemctl is-failed --quiet sidepiper; then return 1; fi
+    sleep 1
+  done
+  return 1
+}
+
+link() { # <target> <name>, replaced in one go
+  ln -sfn "$1" "$2.new" && mv -T "$2.new" "$2"
+}
+
+unit_for() { # <build>
+  sed -e "s|@BUILD@|$1|g" -e "s|@OWNER@|$OWNER|g" -e "s|@HOME@|$(owner_home)|g" -e "s|@PORT@|$PORT|g" \
+    -e "s|@NODE@|$NODE|g" -e "s|@NODE_FOLDER@|$(dirname "$NODE")|g" -e "s|@CLAUDE@|$CLAUDE|g" \
+    "$PROGRAM_DIR/$1/sidepiper.service"
+}
+
+start_build() { # <build>, with the settings as they are now. Succeeds once it answers
+  settings > "$PROGRAM_DIR/settings" &&
+    unit_for "$1" > "$UNIT.new" &&
+    mv -T "$UNIT.new" "$UNIT" &&
+    link "$1" "$PROGRAM_DIR/current" &&
+    link "$PROGRAM_DIR/current/sidepiper" "$COMMAND" &&
+    systemctl daemon-reload &&
+    systemctl enable --quiet sidepiper &&
+    systemctl restart sidepiper &&
+    wait_for_answer
+}
+
+# Starts another build, or the same one with other settings, and keeps the one before it. If that doesn't answer, the one
+# before it runs again with the settings it had, because they may be what went wrong.
+change_to() { # <build>
+  local before settings_before
+  before=$(readlink "$PROGRAM_DIR/current" || true)
+  settings_before=$(cat "$PROGRAM_DIR/settings" 2> /dev/null || true)
+  if start_build "$1"; then
+    if [ -n "$before" ] && [ "$before" != "$1" ]; then link "$before" "$PROGRAM_DIR/previous"; fi
+    remove_old_builds
+    return
+  fi
+  say 'SidePiper did not answer. These are its last messages:'
+  recent_messages
+  if [ -z "$before" ] || [ "$before $settings_before" = "$1 $(settings)" ]; then
+    fail 'It is installed, but it does not run. Once the problem is solved, run: sidepiper restart'
+  fi
+  say 'Going back to what ran before.'
+  printf '%s\n' "$settings_before" > "$PROGRAM_DIR/settings"
+  load_settings
+  start_build "$before" || fail 'That does not answer either. To see what it says: sidepiper log'
+  remove_old_builds
+  fail "SidePiper $before is running again, as before. Your access key and conversations are as they were."
+}
+
+# Keeps the one that runs and the one to go back to.
+remove_old_builds() {
+  local folder
+  for folder in "$PROGRAM_DIR"/*-*/; do
+    folder=$(basename "$folder")
+    case $folder in
+      "$(readlink "$PROGRAM_DIR/current")" | "$(readlink "$PROGRAM_DIR/previous" || true)") ;;
+      *) rm -rf -- "${PROGRAM_DIR:?}/$folder" ;;
+    esac
+  done
+}
+
+# With the time of each, because they can be from long ago.
+recent_messages() { journalctl --unit sidepiper --lines "${1:-10}" --no-pager --no-hostname; }
+
+describe_claude() {
+  local state billing
+  read -r _ state billing <<< "$HEALTH"
+  case $state in
+    signedIn)
+      case $billing in
+        subscription) say 'Claude Code is signed in with a subscription.' ;;
+        apiKey) say 'Claude Code is signed in with an API key. Its use is billed separately, not to a subscription.' ;;
+        *) say 'Claude Code is signed in, but SidePiper cannot tell how it is billed. To see more: claude auth status' ;;
+      esac
+      ;;
+    signedOut) say 'Claude Code is installed, but not signed in. Sign in with: claude auth login' ;;
+    notInstalled) say "Claude Code is not at $CLAUDE any more. Install it again. If it is in another place then, also run the installer of SidePiper again: bash install.sh" ;;
+    *) say 'SidePiper could not find out whether Claude Code is signed in. To see what it says: claude auth status' ;;
+  esac
+}

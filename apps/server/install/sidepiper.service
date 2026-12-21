@@ -1,0 +1,49 @@
+# The SidePiper service. The installer fills in the names between @ signs, and an update replaces this file.
+
+[Unit]
+Description=SidePiper server
+After=network.target
+# Never gives up for good after many crashes. The pauses between them get longer instead.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=@OWNER@
+WorkingDirectory=@HOME@
+ExecStart=@NODE@ /opt/sidepiper/@BUILD@/sidepiper-server.mjs
+
+# Everything the service is told. It doesn't see the settings of the owner's shell, so an API key there can't cause costs.
+Environment=SIDEPIPER_PORT=@PORT@ SIDEPIPER_DATA=@HOME@/.sidepiper SIDEPIPER_CLAUDE=@CLAUDE@
+Environment=PATH=@NODE_FOLDER@:/usr/local/bin:/usr/bin:/bin
+# The owner updates Claude Code, so that it doesn't change by itself.
+Environment=DISABLE_AUTOUPDATER=1
+
+# Comes back after a crash, but not after 78: that is a problem only the owner can fix, such as a damaged access key.
+Restart=always
+RestartPreventExitStatus=78
+RestartSec=2
+RestartSteps=5
+RestartMaxDelaySec=60
+
+# Asked to stop, SidePiper ends every Claude itself. Whatever is left after that, or after a crash, is ended by systemd.
+KillMode=mixed
+TimeoutStopSec=20
+
+# If one Claude uses up the memory, only that one ends.
+OOMPolicy=continue
+
+# It can't become root, and can write only in the owner's home folder. Claude Code keeps its own files there.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=@HOME@
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

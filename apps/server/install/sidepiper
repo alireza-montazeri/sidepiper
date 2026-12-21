@@ -1,0 +1,131 @@
+#!/bin/bash
+# The owner's command for SidePiper on this server. "sidepiper help" lists what it can do.
+set -euo pipefail
+
+HERE=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+# shellcheck source=common.sh
+. "$HERE/common.sh"
+
+HELP='Usage: sidepiper <command>
+
+  status             Shows whether SidePiper runs, and whether Claude Code is signed in
+  log                Shows the last messages of SidePiper
+  key                Shows the access key. Keep it secret
+  key --new          Replaces the access key. Every computer then has to enter the new one
+  restart            Stops SidePiper and starts it again
+  update <package>   Installs another version, and goes back by itself if that does not run
+  rollback           Goes back to the version that ran before the last update
+  uninstall          Removes SidePiper, but keeps the access key and the conversations
+  uninstall --delete-data
+                     Removes those too
+
+It may ask for your password on this server, because it needs administrator rights.'
+
+main() {
+  case "${1:-help} ${2:-}" in
+    'help ' | '--help ' | '-h ') say "$HELP" && return ;;
+    'status ' | 'log ' | 'key ' | 'key --new' | 'restart ' | 'rollback ' | 'uninstall ' | 'uninstall --delete-data' | 'update '?*) ;;
+    'update ') fail 'Name the package too. For example: sidepiper update sidepiper-server-0.2.0.tar.gz' ;;
+    *) fail "SidePiper has no such command. To see what there is: sidepiper help" ;;
+  esac
+  # The same with and without sudo. Root is needed for the service, and what belongs to the owner is done as the owner.
+  [ "$(id -u)" = 0 ] || exec sudo -- "$HERE/sidepiper" "$@"
+  load_settings
+
+  case "$1 ${2:-}" in
+    'status ') status ;;
+    'log ') recent_messages 100 ;;
+    'key ') server_program --show-key ;;
+    'key --new') change_key ;;
+    'restart ') restart && say 'SidePiper is running.' ;;
+    update*) update "$2" ;;
+    'rollback ') rollback ;;
+    uninstall*) uninstall "${2:-}" ;;
+  esac
+}
+
+# Runs the server's own program for something else than serving.
+server_program() { as_owner "$NODE" "$PROGRAM_DIR/current/sidepiper-server.mjs" --data "$(data_folder)" "$@"; }
+
+status() {
+  local previous
+  if systemctl is-active --quiet sidepiper && wait_for_answer; then
+    say "SidePiper $(readlink "$PROGRAM_DIR/current") is running as $OWNER, at http://127.0.0.1:$PORT on this server."
+    describe_claude
+  else
+    say 'SidePiper is not running. These are its last messages:'
+    recent_messages
+    say 'Once the problem is solved, run: sidepiper restart'
+  fi
+  previous=$(readlink "$PROGRAM_DIR/previous" || true)
+  if [ -n "$previous" ]; then say "The version before was $previous. To go back to it: sidepiper rollback"; fi
+  systemctl is-active --quiet sidepiper
+}
+
+restart() {
+  systemctl restart sidepiper || true
+  wait_for_answer || fail "SidePiper does not answer. These are its last messages:
+$(recent_messages)
+Once the problem is solved, run: sidepiper restart"
+}
+
+change_key() {
+  local key
+  say 'Every computer that uses SidePiper will have to enter the new key. Replies that are being written now will stop.'
+  confirm 'Replace the access key?' || fail 'Nothing was changed.'
+  key=$(server_program --new-key)
+  restart
+  say 'The old key no longer works. This is the new one:'
+  say "$key"
+}
+
+update() {
+  local package=$1 folder found
+  [ -f "$package" ] || fail "There is no file $package. To see what is in this folder: ls"
+  folder=$(mktemp -d)
+  # shellcheck disable=SC2064 # The name is known now, and not any more when the script ends.
+  trap "rm -rf -- '$folder'" EXIT
+  tar -xzf "$package" -C "$folder" --no-same-owner --no-same-permissions 2> /dev/null ||
+    fail 'This package is damaged or not complete. Copy it to the server again. Nothing was changed.'
+  found=("$folder"/*/)
+  if [ ${#found[@]} != 1 ] || [ ! -f "${found[0]}install.sh" ]; then
+    fail 'This is not a package of the SidePiper server. Its name starts with sidepiper-server. Nothing was changed.'
+  fi
+  verify_package "${found[0]}"
+  bash "${found[0]}install.sh" --as-root "$OWNER" "$NODE" "$CLAUDE" "$PORT"
+}
+
+rollback() {
+  local previous
+  previous=$(readlink "$PROGRAM_DIR/previous") || fail 'There is no earlier version to go back to. Nothing was changed.'
+  change_to "$previous"
+  say "SidePiper $previous is running again. Your access key and conversations are as they were."
+}
+
+uninstall() {
+  local data
+  data=$(data_folder)
+  say 'This removes SidePiper from this server. Replies that are being written now will stop.'
+  say 'Claude Code, its sign-in and its files, and Node.js stay as they are.'
+  confirm 'Remove SidePiper?' || fail 'Nothing was changed.'
+  if [ "$1" = --delete-data ]; then
+    say "This also deletes the access key and every conversation in $data. Nobody can get them back."
+    confirm 'Delete them for good?' || fail 'Nothing was changed.'
+  fi
+
+  systemctl disable --now --quiet sidepiper || true
+  rm -f -- "$UNIT" "$COMMAND"
+  systemctl daemon-reload
+  systemctl reset-failed sidepiper 2> /dev/null || true
+  rm -rf -- "$PROGRAM_DIR"
+  say 'SidePiper is removed.'
+  if [ "$1" = --delete-data ]; then
+    as_owner rm -rf -- "$data"
+    say 'The access key and the conversations are deleted.'
+  else
+    say "The access key and the conversations are still in $data. SidePiper uses them again if you install it again."
+  fi
+}
+
+main "$@"
+exit
