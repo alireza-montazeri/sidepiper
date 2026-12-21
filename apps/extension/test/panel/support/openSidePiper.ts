@@ -4,14 +4,23 @@ import { onTestFinished } from 'vitest';
 import type { LastConversation } from '../../../src/chat/chatControl';
 import type { SavedDrafts } from '../../../src/chat/drafts';
 import type { Credentials } from '../../../src/connectionControl';
-import { SidePiper, type Question } from '../../../src/sidePiper';
+import { SidePiper, type KeptByTab, type Question } from '../../../src/sidePiper';
+import type { SavedRequests } from '../../../src/workspace/openRequests';
+import type { ProjectFolder } from '../../../src/workspace/toolCallControl';
 import { fakeVsCode } from './fakeVsCode';
+
+/** What VS Code keeps for one tab. */
+export interface KeptTab {
+  conversation: LastConversation | null;
+  drafts: SavedDrafts;
+}
 
 /** What VS Code keeps for SidePiper between its starts. */
 export interface Kept {
   server: Credentials | null;
-  conversation: LastConversation | null;
-  drafts: SavedDrafts;
+  chat: KeptTab;
+  code: KeptTab;
+  openRequests: SavedRequests | null;
   /** The model chosen last, in any folder. */
   lastModel: string | null;
 }
@@ -23,6 +32,10 @@ export interface RunningSidePiper {
   readonly opened: string[];
   /** Every question VS Code was asked to show, oldest first. */
   readonly asked: Question[];
+  /** What the user was helped with, oldest first: VS Code was asked to show its dialog or page for it. */
+  readonly helped: ('openFolder' | 'manageTrust')[];
+  /** As when the user trusts the folder. */
+  changeFolder(folder: ProjectFolder): void;
   /** What the user answers to the next question. */
   answer: 'yes' | 'cancel';
   /** Stops this one, and starts SidePiper again with what it kept, as after a restart of VS Code. */
@@ -35,23 +48,38 @@ export interface RunningSidePiper {
  */
 export async function openSidePiper(
   server: { readonly url: string; readonly key: string },
-  { remembered, lastModel = null }: { remembered?: string; lastModel?: string | null } = {},
+  { remembered, rememberedCode, lastModel = null, folder }: OpenOptions = {},
 ) {
-  return start({
+  const lastUsed = (id: string | undefined) => (id === undefined ? null : { server: server.url, id });
+  const kept: Kept = {
     server: { address: server.url, key: server.key },
-    conversation: remembered === undefined ? null : { server: server.url, id: remembered },
-    drafts: {},
+    chat: { conversation: lastUsed(remembered), drafts: {} },
+    code: { conversation: lastUsed(rememberedCode), drafts: {} },
+    openRequests: null,
     lastModel,
-  });
+  };
+  return start(kept, folder);
 }
 
-async function start(kept: Kept): Promise<RunningSidePiper> {
+interface OpenOptions {
+  /** The conversation used last in Chat, and in Code. */
+  readonly remembered?: string;
+  readonly rememberedCode?: string;
+  readonly lastModel?: string | null;
+  readonly folder?: ProjectFolder;
+}
+
+async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder' }): Promise<RunningSidePiper> {
+  let folder = openedWith;
+  const helped: RunningSidePiper['helped'] = [];
   let isRunning = true;
   const opened: string[] = [];
   const asked: Question[] = [];
   const listeners = new Set<() => void>();
   const sidePiper = new SidePiper({
     project: { id: 'project-one', name: null },
+    folder: () => folder,
+    hasUnsavedChanges: () => false,
     servers: {
       lastAddress: kept.server?.address ?? '',
       load: () => Promise.resolve(kept.server),
@@ -70,16 +98,11 @@ async function start(kept: Kept): Promise<RunningSidePiper> {
         return { dispose: () => listeners.delete(listener) };
       },
     },
-    conversations: {
-      load: () => kept.conversation,
-      save(last) {
-        kept.conversation = last;
-      },
-    },
-    drafts: {
-      load: () => structuredClone(kept.drafts),
-      save(drafts) {
-        kept.drafts = structuredClone(drafts);
+    kept: { chat: keeping(kept.chat), code: keeping(kept.code) },
+    openRequests: {
+      load: () => kept.openRequests,
+      save(requests) {
+        kept.openRequests = structuredClone(requests);
       },
     },
     lastModel: {
@@ -97,6 +120,8 @@ async function start(kept: Kept): Promise<RunningSidePiper> {
       });
     },
     openLink: (url) => opened.push(url),
+    openFolder: () => helped.push('openFolder'),
+    manageTrust: () => helped.push('manageTrust'),
     onServerChange: () => undefined,
     confirm(question) {
       asked.push(question);
@@ -124,11 +149,33 @@ async function start(kept: Kept): Promise<RunningSidePiper> {
     kept,
     opened,
     asked,
+    helped,
+    changeFolder(changed) {
+      folder = changed;
+      sidePiper.folderChanged();
+    },
     answer: 'yes',
     async restart() {
       stop();
-      return start(kept);
+      return start(kept, folder);
     },
   };
   return running;
+}
+
+function keeping(tab: KeptTab): KeptByTab {
+  return {
+    conversation: {
+      load: () => tab.conversation,
+      save(last) {
+        tab.conversation = last;
+      },
+    },
+    drafts: {
+      load: () => structuredClone(tab.drafts),
+      save(drafts) {
+        tab.drafts = structuredClone(drafts);
+      },
+    },
+  };
 }

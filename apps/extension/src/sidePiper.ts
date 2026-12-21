@@ -1,21 +1,37 @@
-import type { ProjectId } from '@sidepiper/protocol';
-import { ChatControl, type ConversationMemory } from './chat/chatControl';
+import type { ComputerSystem, ProjectId, SessionMode } from '@sidepiper/protocol';
+import { ChatControl, type ConversationKind, type ConversationMemory } from './chat/chatControl';
 import type { Kept, SavedDrafts } from './chat/drafts';
 import { ConnectionControl, type ServerStore } from './connectionControl';
-import { PanelMessageSchema, type ExtensionMessage, type PanelState } from './panel/messages';
+import { PanelMessageSchema, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
+import type { SavedRequests } from './workspace/openRequests';
+import { ToolCallControl, type ToolCallControlOptions } from './workspace/toolCallControl';
+
+/** What a tab keeps for this folder between starts of VS Code. */
+export interface KeptByTab {
+  readonly conversation: ConversationMemory;
+  /** The unsent message of each conversation. */
+  readonly drafts: Kept<SavedDrafts>;
+}
 
 export interface SidePiperOptions {
   readonly project: { readonly id: ProjectId; readonly name: string | null };
+  /** The folder open in VS Code, as it is now. */
+  readonly folder: ToolCallControlOptions['folder'];
+  readonly hasUnsavedChanges: ToolCallControlOptions['hasUnsavedChanges'];
   readonly servers: ServerStore;
-  readonly conversations: ConversationMemory;
-  /** The unsent message of each conversation in this folder. */
-  readonly drafts: Kept<SavedDrafts>;
+  readonly kept: Readonly<Record<SessionMode, KeptByTab>>;
+  /** What the user has asked for in Code in this folder, and Claude hasn't finished. */
+  readonly openRequests: Kept<SavedRequests | null>;
   /** The model chosen last, in any folder. */
   readonly lastModel: Kept<string | null>;
   /** To the panel. Lost while it is hidden: it asks for everything again when it is shown. */
   readonly post: (message: ExtensionMessage) => void;
   /** Only ever gets an http or https address. VS Code shows it, and asks, before it opens a browser. */
   readonly openLink: (url: string) => void;
+  /** Lets the user choose a folder. VS Code then starts SidePiper again. */
+  readonly openFolder: () => void;
+  /** Shows the user where to trust the folder. */
+  readonly manageTrust: () => void;
   /** Whether there is a server to disconnect from changed, or may have. */
   readonly onServerChange: () => void;
   /** Asks the user before something that can't be undone. True means go ahead. */
@@ -29,16 +45,23 @@ export interface Question {
   readonly action: string;
 }
 
+/** The conversations of one tab, and what the panel hasn't been told about them yet. */
+interface Tab {
+  readonly control: ChatControl;
+  /** Entries from here on have changed. Null if none have. */
+  changedFrom: number | null;
+  isDraftChanged: boolean;
+}
+
+const SYSTEMS: Partial<Record<NodeJS.Platform, ComputerSystem>> = { win32: 'windows', darwin: 'macos', linux: 'linux' };
+
 /** Everything SidePiper does in one window, apart from what only VS Code can do. Tests run it without VS Code. */
 export class SidePiper {
   readonly #options: SidePiperOptions;
   readonly #control: ConnectionControl;
-  readonly #chat: ChatControl;
+  readonly #tabs: Readonly<Record<SessionMode, Tab>>;
+  readonly #tools: ToolCallControl;
   #isStatePending = false;
-  /** Entries from here on have changed since the panel was last told. */
-  #changedFrom: number | null = null;
-  /** The draft has changed since the panel was last told. */
-  #isDraftChanged = false;
 
   constructor(options: SidePiperOptions) {
     this.#options = options;
@@ -46,37 +69,68 @@ export class SidePiper {
       project: options.project.id,
       store: options.servers,
       onChange: () => {
-        this.#chat.useServer(this.#control.serverAddress, this.#control.isConnected, this.#control.models);
+        const { serverAddress, isConnected, models } = this.#control;
+        for (const { control } of this.#allTabs) control.useServer(serverAddress, isConnected, models);
+        this.#tools.useServer(serverAddress);
         options.onServerChange();
         this.#showState();
       },
       onEvent: (event) => {
-        this.#chat.onEvent(event);
+        for (const { control } of this.#allTabs) control.onEvent(event);
+        this.#tools.onEvent(event);
       },
       onLeave: () => {
-        this.#chat.forget();
+        for (const { control } of this.#allTabs) control.forget();
+        this.#tools.requests.clear();
       },
     });
-    this.#chat = new ChatControl({
+    this.#tools = new ToolCallControl({
       project: options.project.id,
-      memory: options.conversations,
-      drafts: options.drafts,
-      lastModel: options.lastModel,
+      folder: options.folder,
+      hasUnsavedChanges: options.hasUnsavedChanges,
+      openRequests: options.openRequests,
       request: (request) => this.#control.request(request),
-      onChange: () => {
-        this.#showState();
-      },
-      onEntries: (from) => {
-        this.#showEntries(from);
-      },
-      onDraft: () => {
-        this.#isDraftChanged = true;
-        this.#showState();
-      },
-      onPicture: (conversationId, id, picture) => {
-        this.#options.post({ type: 'picture', conversationId, id, picture });
-      },
     });
+    this.#tabs = {
+      chat: this.#newTab({ mode: 'chat' }),
+      code: this.#newTab({ mode: 'code', env: { system: SYSTEMS[process.platform] ?? 'other' } }),
+    };
+  }
+
+  #newTab(kind: ConversationKind): Tab {
+    const { project, kept, lastModel, post } = this.#options;
+    const tab: Tab = {
+      control: new ChatControl({
+        project: project.id,
+        kind,
+        memory: kept[kind.mode].conversation,
+        drafts: kept[kind.mode].drafts,
+        openRequests: kind.mode === 'code' ? this.#tools.requests : null,
+        lastModel,
+        request: (request) => this.#control.request(request),
+        onChange: () => {
+          this.#showState();
+        },
+        onEntries: (from) => {
+          tab.changedFrom = Math.min(tab.changedFrom ?? from, from);
+          this.#showState();
+        },
+        onDraft: () => {
+          tab.isDraftChanged = true;
+          this.#showState();
+        },
+        onPicture: (conversationId, id, picture) => {
+          post({ type: 'picture', conversationId, id, picture });
+        },
+      }),
+      changedFrom: null,
+      isDraftChanged: false,
+    };
+    return tab;
+  }
+
+  get #allTabs(): readonly Tab[] {
+    return [this.#tabs.chat, this.#tabs.code];
   }
 
   get serverName(): string | null {
@@ -95,7 +149,8 @@ export class SidePiper {
 
   close(): void {
     this.#control.close();
-    this.#chat.close();
+    for (const { control } of this.#allTabs) control.close();
+    this.#tools.close();
   }
 
   /** Checks what the panel says first, because the panel shows text from the network. */
@@ -118,34 +173,40 @@ export class SidePiper {
         this.#control.tryAgain();
         break;
       case 'draft':
-        this.#chat.type(data.key, data.text);
+        this.#tabs[data.mode].control.type(data.key, data.text);
         break;
       case 'attach':
-        this.#chat.attach(data.key, data.files);
+        this.#tabs[data.mode].control.attach(data.key, data.files);
         break;
       case 'detach':
-        this.#chat.detach(data.key, data.id);
+        this.#tabs[data.mode].control.detach(data.key, data.id);
         break;
       case 'loadPicture':
-        void this.#chat.loadPicture(data.conversationId, data.id);
+        void this.#tabs[data.mode].control.loadPicture(data.conversationId, data.id);
         break;
       case 'chooseModel':
-        this.#chat.chooseModel(data.key, data.model);
+        this.#tabs[data.mode].control.chooseModel(data.key, data.model);
         break;
       case 'send':
-        void this.#chat.send(data.id, data.key, data.text);
+        void this.#tabs[data.mode].control.send(data.id, data.key, data.text);
         break;
       case 'stop':
-        void this.#chat.stop();
+        void this.#tabs[data.mode].control.stop();
         break;
       case 'newConversation':
-        this.#chat.startNew();
+        this.#tabs[data.mode].control.startNew();
         break;
       case 'open':
-        this.#chat.openListed(data.id);
+        this.#tabs[data.mode].control.openListed(data.id);
         break;
       case 'delete':
-        void this.#delete(data.id);
+        void this.#delete(this.#tabs[data.mode].control, data.id);
+        break;
+      case 'openFolder':
+        this.#options.openFolder();
+        break;
+      case 'manageTrust':
+        this.#options.manageTrust();
         break;
       case 'openLink':
         this.#openLink(data.url);
@@ -154,8 +215,8 @@ export class SidePiper {
   }
 
   /** Asks first, and says what is lost and what isn't. */
-  async #delete(id: string): Promise<void> {
-    const conversation = this.#chat.find(id);
+  async #delete(control: ChatControl, id: string): Promise<void> {
+    const conversation = control.find(id);
     if (!conversation) return;
     const stops = conversation.status === 'working' ? ' Claude is still working on it, and stops.' : '';
     const isSure = await this.#options.confirm({
@@ -165,7 +226,7 @@ export class SidePiper {
         "Claude's own copy of the conversation stays on the server for up to 30 days.",
       action: 'Delete',
     });
-    if (isSure) await this.#chat.delete(id);
+    if (isSure) await control.delete(id);
   }
 
   /** Checked here again, because the panel shows what a server sent. VS Code would also open its own commands. */
@@ -176,13 +237,27 @@ export class SidePiper {
 
   /** For a panel that has just started. */
   showAll(): void {
-    this.#changedFrom = 0;
-    this.#isDraftChanged = true;
+    for (const tab of this.#allTabs) {
+      tab.changedFrom = 0;
+      tab.isDraftChanged = true;
+    }
     this.#post();
   }
 
+  /** Call when another folder is open, or the user has trusted this one. */
+  folderChanged(): void {
+    this.#showState();
+  }
+
   #state(): PanelState {
-    return { projectName: this.#options.project.name, ...this.#control.view, chat: this.#chat.view };
+    const { project, folder } = this.#options;
+    return {
+      projectName: project.name,
+      ...this.#control.view,
+      folder: folder().status,
+      chat: this.#tabs.chat.control.view,
+      code: this.#tabs.code.control.view,
+    };
   }
 
   /** A burst of changes, as when a load catches up, goes to the panel once. */
@@ -195,18 +270,19 @@ export class SidePiper {
     });
   }
 
-  #showEntries(from: number): void {
-    this.#changedFrom = Math.min(this.#changedFrom ?? from, from);
-    this.#showState();
-  }
-
   #post(): void {
-    const from = this.#changedFrom;
-    this.#changedFrom = null;
-    const loaded = this.#chat.entries;
-    const entries = from !== null && loaded ? { conversationId: loaded.conversationId, from, entries: loaded.entries.slice(from) } : null;
-    const draft = this.#isDraftChanged ? this.#chat.draft : null;
-    this.#isDraftChanged = false;
-    this.#options.post({ type: 'state', state: this.#state(), entries, draft });
+    this.#options.post({ type: 'state', state: this.#state(), changes: { chat: takeChanges(this.#tabs.chat), code: takeChanges(this.#tabs.code) } });
   }
+}
+
+/** What the panel hasn't been told yet. After this it has. */
+function takeChanges(tab: Tab): Changes {
+  const { control, changedFrom: from, isDraftChanged } = tab;
+  tab.changedFrom = null;
+  tab.isDraftChanged = false;
+  const loaded = control.entries;
+  return {
+    entries: from !== null && loaded ? { conversationId: loaded.conversationId, from, entries: loaded.entries.slice(from) } : null,
+    draft: isDraftChanged ? control.draft : null,
+  };
 }

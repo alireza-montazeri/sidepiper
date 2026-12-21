@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describePicture } from './describePicture.ts';
 import { isRunning } from './isRunning.ts';
-import type { Asked, Scenario, Step } from './scenario';
+import type { Asked, Received, Scenario, Step, ToolCall } from './scenario';
+import { connectToolServers, type ToolResult, type ToolServer } from './toolServers.ts';
 
 /** Long enough for any test. It only makes sure that a failed test leaves nothing running. */
 const LONGEST_HOLD_MS = 60_000;
@@ -18,6 +19,16 @@ const PICTURE_REFUSED = 'API Error: An image in the conversation could not be pr
 
 /** What Claude Code tells Claude when somebody stops a reply. */
 const INTERRUPTED = '[Request interrupted by user]';
+
+/** What Claude Code tells Claude about a call that was open when somebody stopped the reply. */
+const INTERRUPTED_CALL = '[Request interrupted by user for tool use]';
+
+/** A call that waits for its tool server. */
+interface OpenCall {
+  readonly server: ToolServer;
+  readonly controller: AbortController;
+  requestId?: number;
+}
 
 /**
  * Holds a conversation the way Claude Code 2.1.351 does with "--input-format stream-json". What it prints and what it
@@ -42,6 +53,11 @@ export function holdConversation(folder: string, given: readonly string[]): void
     return;
   }
 
+  // Claude Code connects to its tool servers as soon as it starts, before any message.
+  const toolServers = connectToolServers(valueOf('--mcp-config'));
+  let nextToolUse = 1;
+  const openCalls = new Set<OpenCall>();
+
   // The real program doesn't notice a second one, and both would write to the same conversation.
   const runningFile = join(folder, 'running', id);
   if (existsSync(runningFile) && isRunning(Number(readFileSync(runningFile, 'utf8')))) throw new Error('Two Claudes for one conversation.');
@@ -52,7 +68,10 @@ export function holdConversation(folder: string, given: readonly string[]): void
   if (known.at(-1)?.startsWith('user: ')) known.push('assistant: No response requested.');
   const remember = (entry: string) => {
     known.push(entry);
-    writeFileSync(memoryFile, JSON.stringify(known));
+    // In one go, because the server may end this process at any moment. Claude Code only adds lines to its file, so an
+    // end halfway doesn't cost it the conversation either.
+    writeFileSync(`${memoryFile}.new`, JSON.stringify(known));
+    renameSync(`${memoryFile}.new`, memoryFile);
   };
 
   let interrupted = false;
@@ -70,6 +89,8 @@ export function holdConversation(folder: string, given: readonly string[]): void
       } else if (readScenario(folder).ignoresInterrupts !== true) {
         print({ type: 'control_response', response: { subtype: 'success', request_id: input.request_id, response: { still_queued: [] } } });
         interrupted = isReady;
+        // Claude Code tells each tool server about each open call, then stops waiting for it.
+        if (interrupted) for (const open of openCalls) cancel(open);
       }
     },
     () => {
@@ -96,7 +117,8 @@ export function holdConversation(folder: string, given: readonly string[]): void
     }
     if (scenario.start === 'slow') await hold();
 
-    const tools = scenario.tools ?? valueOf('--tools')?.split(',') ?? [];
+    const builtIn = valueOf('--tools')?.split(',') ?? [];
+    const tools = scenario.tools ?? [...builtIn, ...(await toolServers).flatMap((server) => server.tools)];
     isReady = true;
     print({ type: 'system', subtype: 'init', session_id: id, tools, mcp_servers: [], model: valueOf('--model'), slash_commands: [], skills: [] });
     print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
@@ -173,6 +195,9 @@ export function holdConversation(folder: string, given: readonly string[]): void
       } else if ('search' in step) {
         finishText();
         search(step.search);
+      } else if ('call' in step || 'calls' in step) {
+        finishText();
+        await callTools('call' in step ? [step.call] : step.calls);
       } else if ('print' in step) {
         process.stdout.write(step.isUnended === true ? step.print : `${step.print}\n`);
       } else {
@@ -215,6 +240,60 @@ export function holdConversation(folder: string, given: readonly string[]): void
     print({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content }] }, parent_tool_use_id: null, session_id: id });
     print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
     remember(`tool: ${content}`);
+  }
+
+  /** Several calls go out at once, as Claude Code does with tools that only read. */
+  async function callTools(calls: readonly ToolCall[]): Promise<void> {
+    const servers = await toolServers;
+    const uses = calls.map((call) => ({ ...call, useId: `toolu_${String(nextToolUse++)}` }));
+    printAssistant(uses.map(({ tool, args, useId }) => ({ type: 'tool_use', id: useId, name: `mcp__${serverOf(servers, tool)?.name ?? 'unknown'}__${tool}`, input: args })));
+    finishMessage('tool_use');
+    const results = await Promise.all(uses.map((use) => callTool(servers, use)));
+    for (const [index, { tool, args, useId }] of uses.entries()) {
+      const result = results[index] ?? { text: '', isError: true };
+      print({
+        type: 'user',
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: useId, content: result.text, is_error: result.isError }] },
+        parent_tool_use_id: null,
+        session_id: id,
+      });
+      remember(`tool: ${result.text}`);
+      appendFileSync(join(folder, 'received.jsonl'), `${JSON.stringify({ sessionId: id, tool, args, ...result } satisfies Received)}\n`);
+    }
+    print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
+  }
+
+  /** What Claude Code 2.1.351 says for a tool it doesn't have, or one it may not use without asking. */
+  async function callTool(servers: readonly ToolServer[], { tool, args }: ToolCall): Promise<ToolResult> {
+    const server = serverOf(servers, tool);
+    const name = `mcp__${server?.name ?? 'sidepiper'}__${tool}`;
+    if (!server) return { text: `Error: No such tool available: ${name}`, isError: true };
+    const allowed = valueOf('--allowedTools')?.split(',') ?? [];
+    if (!allowed.includes(name) && !allowed.includes(`mcp__${server.name}`)) {
+      return { text: `Claude requested permissions to use ${name}, but you haven't granted it yet.`, isError: true };
+    }
+    const open: OpenCall = { server, controller: new AbortController() };
+    openCalls.add(open);
+    try {
+      return await server.call(tool, args, open.controller.signal, (requestId) => {
+        open.requestId = requestId;
+      });
+    } catch {
+      if (open.controller.signal.aborted) return { text: INTERRUPTED_CALL, isError: true };
+      return { text: 'Error calling tool: the connection to the tool server was lost.', isError: true };
+    } finally {
+      openCalls.delete(open);
+    }
+  }
+
+  function cancel({ server, controller, requestId }: OpenCall): void {
+    // Whether the server hears it makes no difference to Claude.
+    if (requestId !== undefined) server.cancel(requestId).catch(() => undefined);
+    controller.abort();
+  }
+
+  function serverOf(servers: readonly ToolServer[], tool: string): ToolServer | undefined {
+    return servers.find((server) => server.tools.includes(`mcp__${server.name}__${tool}`));
   }
 
   /** Without "--disable-slash-commands" the real program carries these out. Wiping the memory stands for all of them. */

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { ProjectId, ServerEvent, SessionMode, SessionSummary } from '@sidepiper/protocol';
+import type { ProjectEnvironment, ProjectId, ServerEvent, SessionMode, SessionSummary, ToolCallEvent } from '@sidepiper/protocol';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { Session } from './session';
 import { loadSessions, type SavedSession } from './sessionFile';
@@ -9,6 +9,8 @@ export interface SessionsOptions {
   readonly program: ClaudeProgram;
   readonly dataDir: string;
   readonly publish: (project: ProjectId, event: ServerEvent) => void;
+  /** Where Claude reaches the tool server, such as "http://127.0.0.1:8765". Known once the server listens. */
+  readonly toolAddress: () => string;
 }
 
 /** Every conversation on this server, the ones from before it started included. */
@@ -25,6 +27,11 @@ export class Sessions {
 
   list(project: ProjectId): SessionSummary[] {
     return [...this.#sessions.values()].filter((session) => session.project === project).map(({ record }) => record.summary);
+  }
+
+  /** Every call that waits for this project's computer, as the event that first asked for it. */
+  waitingCalls(project: ProjectId): ToolCallEvent[] {
+    return [...this.#sessions.values()].filter((session) => session.project === project).flatMap((session) => session.waitingCalls);
   }
 
   /** In this project, or on the whole server. */
@@ -44,11 +51,12 @@ export class Sessions {
     return [...this.#sessions.values()].filter((session) => session.isWorking).length;
   }
 
-  start(project: ProjectId, mode: SessionMode, model: string): Session {
+  /** Code mode needs to know about the user's computer. */
+  start(project: ProjectId, mode: SessionMode, model: string, env?: ProjectEnvironment): Session {
     const id = randomUUID();
     const now = Date.now();
     const summary: SessionSummary = { id, title: '', mode, model, status: 'idle', lastRequest: 'none', created: now, updated: now };
-    const session = this.#add({ project, session: summary, history: [], partial: '', rev: 0, knownToClaude: 'no', lostText: '' });
+    const session = this.#add({ project, session: summary, history: [], partial: '', rev: 0, knownToClaude: 'no', lostText: '', ...(env && { env }) });
     session.record.announce();
     return session;
   }
@@ -56,6 +64,11 @@ export class Sessions {
   find(project: ProjectId, id: string): Session | undefined {
     const session = this.#sessions.get(id);
     return session?.project === project ? session : undefined;
+  }
+
+  /** Only for Claude's tool server, where the conversation's own token decides, not a project. */
+  findAnywhere(id: string): Session | undefined {
+    return this.#sessions.get(id);
   }
 
   /** Everyone is told at once. Settles when Claude and the files are gone too. */
@@ -70,11 +83,12 @@ export class Sessions {
   }
 
   #add(saved: SavedSession): Session {
-    const { program, publish } = this.#options;
+    const { program, publish, toolAddress } = this.#options;
     const { id } = saved.session;
     const session = new Session({
       saved,
       program,
+      toolAddress,
       folder: join(this.#folder, id),
       publish: (event) => {
         publish(saved.project, event);

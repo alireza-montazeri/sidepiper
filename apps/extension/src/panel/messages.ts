@@ -3,7 +3,7 @@
  *
  * The panel is built for a browser, so this file can't import anything from Node.js or VS Code.
  */
-import { AttachmentSchema, HistoryItemSchema, LastRequestSchema, MAX_ATTACHMENTS, PictureTypeSchema } from '@sidepiper/protocol';
+import { AttachmentSchema, HistoryItemSchema, LastRequestSchema, MAX_ATTACHMENTS, PictureTypeSchema, SessionModeSchema } from '@sidepiper/protocol';
 import * as z from 'zod';
 
 /** What happened, and what to do about it. Never a raw error code. */
@@ -41,7 +41,7 @@ const ConnectFormSchema = z.object({
   canCancel: z.boolean(),
 });
 
-/** The conversation that the Chat tab shows. Its finished entries come in messages of their own, because they can be large. */
+/** The conversation that a tab shows. Its finished entries come in messages of their own, because they can be large. */
 const OpenConversationSchema = z.object({
   id: z.string(),
   status: z.enum(['idle', 'working']),
@@ -83,8 +83,8 @@ const ChatViewSchema = z.object({
   /** From pressing Stop until the reply has ended. */
   isStopping: z.boolean(),
   /**
-   * This folder's conversations in which something was sent, newest first. Null until the server has said which there
-   * are.
+   * This folder's conversations of this tab in which something was sent, newest first. Null until the server has said
+   * which there are.
    */
   conversations: z.array(ListedConversationSchema).nullable(),
   /** Offered by the server, the first being its default. Empty until it has said which. */
@@ -128,6 +128,9 @@ const DraftViewSchema = z.object({
   lostFiles: z.array(z.string()),
 });
 
+/** The folder open in VS Code, and why Claude can't work on it, if it can't. */
+const FolderStatusSchema = z.enum(['ready', 'noFolder', 'notLocal', 'restricted']);
+
 /**
  * All that the panel needs to draw itself. VS Code throws the panel away whenever it is hidden or moved, so anything
  * that must survive that belongs here. A new part of the panel gets its own field.
@@ -138,7 +141,9 @@ export const PanelStateSchema = z.object({
   connection: ConnectionViewSchema,
   /** Null while the user has nothing to enter. */
   connectForm: ConnectFormSchema.nullable(),
+  folder: FolderStatusSchema,
   chat: ChatViewSchema,
+  code: ChatViewSchema,
 });
 
 /**
@@ -147,16 +152,26 @@ export const PanelStateSchema = z.object({
  */
 const EntriesSchema = z.object({ conversationId: z.string(), from: z.int().min(0), entries: z.array(HistoryItemSchema) });
 
-/** From the extension to the panel. */
-export const ExtensionMessageSchema = z.discriminatedUnion('type', [
+/** What changed in one tab and can be large. */
+const ChangesSchema = z.object({
   /**
    * Entries that changed come with the state, so the panel never draws a finished reply next to the same text being
-   * written. The draft comes along when the panel starts, when another conversation opens, and when the extension changed it.
+   * written.
    */
-  z.object({ type: z.literal('state'), state: PanelStateSchema, entries: EntriesSchema.nullable(), draft: DraftViewSchema.nullable() }),
+  entries: EntriesSchema.nullable(),
+  /** Comes along when the panel starts, when another conversation opens, and when the extension changed it. */
+  draft: DraftViewSchema.nullable(),
+});
+
+/** From the extension to the panel. */
+export const ExtensionMessageSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('state'), state: PanelStateSchema, changes: z.object({ chat: ChangesSchema, code: ChangesSchema }) }),
   /** The answer to "loadPicture". Null if it couldn't be loaded, or wasn't what it should be: then its name shows instead. */
   z.object({ type: z.literal('picture'), conversationId: z.string(), id: z.string(), picture: PictureViewSchema.nullable() }),
 ]);
+
+/** Which tab's conversation it is about. Chat and Code each have their own. */
+const ofTab = { mode: SessionModeSchema };
 
 /** From the panel to the extension. */
 export const PanelMessageSchema = z.discriminatedUnion('type', [
@@ -170,22 +185,26 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   /** Starts again after SidePiper stopped trying. */
   z.object({ type: z.literal('tryAgain') }),
   /** What is typed now, in the message box of this conversation. */
-  z.object({ type: z.literal('draft'), key: z.string().max(100), text: z.string() }),
+  z.object({ type: z.literal('draft'), ...ofTab, key: z.string().max(100), text: z.string() }),
   /** Files the panel has read and checked, for the message box of this conversation. */
-  z.object({ type: z.literal('attach'), key: z.string().max(100), files: z.array(AttachmentSchema).max(MAX_ATTACHMENTS) }),
-  z.object({ type: z.literal('detach'), key: z.string().max(100), id: z.string().max(100) }),
+  z.object({ type: z.literal('attach'), ...ofTab, key: z.string().max(100), files: z.array(AttachmentSchema).max(MAX_ATTACHMENTS) }),
+  z.object({ type: z.literal('detach'), ...ofTab, key: z.string().max(100), id: z.string().max(100) }),
   /** A picture of a sent message, by its ID in the conversation's history. */
-  z.object({ type: z.literal('loadPicture'), conversationId: z.string().max(100), id: z.string().max(100) }),
+  z.object({ type: z.literal('loadPicture'), ...ofTab, conversationId: z.string().max(100), id: z.string().max(100) }),
   /** Applies from the next message of this conversation, and to new ones. */
-  z.object({ type: z.literal('chooseModel'), key: z.string().max(100), model: z.string().max(100) }),
+  z.object({ type: z.literal('chooseModel'), ...ofTab, key: z.string().max(100), model: z.string().max(100) }),
   /** The panel names each message, so that it can tell when the extension has it. */
-  z.object({ type: z.literal('send'), id: z.string().max(100), key: z.string().max(100), text: z.string() }),
-  z.object({ type: z.literal('stop') }),
-  z.object({ type: z.literal('newConversation') }),
+  z.object({ type: z.literal('send'), ...ofTab, id: z.string().max(100), key: z.string().max(100), text: z.string() }),
+  z.object({ type: z.literal('stop'), ...ofTab }),
+  z.object({ type: z.literal('newConversation'), ...ofTab }),
   /** One from the list of past conversations. */
-  z.object({ type: z.literal('open'), id: z.string().max(100) }),
+  z.object({ type: z.literal('open'), ...ofTab, id: z.string().max(100) }),
   /** The extension asks first. */
-  z.object({ type: z.literal('delete'), id: z.string().max(100) }),
+  z.object({ type: z.literal('delete'), ...ofTab, id: z.string().max(100) }),
+  /** Shows VS Code's dialog for opening a folder. */
+  z.object({ type: z.literal('openFolder') }),
+  /** Shows VS Code's page for trusting the folder. Only the user can do that. */
+  z.object({ type: z.literal('manageTrust') }),
   /** A link in one of Claude's replies. The extension checks it again before VS Code opens it. */
   z.object({ type: z.literal('openLink'), url: z.string() }),
 ]);
@@ -196,11 +215,13 @@ export type ConnectForm = z.infer<typeof ConnectFormSchema>;
 export type OpenConversation = z.infer<typeof OpenConversationSchema>;
 export type SendView = z.infer<typeof SendViewSchema>;
 export type ListedConversation = z.infer<typeof ListedConversationSchema>;
+export type FolderStatus = z.infer<typeof FolderStatusSchema>;
 export type ChatView = z.infer<typeof ChatViewSchema>;
 export type DraftView = z.infer<typeof DraftViewSchema>;
 export type DraftFile = z.infer<typeof DraftFileSchema>;
 export type PictureView = z.infer<typeof PictureViewSchema>;
 export type PanelState = z.infer<typeof PanelStateSchema>;
 export type EntriesChange = z.infer<typeof EntriesSchema>;
+export type Changes = z.infer<typeof ChangesSchema>;
 export type ExtensionMessage = z.infer<typeof ExtensionMessageSchema>;
 export type PanelMessage = z.infer<typeof PanelMessageSchema>;

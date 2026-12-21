@@ -7,7 +7,7 @@ import * as z from 'zod';
 export interface Project {
   /** Belongs to this window's workspace on this computer, so a tool call for another window never ends up here. */
   readonly id: ProjectId;
-  /** Null if no folder is open. */
+  /** Of the first folder, if several are open. Null if there is none. */
   readonly name: string | null;
 }
 
@@ -28,7 +28,7 @@ export async function openProject({ globalState, storageUri }: vscode.ExtensionC
     .update(`${await loadComputerId(globalState)}\n${workspace}`)
     .digest('hex')
     .slice(0, 32);
-  return { id, name: vscode.workspace.workspaceFolders?.find(({ uri }) => uri.scheme === 'file')?.name ?? null };
+  return { id, name: vscode.workspace.workspaceFolders?.[0]?.name ?? null };
 }
 
 /** VS Code's own machine ID won't do: without telemetry it is the same on every computer. */

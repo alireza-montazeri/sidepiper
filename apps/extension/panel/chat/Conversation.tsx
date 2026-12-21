@@ -1,8 +1,9 @@
-import type { HistoryItem } from '@sidepiper/protocol';
-import { useDeferredValue, useRef, useState } from 'react';
+import type { HistoryItem, SessionMode } from '@sidepiper/protocol';
+import { useDeferredValue, useId, useRef, useState } from 'react';
 import * as z from 'zod';
 import type { DraftView, PanelState } from '../../src/panel/messages';
-import { loadDraft, saveDraft, tell, usePanel, type PanelSnapshot } from '../host';
+import { FolderNeeded } from '../code/FolderNeeded';
+import { loadDraft, saveDraft, tell, usePanel, type TabSnapshot } from '../host';
 import { ProblemText } from '../shared/ProblemText';
 import { Composer } from './Composer';
 import { ConversationList } from './ConversationList';
@@ -17,6 +18,9 @@ import { Markdown } from './Markdown';
  */
 const DRAWN_AT_ONCE = 50_000;
 
+/** As much of DRAWN_AT_ONCE as a step counts for. It is one short line, but a conversation can have thousands. */
+const STEP_LENGTH = 100;
+
 /** The entries from `from` on are drawn. `length` is how many entries there were when that was last looked at. */
 const DrawnSchema = z.object({ conversationId: z.string(), from: z.number().int().nonnegative(), length: z.number().int().nonnegative() });
 type Drawn = z.infer<typeof DrawnSchema>;
@@ -24,31 +28,38 @@ type Drawn = z.infer<typeof DrawnSchema>;
 /** Until the extension has said otherwise. It always does with its first message. */
 const NO_DRAFT: DraftView = { key: 'new', text: '', textRevision: 0, files: [], lostFiles: [] };
 
-/**
- * The Chat tab: one conversation. Everything in it comes from the extension, which keeps it while the panel is hidden.
- *
- * @param isShown False while another tab is in front. Chat stays drawn then, but can't be measured or scrolled.
- */
-export function Conversation({ isShown = true }: { readonly isShown?: boolean }) {
-  const { state, entries, announcements, draft } = usePanel();
-  return state && <Chat state={state} entries={entries} announcements={announcements} draft={draft} isShown={isShown} />;
+interface ConversationProps {
+  /** The Chat or the Code tab. Each has conversations of its own. */
+  readonly mode?: SessionMode;
+  /** False while another tab is in front. The conversation stays drawn then, but can't be measured or scrolled. */
+  readonly isShown?: boolean;
 }
 
-interface ChatProps extends Omit<PanelSnapshot, 'state'> {
+/** One conversation. Everything in it comes from the extension, which keeps it while the panel is hidden. */
+export function Conversation({ mode = 'chat', isShown = true }: ConversationProps) {
+  const { state, [mode]: tab } = usePanel();
+  if (!state) return null;
+  if (mode === 'code' && state.folder !== 'ready') return <FolderNeeded why={state.folder} />;
+  return <Shown {...tab} mode={mode} state={state} isShown={isShown} />;
+}
+
+interface ShownProps extends TabSnapshot, Required<ConversationProps> {
   readonly state: PanelState;
-  readonly isShown: boolean;
 }
 
-function Chat({ state: { chat, connection }, entries, announcements, draft, isShown }: ChatProps) {
+function Shown({ mode, state: { [mode]: chat, connection }, entries, announcements, draft, isShown }: ShownProps) {
   const { conversation, notice } = chat;
-  const [isListOpen, setListOpen] = useState(() => loadDraft('list') === true);
+  const [isListOpen, setListOpen] = useState(() => loadDraft(`${mode}.list`) === true);
+  // Both tabs are in the page at once, so their entries can't share IDs.
+  const entryId = useId();
+  const frame = useRef<HTMLDivElement>(null);
   const listButton = useRef<HTMLButtonElement>(null);
   const toggleList = (open: boolean) => {
     setListOpen(open);
-    saveDraft('list', open);
+    saveDraft(`${mode}.list`, open);
   };
   const items = conversation && entries?.conversationId === conversation.id ? entries.items : null;
-  const { from, drawEarlier } = useDrawn(conversation && items ? { conversationId: conversation.id, items } : null);
+  const { from, drawEarlier } = useDrawn(`${mode}.drawn`, conversation && items ? { conversationId: conversation.id, items } : null);
   const writing = items ? (conversation?.partial ?? '') : '';
   // Words can arrive faster than the screen is drawn. Then React may skip the text in between. But a finished reply
   // comes with no text being written, and the old text must go at once, or the reply shows twice.
@@ -57,6 +68,7 @@ function Chat({ state: { chat, connection }, entries, announcements, draft, isSh
   // A reply can take minutes to start, and the user must see that something is happening.
   const isThinking = items !== null && conversation?.status === 'working' && partial === '';
   const { scroller, isBehind, onScroll, follow, keepPlace } = useFollowing(
+    `${mode}.scroll`,
     items && conversation ? conversation.id : null,
     `${from}:${items?.length}:${partial.length}:${isThinking}`,
     isShown && !isListOpen,
@@ -69,7 +81,7 @@ function Chat({ state: { chat, connection }, entries, announcements, draft, isSh
   };
 
   return (
-    <div className="conversation">
+    <div className="conversation" ref={frame}>
       <div className="chat-tools">
         <button
           type="button"
@@ -87,7 +99,7 @@ function Chat({ state: { chat, connection }, entries, announcements, draft, isSh
             type="button"
             className="secondary"
             onClick={() => {
-              tell({ type: 'newConversation' });
+              tell({ type: 'newConversation', mode });
             }}
           >
             New conversation
@@ -96,10 +108,11 @@ function Chat({ state: { chat, connection }, entries, announcements, draft, isSh
       </div>
       {isListOpen && (
         <ConversationList
+          mode={mode}
           onDone={(how) => {
             toggleList(false);
             // Where the user goes on: writing in the conversation they chose, or where they came from.
-            if (how === 'opened') document.querySelector<HTMLElement>('.composer textarea')?.focus();
+            if (how === 'opened') frame.current?.querySelector<HTMLElement>('.composer textarea')?.focus();
             else listButton.current?.focus();
           }}
         />
@@ -113,7 +126,7 @@ function Chat({ state: { chat, connection }, entries, announcements, draft, isSh
         {/* Focusable, so that the keyboard can scroll it. */}
         <div className="entries" role="region" aria-label="Conversation" tabIndex={0} ref={scroller} onScroll={onScroll}>
           {!conversation ? (
-            <Welcome />
+            <Welcome mode={mode} />
           ) : items ? (
             <>
               {from > 0 && (
@@ -122,7 +135,7 @@ function Chat({ state: { chat, connection }, entries, announcements, draft, isSh
                 </button>
               )}
               {items.slice(from).map((item, index) => (
-                <Entry key={from + index} item={item} id={`entry-${from + index}`} conversationId={conversation.id} />
+                <Entry key={from + index} item={item} id={`${entryId}-${from + index}`} mode={mode} conversationId={conversation.id} />
               ))}
             </>
           ) : (
@@ -152,7 +165,7 @@ function Chat({ state: { chat, connection }, entries, announcements, draft, isSh
         ))}
       </div>
       <div className="composer-frame" hidden={isListOpen}>
-        <Composer key={(draft ?? NO_DRAFT).key} chat={chat} draft={draft ?? NO_DRAFT} isConnected={connection.status === 'connected'} onSend={follow} />
+        <Composer key={(draft ?? NO_DRAFT).key} mode={mode} chat={chat} draft={draft ?? NO_DRAFT} isConnected={connection.status === 'connected'} onSend={follow} />
       </div>
     </div>
   );
@@ -162,8 +175,8 @@ function Chat({ state: { chat, connection }, entries, announcements, draft, isSh
  * Which entries are drawn. Those on screen stay there as new ones arrive, but at least the newest are drawn, also when the
  * history comes back shorter. When more arrive at once than is drawn at first, as after a reconnect, only the newest are.
  */
-function useDrawn(shown: { readonly conversationId: string; readonly items: readonly HistoryItem[] } | null) {
-  const [drawn, setDrawn] = useState<Drawn | null>(() => DrawnSchema.nullable().catch(null).parse(loadDraft('drawn') ?? null));
+function useDrawn(saveAs: string, shown: { readonly conversationId: string; readonly items: readonly HistoryItem[] } | null) {
+  const [drawn, setDrawn] = useState<Drawn | null>(() => DrawnSchema.nullable().catch(null).parse(loadDraft(saveAs) ?? null));
   if (!shown) return { from: 0, drawEarlier: () => 0 };
   const { conversationId, items } = shown;
   const newest = startOfNewest(items, items.length);
@@ -176,7 +189,7 @@ function useDrawn(shown: { readonly conversationId: string; readonly items: read
   const drawEarlier = () => {
     const earlier = { conversationId, from: startOfNewest(items, from), length: items.length };
     setDrawn(earlier);
-    saveDraft('drawn', earlier satisfies Drawn);
+    saveDraft(saveAs, earlier satisfies Drawn);
     return earlier.from;
   };
   return { from, drawEarlier };
@@ -187,18 +200,24 @@ function startOfNewest(items: readonly HistoryItem[], end: number): number {
   let start = end;
   let characters = 0;
   while (start > 0) {
-    characters += items[start - 1]?.text.length ?? 0;
+    characters += lengthOf(items[start - 1]);
     if (characters > DRAWN_AT_ONCE && start < end) break;
     start -= 1;
   }
   return start;
 }
 
+function lengthOf(item: HistoryItem | undefined): number {
+  if (!item) return 0;
+  return item.kind === 'step' ? STEP_LENGTH : item.text.length;
+}
+
 /** The reply that Claude is writing right now. */
 function Writing({ text }: { readonly text: string }) {
+  const id = useId();
   return (
-    <article className="entry assistant" aria-labelledby="entry-writing" aria-busy="true">
-      <p id="entry-writing" className="speaker">
+    <article className="entry assistant" aria-labelledby={id} aria-busy="true">
+      <p id={id} className="speaker">
         Claude
       </p>
       <div className="text">
@@ -208,11 +227,20 @@ function Writing({ text }: { readonly text: string }) {
   );
 }
 
-function Welcome() {
+const WELCOMES: Record<SessionMode, { readonly title: string; readonly text: string }> = {
+  chat: { title: 'Ask Claude anything', text: "Claude can search the web. In Chat, it doesn't see the files of your project." },
+  code: {
+    title: 'Ask Claude about your project',
+    text: "Claude can read the files of the folder you have open, except those that usually hold passwords or keys. It can't change anything yet.",
+  },
+};
+
+function Welcome({ mode }: { readonly mode: SessionMode }) {
+  const { title, text } = WELCOMES[mode];
   return (
     <div className="welcome">
-      <h2>Ask Claude anything</h2>
-      <p>Claude can search the web. In Chat, it doesn't see the files of your project.</p>
+      <h2>{title}</h2>
+      <p>{text}</p>
       <p>Enter sends your message. Shift+Enter starts a new line.</p>
     </div>
   );

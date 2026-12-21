@@ -1,6 +1,6 @@
 import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ErrorAnswerSchema, HealthSchema } from '@sidepiper/protocol';
+import { ErrorAnswerSchema, HealthSchema, PROTOCOL_VERSION } from '@sidepiper/protocol';
 import { expect, test } from 'vitest';
 import { captureOutput } from './support/captureOutput';
 import { bearer, send } from './support/send';
@@ -12,7 +12,7 @@ test('the key in the key file opens the server', async () => {
   const answer = await send(server.url, '/v1/health', { headers: bearer(server.key) });
 
   expect(answer.status).toBe(200);
-  expect(HealthSchema.parse(JSON.parse(answer.body))).toMatchObject({ name: 'sidepiper', protocol: 1 });
+  expect(HealthSchema.parse(JSON.parse(answer.body))).toMatchObject({ name: 'sidepiper', protocol: PROTOCOL_VERSION });
 });
 
 test('without the right key, every /v1 address gives the same refusal', async () => {

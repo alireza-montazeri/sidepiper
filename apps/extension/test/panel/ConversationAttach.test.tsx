@@ -107,3 +107,31 @@ test('files can be dropped on the message box, and a folder is refused with what
   expect(screen.getByText(/hold Shift/i)).toBeDefined();
   expect(fakeVsCode.told.filter(({ type }) => type === 'attach')).toHaveLength(1);
 });
+
+test('a file that usually holds passwords is attached with a warning, which stays until it is removed', async () => {
+  const user = userEvent.setup();
+  await openEmpty();
+  const warning = () => screen.getByRole('status', { name: 'Warning' }).textContent;
+
+  await user.upload(attachInput(), [textFile('notes.txt', 'Buy milk')]);
+  await until(() => attached().length === 1);
+  expect(warning()).toBe('');
+
+  await user.upload(attachInput(), [textFile('.env', 'KEY=1')]);
+  await until(() => attached().length === 2);
+  expect(warning()).toMatch(/^\.env usually holds passwords or keys\..*Claude and your server get it.*Remove it/);
+  await user.upload(attachInput(), [textFile('id_rsa', 'KEY')]);
+  await until(() => attached().length === 3);
+  expect(warning()).toMatch(/^\.env and id_rsa usually hold passwords or keys\..*Remove them/);
+  cleanup();
+  render(<Conversation />);
+  await until(() => attached().length === 3);
+  expect(warning(), 'also when the panel is drawn again').toMatch(/^\.env and id_rsa/);
+  await user.type(messageBox(), 'What is wrong here?');
+  expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled'), 'the user may mean it').toBe('false');
+
+  await user.click(screen.getByRole('button', { name: 'Remove .env' }));
+  await user.click(screen.getByRole('button', { name: 'Remove id_rsa' }));
+  await until(() => attached().length === 1);
+  expect(warning()).toBe('');
+});

@@ -1,14 +1,14 @@
-import { MAX_TEXT_BYTES } from '@sidepiper/protocol';
-import { useRef, useState } from 'react';
-import type { ChatView, DraftView, Problem } from '../../src/panel/messages';
+import { MAX_TEXT_BYTES, type SessionMode } from '@sidepiper/protocol';
+import { useId, useRef, useState } from 'react';
+import type { ChatView, DraftFile, DraftView, Problem } from '../../src/panel/messages';
+import { blockedReason } from '../../src/workspace/blockedFiles';
 import { tell } from '../host';
 import { ErrorIcon } from '../shared/icons';
 import { ProblemText } from '../shared/ProblemText';
+import { Warning } from '../shared/Warning';
 import { AttachedFiles } from './AttachedFiles';
 import { listed, readFiles, type Picked } from './attachments';
 import { describeModel, nameModel } from './models';
-
-const PROBLEM_ID = 'message-problem';
 
 const TOO_LONG: Problem = {
   summary: 'This message is too long.',
@@ -19,6 +19,7 @@ const TOO_LONG: Problem = {
 const LABELS = { send: 'Send', sending: 'Sending…', stop: 'Stop', stopping: 'Stopping…' };
 
 interface ComposerProps {
+  readonly mode: SessionMode;
   readonly chat: ChatView;
   /** Of the open conversation. Give the Composer its key, so that another conversation gets a Composer of its own. */
   readonly draft: DraftView;
@@ -31,7 +32,7 @@ interface ComposerProps {
  * The message box of one conversation. The extension keeps what is typed until the server has accepted it, also while
  * the panel is hidden and while another conversation is open.
  */
-export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
+export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerProps) {
   const [text, setText] = useState(draft.text);
   const [textRevision, setTextRevision] = useState(draft.textRevision);
   /** A message that the extension hasn't mentioned yet. Until then it may not have read it. */
@@ -42,6 +43,8 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
   const [filesSaid, setFilesSaid] = useState('');
   /** What is being done to files that are being attached. Null when nothing is. */
   const [progress, setProgress] = useState<string | null>(null);
+  const problemId = useId();
+  const dropHintId = useId();
   const box = useRef<HTMLTextAreaElement>(null);
 
   if (draft.textRevision !== textRevision) {
@@ -61,10 +64,10 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
     if (!canSend) return;
     const id = crypto.randomUUID();
     setUnheardId(id);
-    tell({ type: 'send', id, key: draft.key, text });
+    tell({ type: 'send', mode, id, key: draft.key, text });
     onSend();
   };
-  const mode = isSending ? 'sending' : isWorking ? (chat.isStopping ? 'stopping' : 'stop') : 'send';
+  const action = isSending ? 'sending' : isWorking ? (chat.isStopping ? 'stopping' : 'stop') : 'send';
   const sendProblem = isTooLong ? TOO_LONG : chat.send?.status === 'failed' ? chat.send.problem : null;
   const problems = [...refusals, ...(sendProblem ? [sendProblem] : [])];
 
@@ -80,7 +83,7 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
     setProgress(null);
     setRefusals(read.problems);
     if (read.files.length === 0) return;
-    tell({ type: 'attach', key: draft.key, files: read.files });
+    tell({ type: 'attach', mode, key: draft.key, files: read.files });
     setFilesSaid(`Added ${listed(read.files.map(({ name }) => name))}.`);
   };
 
@@ -103,7 +106,7 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
       }}
     >
       {/* Always there, because a screen reader only announces what changes inside it. */}
-      <div id={PROBLEM_ID} role="alert">
+      <div id={problemId} role="alert">
         {problems.length > 0 && (
           <>
             <ErrorIcon />
@@ -121,12 +124,13 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
           isSending
             ? null
             : (file) => {
-                tell({ type: 'detach', key: draft.key, id: file.id });
+                tell({ type: 'detach', mode, key: draft.key, id: file.id });
                 setFilesSaid(`Removed ${file.name}.`);
               }
         }
         afterLast={() => box.current?.focus()}
       />
+      <SecretsWarning files={files} />
       <div className={progress === null ? 'visually-hidden' : 'composer-progress'} role="status" aria-label="Files">
         {progress ?? filesSaid}
       </div>
@@ -141,10 +145,10 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
         rows={2}
         spellCheck
         aria-invalid={isTooLong}
-        aria-describedby={problems.length > 0 ? PROBLEM_ID : undefined}
+        aria-describedby={problems.length > 0 ? problemId : undefined}
         onChange={(event) => {
           setText(event.target.value);
-          tell({ type: 'draft', key: draft.key, text: event.target.value });
+          tell({ type: 'draft', mode, key: draft.key, text: event.target.value });
         }}
         onPaste={(event) => {
           // Excel and Word put a picture of what was copied next to its text, and the text is what the user wants.
@@ -167,7 +171,7 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
             multiple
             className="visually-hidden"
             aria-label="Attach files"
-            aria-describedby="drop-hint"
+            aria-describedby={dropHintId}
             disabled={isSending || isPreparing}
             onChange={(event) => {
               const picked = Array.from(event.target.files ?? [], (file) => ({ file, isFolder: false }));
@@ -178,22 +182,22 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
           />
           Attach
         </label>
-        <ModelPicker chat={chat} draftKey={draft.key} isSending={isSending} />
+        <ModelPicker mode={mode} chat={chat} draftKey={draft.key} isSending={isSending} />
         {/* Not "disabled", which would take the keyboard focus away. */}
         <button
           type="button"
           className="main-action"
-          aria-disabled={mode === 'send' ? !canSend : mode !== 'stop'}
+          aria-disabled={action === 'send' ? !canSend : action !== 'stop'}
           onClick={(event) => {
-            if (mode === 'send') send();
+            if (action === 'send') send();
             // Stop takes the place of Send at once, so the second click of a double click on Send lands here.
-            else if (mode === 'stop' && event.detail < 2) tell({ type: 'stop' });
+            else if (action === 'stop' && event.detail < 2) tell({ type: 'stop', mode });
           }}
         >
-          {LABELS[mode]}
+          {LABELS[action]}
         </button>
       </div>
-      <p id="drop-hint" className="composer-hint">
+      <p id={dropHintId} className="composer-hint">
         To drop files here, hold Shift.
       </p>
       {draft.lostFiles.length > 0 && (
@@ -214,14 +218,34 @@ export function Composer({ chat, draft, isConnected, onSend }: ComposerProps) {
   );
 }
 
+/** Claude may not read such a file by itself, but the user may attach it. By mistake is easily done. */
+function SecretsWarning({ files }: { readonly files: readonly DraftFile[] }) {
+  const names = files.filter(({ name }) => blockedReason(name) !== null).map(({ name }) => name);
+  const [holds, it] = names.length === 1 ? ['holds', 'it'] : ['hold', 'them'];
+  return (
+    // Always there, because a screen reader only announces what changes inside it.
+    <div role="status" aria-label="Warning">
+      {names.length > 0 && (
+        <Warning>
+          <p>
+            {listed(names)} usually {holds} passwords or keys. When you send your message, Claude and your server get {it} too. Remove {it} unless
+            you want that.
+          </p>
+        </Warning>
+      )}
+    </div>
+  );
+}
+
 interface ModelPickerProps {
+  readonly mode: SessionMode;
   readonly chat: ChatView;
   readonly draftKey: string;
   readonly isSending: boolean;
 }
 
 /** Applies from the next message, so the reply being written goes on with the model it has. */
-function ModelPicker({ chat: { models, model }, draftKey, isSending }: ModelPickerProps) {
+function ModelPicker({ mode, chat: { models, model }, draftKey, isSending }: ModelPickerProps) {
   // One the server doesn't offer can't be chosen again, but a conversation may still have it.
   const offered = model === null || models.includes(model) ? models : [...models, model];
   return (
@@ -230,7 +254,7 @@ function ModelPicker({ chat: { models, model }, draftKey, isSending }: ModelPick
       value={model ?? ''}
       disabled={model === null || isSending}
       onChange={(event) => {
-        tell({ type: 'chooseModel', key: draftKey, model: event.target.value });
+        tell({ type: 'chooseModel', mode, key: draftKey, model: event.target.value });
       }}
     >
       {offered.map((name) => (

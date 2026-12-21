@@ -1,19 +1,30 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Attached, HistoryItem, PictureAnswer, ProjectId } from '@sidepiper/protocol';
+import type { Attached, HistoryItem, PictureAnswer, ProjectEnvironment, ProjectId, ServerEvent, ToolCallEvent, ToolName } from '@sidepiper/protocol';
 import type { ClaudeOutput } from '../claude/claudeOutput';
 import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
-import { CHAT_TOOLS } from '../claude/conversationArguments';
-import { FORGOTTEN, inPlainWords, LOST_CLAUDE, STOPPED, UNREADABLE, unexpectedTools } from './problems';
+import { compareTools, toolServerConfig } from '../claude/conversationArguments';
+import { stepStatusOf, targetOf, ToolCalls, type ToolOutcome } from '../tools/toolCalls';
+import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, STOPPED, UNREADABLE, unexpectedTools } from './problems';
 import type { Message, MessageFile } from './message';
 import { reasonOf } from './sessionFile';
 import { SessionRecord, type SessionRecordOptions } from './sessionRecord';
 
 export interface SessionOptions extends SessionRecordOptions {
   readonly program: ClaudeProgram;
+  /** Where Claude reaches the tool server, such as "http://127.0.0.1:8765". */
+  readonly toolAddress: () => string;
+}
+
+/** A call as Claude made it, after the server checked it. */
+export interface NewCall {
+  /** The number Claude gave the call. */
+  readonly requestId: string | number;
+  readonly tool: ToolName;
+  readonly args: Readonly<Record<string, unknown>>;
 }
 
 /** An idle Claude needs about 100 MB. */
@@ -45,12 +56,21 @@ const CLAUDE_TEMPORARY = 'tmp';
 /** What Claude Code says when it was started the wrong way, in either direction. */
 const WRONG_START = /No conversation found with session ID|Session ID \S+ is already in use/;
 
+/** For Claude, which normally no longer waits for it. */
+const STOPPED_CALL: ToolOutcome = { text: 'The user stopped this before it was done.', isError: true };
+
 /** One conversation, and the Claude that takes part in it. */
 export class Session {
   readonly project: ProjectId;
   readonly record: SessionRecord;
   readonly #program: ClaudeProgram;
   readonly #folder: string;
+  readonly #toolAddress: () => string;
+  readonly #publish: (event: ServerEvent) => void;
+  readonly #env: ProjectEnvironment | undefined;
+  readonly #calls = new ToolCalls();
+  /** The token that opens the tool server, for the Claude it was made for. Hashed, so that comparing takes the same time. */
+  #toolAccess: { readonly claude: ClaudeProcess; readonly tokenHash: Buffer } | null = null;
   /** The one that takes part. Null if none does, or if it is being ended. */
   #claude: ClaudeProcess | null = null;
   /** The one that was started last. It may still be ending. */
@@ -63,6 +83,9 @@ export class Session {
     this.record = new SessionRecord(options);
     this.#program = options.program;
     this.#folder = options.folder;
+    this.#toolAddress = options.toolAddress;
+    this.#publish = options.publish;
+    this.#env = options.saved.env;
     // The server stopped in the middle of a reply, and Claude stopped with it.
     if (this.isWorking) this.record.endRequest('failed');
   }
@@ -79,6 +102,47 @@ export class Session {
     this.record.beginRequest(message.text, this.#keep(message.files), model);
     if (this.#claude) this.#claude.send(message, this.record.lostText);
     else void this.#start(request);
+  }
+
+  /** Only the token of the Claude that takes part now opens the tool server. */
+  acceptsToken(token: string): boolean {
+    const access = this.#toolAccess;
+    if (access?.claude !== this.#claude) return false;
+    return timingSafeEqual(hash(token), access.tokenHash);
+  }
+
+  /** Oldest first, as the events that asked for them. */
+  get waitingCalls(): ToolCallEvent[] {
+    const sessionId = this.record.summary.id;
+    return this.#calls.waiting.map(({ callId, tool, args }) => ({ type: 'tool_call', sessionId, callId, tool, args }));
+  }
+
+  /** Goes to the user's computer as an event, and waits however long it takes. The step in the history says what it is about. */
+  callTool({ requestId, tool, args }: NewCall, answer: (outcome: ToolOutcome) => void): void {
+    // Claude made this call before it learned that the user stopped the reply.
+    if (!this.#request || this.#request.waiting.length > 0) {
+      answer(STOPPED_CALL);
+      return;
+    }
+    const callId = randomUUID();
+    const step = this.record.addStep(tool, targetOf(args));
+    this.#calls.add({ callId, requestId, tool, args, step, answer });
+    this.#publish({ type: 'tool_call', sessionId: this.record.summary.id, callId, tool, args });
+  }
+
+  /** False if no such call waits, and then nothing has changed. */
+  answerCall(callId: string, outcome: ToolOutcome): boolean {
+    const call = this.#calls.take(callId);
+    if (!call) return false;
+    this.record.endStep(call.step, stepStatusOf(outcome));
+    call.answer(outcome);
+    return true;
+  }
+
+  /** Claude no longer waits for the call it gave this number. Changes nothing if it has ended already. */
+  cancelCall(requestId: string | number): void {
+    const call = this.#calls.waiting.find((waiting) => waiting.requestId === requestId);
+    if (call) this.#stopCall(call.callId);
   }
 
   /** Undefined if this conversation has no such picture, or it can't be read. */
@@ -148,6 +212,20 @@ export class Session {
     });
   }
 
+  /** The user's computer is told, because it may still be working on the call or waiting to be asked again. */
+  #stopCall(callId: string): void {
+    const call = this.#calls.take(callId);
+    if (!call) return;
+    this.record.endStep(call.step, 'stopped');
+    this.#publish({ type: 'tool_cancel', sessionId: this.record.summary.id, callId });
+    call.answer(STOPPED_CALL);
+  }
+
+  /** With the reply over, nobody waits for these any more. */
+  #stopCalls(): void {
+    for (const { callId } of this.#calls.waiting) this.#stopCall(callId);
+  }
+
   /** Nothing that Claude is still doing counts any more. Settles when it has ended. */
   async #abandon(): Promise<void> {
     clearTimeout(this.#idleTimer);
@@ -188,15 +266,35 @@ export class Session {
     try {
       mkdirSync(cwd, { recursive: true, mode: 0o700 });
       mkdirSync(temporary, { recursive: true, mode: 0o700 });
-      const claude = new ClaudeProcess(this.#program, { id, model, isKnown: this.record.knownToClaude !== 'no' }, { cwd, temporary }, (output) => {
+      const tools = this.#prepareTools();
+      const start = { id, model, isKnown: this.record.knownToClaude !== 'no', ...(tools && { code: tools.code }) };
+      const claude = new ClaudeProcess(this.#program, start, { cwd, temporary }, (output) => {
         // One that was ended can still have something to say.
         if (claude === this.#claude) this.#onOutput(output);
       });
+      if (tools) {
+        this.#toolAccess = { claude, tokenHash: hash(tools.token) };
+        void claude.gone.then(() => rm(tools.code.configFile, { force: true }));
+      }
       return claude;
     } catch (error) {
       this.#onLost('notStarted', reasonOf(error));
       return undefined;
     }
+  }
+
+  /**
+   * In Code mode, a new token for each start of Claude, in a file only the owner can read. Each file has its own name,
+   * because the one of the Claude before is removed only once that one has gone.
+   */
+  #prepareTools(): { code: { configFile: string; env: ProjectEnvironment }; token: string } | undefined {
+    const env = this.#env;
+    if (this.record.summary.mode !== 'code' || !env) return undefined;
+    const token = randomBytes(32).toString('base64url');
+    const configFile = join(this.#folder, `tools-${randomUUID()}.json`);
+    const config = toolServerConfig(`${this.#toolAddress()}/mcp/${this.record.summary.id}`, token);
+    writeFileSync(configFile, JSON.stringify(config), { mode: 0o600, flush: true });
+    return { code: { configFile, env }, token };
   }
 
   /** It ended without being asked to. With nothing to do that doesn't matter: the next message starts another one. */
@@ -228,6 +326,7 @@ export class Session {
   }
 
   #end(how: 'completed' | 'stopped' | 'failed', lastItem?: HistoryItem): void {
+    this.#stopCalls();
     this.record.endRequest(how, lastItem);
     this.#finishRequest();
     if (!this.#claude) return;
@@ -263,9 +362,14 @@ export class Session {
     switch (output.type) {
       case 'ready': {
         request.isReady = true;
-        const unexpected = output.tools.filter((tool) => !CHAT_TOOLS.includes(tool));
+        const { missing, unexpected } = compareTools(this.record.summary.mode, output.tools);
         if (unexpected.length > 0) this.#fail(unexpectedTools(unexpected));
-        else if (request.waiting.length > 0) this.#claude?.interrupt();
+        else if (missing.length > 0) {
+          console.warn(
+            `Claude started without SidePiper's tools (${missing.join(', ')}) in conversation ${this.record.summary.id}. Check that programs on this computer can reach ${this.#toolAddress()}, and that Claude Code isn't too new for this version of SidePiper.`,
+          );
+          this.#fail(missingTools(missing));
+        } else if (request.waiting.length > 0) this.#claude?.interrupt();
         break;
       }
       case 'begin':
@@ -297,4 +401,8 @@ export class Session {
         break;
     }
   }
+}
+
+function hash(text: string): Buffer {
+  return createHash('sha256').update(text).digest();
 }

@@ -1,12 +1,12 @@
-import type { HistoryItem } from '@sidepiper/protocol';
+import type { HistoryItem, SessionMode } from '@sidepiper/protocol';
 import { useEffect, useSyncExternalStore } from 'react';
 import * as z from 'zod';
 import { plainText } from './chat/readMarkdown';
 import {
   ExtensionMessageSchema,
+  type Changes,
   type DraftView,
   type EntriesChange,
-  type ExtensionMessage,
   type PanelMessage,
   type PanelState,
   type PictureView,
@@ -40,10 +40,9 @@ export interface Announcement {
   readonly text: string;
 }
 
-/** What the extension has said since the panel started. */
-export interface PanelSnapshot {
-  readonly state: PanelState | null;
-  /** Of the conversation the Chat tab shows, or of the one before while the next one loads. */
+/** What the extension has said about the conversations of one tab since the panel started. */
+export interface TabSnapshot {
+  /** Of the conversation the tab shows, or of the one before while the next one loads. */
   readonly entries: Entries | null;
   /** The newest last. Only the latest few are kept, because a screen reader only says what is added. */
   readonly announcements: readonly Announcement[];
@@ -51,7 +50,15 @@ export interface PanelSnapshot {
   readonly draft: DraftView | null;
 }
 
-const NOTHING_YET: PanelSnapshot = { state: null, entries: null, announcements: [], draft: null };
+/** What the extension has said since the panel started. */
+export interface PanelSnapshot {
+  readonly state: PanelState | null;
+  readonly chat: TabSnapshot;
+  readonly code: TabSnapshot;
+}
+
+const NOTHING_IN_TAB: TabSnapshot = { entries: null, announcements: [], draft: null };
+const NOTHING_YET: PanelSnapshot = { state: null, chat: NOTHING_IN_TAB, code: NOTHING_IN_TAB };
 const ANNOUNCEMENTS_KEPT = 5;
 let lastAnnouncement = 0;
 
@@ -70,8 +77,10 @@ const pictures = new Map<string, PictureState>();
 function receive({ data }: MessageEvent<unknown>): void {
   const message = ExtensionMessageSchema.safeParse(data);
   if (!message.success) return;
-  if (message.data.type === 'state') snapshot = apply(snapshot, message.data);
-  else pictures.set(message.data.id, message.data.picture ? { status: 'shown', ...message.data.picture } : FAILED);
+  if (message.data.type === 'state') {
+    const { state, changes } = message.data;
+    snapshot = { state, chat: apply(snapshot.chat, changes.chat), code: apply(snapshot.code, changes.code) };
+  } else pictures.set(message.data.id, message.data.picture ? { status: 'shown', ...message.data.picture } : FAILED);
   for (const listener of listeners) listener();
 }
 
@@ -95,13 +104,13 @@ function subscribe(listener: () => void): () => void {
 }
 
 /** Asks the extension for the picture the first time it is needed. Only a part of the panel that uses usePanel may use this. */
-export function usePicture(conversationId: string, id: string): PictureState {
+export function usePicture(mode: SessionMode, conversationId: string, id: string): PictureState {
   const picture = useSyncExternalStore(subscribe, () => pictures.get(id) ?? LOADING);
   useEffect(() => {
     if (pictures.has(id)) return;
     pictures.set(id, LOADING);
-    tell({ type: 'loadPicture', conversationId, id });
-  }, [conversationId, id]);
+    tell({ type: 'loadPicture', mode, conversationId, id });
+  }, [mode, conversationId, id]);
   return picture;
 }
 
@@ -109,12 +118,12 @@ export function usePanel(): PanelSnapshot {
   return useSyncExternalStore(subscribe, () => snapshot);
 }
 
-function apply(current: PanelSnapshot, message: Extract<ExtensionMessage, { type: 'state' }>): PanelSnapshot {
-  const withState = { ...current, state: message.state, draft: message.draft ?? current.draft };
-  return message.entries ? withEntries(withState, message.entries) : withState;
+function apply(current: TabSnapshot, { entries, draft }: Changes): TabSnapshot {
+  const withDraft = draft ? { ...current, draft } : current;
+  return entries ? withEntries(withDraft, entries) : withDraft;
 }
 
-function withEntries(current: PanelSnapshot, { conversationId, from, entries }: EntriesChange): PanelSnapshot {
+function withEntries(current: TabSnapshot, { conversationId, from, entries }: EntriesChange): TabSnapshot {
   const known = current.entries?.conversationId === conversationId ? current.entries.items : null;
   // What was there when the conversation opened, or when the panel was drawn again, is old.
   if (!known) return from === 0 ? { ...current, entries: { conversationId, items: entries } } : current;
@@ -136,23 +145,28 @@ function newestSpoken(items: readonly HistoryItem[], from: number): Announcement
   let first = items.length;
   for (let spokenCount = 0; first > from && spokenCount < ANNOUNCEMENTS_KEPT; ) {
     first -= 1;
-    if (items[first]?.kind !== 'user') spokenCount += 1;
+    if (!isSilent(items[first])) spokenCount += 1;
   }
   return items.slice(first).flatMap(spoken);
 }
 
-/** What the user wrote is not read back to them. */
-function spoken({ kind, text }: HistoryItem): Announcement[] {
+/** What the user wrote is not read back to them. Steps are many, and Claude's own words tell what came of them. */
+function isSilent(item: HistoryItem | undefined): boolean {
+  return item?.kind === 'user' || item?.kind === 'step';
+}
+
+function spoken(item: HistoryItem): Announcement[] {
   const announce = (words: string) => [{ id: ++lastAnnouncement, text: words }];
-  switch (kind) {
+  switch (item.kind) {
     case 'user':
+    case 'step':
       return [];
     case 'assistant':
-      return announce(`Claude: ${plainText(text)}`);
+      return announce(`Claude: ${plainText(item.text)}`);
     case 'note':
-      return announce(`Note: ${text}`);
+      return announce(`Note: ${item.text}`);
     case 'error':
-      return announce(`Problem: ${text}`);
+      return announce(`Problem: ${item.text}`);
   }
 }
 

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { HistoryItem, ServerEvent, SessionHistory, SessionSummary } from '@sidepiper/protocol';
+import type { HistoryItem, ServerEvent, SessionHistory, SessionSummary, ToolCallEvent } from '@sidepiper/protocol';
 import { until } from '../../../../../test/support/clock';
 import { SOME_KEY } from '../../connection/support/connectTo';
 import { HEALTHY, startOddServer } from '../../connection/support/oddServer';
@@ -30,6 +30,8 @@ export interface ScriptedServer {
   readonly conversations: Map<string, ScriptedConversation>;
   /** Adds a conversation that already exists on the server. One with a history has finished its last request. */
   conversation(history?: readonly HistoryItem[], details?: Partial<SessionSummary>): ScriptedConversation;
+  /** The calls that Claude waits for. "hello" lists them, and each is sent again after it, as the real server does. */
+  waitingCalls: readonly ToolCallEvent[];
   /** Sends an event on every open event stream. */
   push(event: ServerEvent): void;
   /** Ends every event stream, as a server that restarts does. */
@@ -53,7 +55,11 @@ export async function startScriptedServer({ models = HEALTHY.models }: { readonl
   const asked: HeldRequest[] = [];
   const conversations = new Map<string, ScriptedConversation>();
 
-  const hello = (): ServerEvent => ({ type: 'hello', sessions: [...conversations.values()].map(({ summary }) => summary), unansweredCallIds: [] });
+  const hello = (): ServerEvent => ({
+    type: 'hello',
+    sessions: [...conversations.values()].map(({ summary }) => summary),
+    unansweredCallIds: server.waitingCalls.map(({ callId }) => callId),
+  });
   const write = (response: ServerResponse, event: ServerEvent) => response.write(`data: ${JSON.stringify(event)}\n\n`);
 
   const { url } = await startOddServer((request, response) => {
@@ -64,7 +70,7 @@ export async function startScriptedServer({ models = HEALTHY.models }: { readonl
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       streams.add(response);
       response.on('close', () => streams.delete(response));
-      write(response, hello());
+      for (const event of [hello(), ...server.waitingCalls]) write(response, event);
     } else {
       void hold(request, response, address).then((held) => {
         asked.push(held);
@@ -82,6 +88,7 @@ export async function startScriptedServer({ models = HEALTHY.models }: { readonl
       conversations.set(conversation.id, conversation);
       return conversation;
     },
+    waitingCalls: [],
     push(event) {
       for (const stream of streams) write(stream, event);
     },
@@ -144,7 +151,7 @@ export class ScriptedConversation {
   constructor(server: ScriptedServer, history: readonly HistoryItem[], details: Partial<SessionSummary>) {
     this.#server = server;
     this.history = [...history];
-    const title = history.find(({ kind }) => kind === 'user')?.text ?? '';
+    const title = history.find((item) => item.kind === 'user')?.text ?? '';
     const lastRequest = history.length > 0 ? 'completed' : 'none';
     this.summary = { id: this.id, title, mode: 'chat', model: 'haiku', status: 'idle', lastRequest, created: 1, updated: 1, ...details };
   }
@@ -158,6 +165,12 @@ export class ScriptedConversation {
     if (item.kind === 'assistant') this.partial = '';
     this.history.push(item);
     this.#tell({ type: 'item', index: this.history.length - 1, item });
+  }
+
+  /** As when a step ends: the entry changes where it is. */
+  replace(index: number, item: HistoryItem): void {
+    this.history[index] = item;
+    this.#tell({ type: 'item', index, item });
   }
 
   write(text: string, { startsOver = false } = {}): void {
@@ -194,7 +207,7 @@ export class ScriptedConversation {
   }
 
   #change(details: Partial<SessionSummary>): void {
-    this.summary = { ...this.summary, ...details };
+    this.summary = { ...this.summary, updated: this.summary.updated + 1, ...details };
     this.#tell({ type: 'session', session: this.summary });
   }
 

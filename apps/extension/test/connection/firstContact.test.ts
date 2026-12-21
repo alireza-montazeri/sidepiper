@@ -223,10 +223,10 @@ test('a redirect is not followed, so the key never reaches another server', asyn
 });
 
 test.each([
-  ['an older server', { ...HEALTHY, protocol: 0 }, /update the server/i],
-  ['a newer server', { ...HEALTHY, protocol: 2 }, /update the sidepiper extension/i],
+  ['an older server', { ...HEALTHY, protocol: HEALTHY.protocol - 1 }, /update the server/i],
+  ['a newer server', { ...HEALTHY, protocol: HEALTHY.protocol + 1 }, /update the sidepiper extension/i],
   // A new version is exactly when the rest of the answer may look different.
-  ['a newer server with another kind of answer', { name: 'sidepiper', protocol: 2, engines: [] }, /update the sidepiper extension/i],
+  ['a newer server with another kind of answer', { name: 'sidepiper', protocol: HEALTHY.protocol + 1, engines: [] }, /update the sidepiper extension/i],
 ])('%s says which side to update', async (_description, health, nextStep) => {
   const server = await startOddServer(always(200, JSON.stringify(health)));
 

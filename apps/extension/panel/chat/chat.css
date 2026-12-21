@@ -59,6 +59,40 @@
   font-style: italic;
 }
 
+.folder-needed {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.folder-needed button {
+  width: auto;
+}
+
+.folder-needed p {
+  color: var(--vscode-descriptionForeground);
+}
+
+.step {
+  display: flex;
+  gap: 6px;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* A long path breaks rather than making the panel wider. */
+.step span {
+  min-width: 0;
+}
+
+/* Steps in a row belong together. */
+.step + .step {
+  margin-top: -10px;
+}
+
+.step .icon.done {
+  stroke: var(--vscode-testing-iconPassed, currentColor);
+}
+
 .entry.error {
   display: flex;
   gap: 8px;

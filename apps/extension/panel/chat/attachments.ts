@@ -8,6 +8,7 @@ import {
   type PictureType,
 } from '@sidepiper/protocol';
 import type { DraftFile, Problem } from '../../src/panel/messages';
+import { decodeText } from '../../src/text/decodeText';
 
 /** Claude Code shrinks every picture to this anyway, so sending more only costs time. */
 const MAX_PICTURE_SIDE = 2000;
@@ -124,7 +125,7 @@ async function readFile({ file, isFolder }: Picked, name: string, onProgress: (d
   if (type) return readPicture(bytes, type, name, onProgress);
   const other = otherKind(bytes, name);
   if (other) return other;
-  const text = decodeText(bytes);
+  const text = decodeText(bytes)?.text ?? null;
   if (text === null) return refusal(`"${name}" isn't a picture or text, so SidePiper can't attach it.`, ACCEPTED);
   if (/\.(png|jpe?g|gif|webp)$/i.test(name)) {
     return refusal(`"${name}" is named like a picture, but it isn't one, or it is damaged.`, 'Attach the picture again, or a screenshot of it.');
@@ -268,34 +269,6 @@ function otherKind(bytes: Uint8Array, name: string): Problem | null {
   if (start.startsWith('BM')) return photo('a BMP picture');
   if (start.startsWith('II*\0') || start.startsWith('MM\0*')) return photo('a TIFF picture');
   return null;
-}
-
-/**
- * Windows may save text as UTF-16, which starts with a mark saying so, or in its older Western code page, as Excel saves
- * CSV files. Letters of other languages may then come out wrong. Null if it isn't text.
- */
-function decodeText(bytes: Uint8Array): string | null {
-  const starts = (...expected: number[]) => expected.every((byte, index) => bytes[index] === byte);
-  let text: string;
-  if (starts(0xef, 0xbb, 0xbf)) text = new TextDecoder('utf-8').decode(bytes.subarray(3));
-  else if (starts(0xff, 0xfe)) text = new TextDecoder('utf-16le').decode(bytes.subarray(2));
-  else if (starts(0xfe, 0xff)) text = new TextDecoder('utf-16be').decode(bytes.subarray(2));
-  else if (isUnmarkedUtf16(bytes, 1)) text = new TextDecoder('utf-16le').decode(bytes);
-  else if (isUnmarkedUtf16(bytes, 0)) text = new TextDecoder('utf-16be').decode(bytes);
-  else {
-    try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    } catch {
-      text = new TextDecoder('windows-1252').decode(bytes);
-    }
-  }
-  return text.includes('\0') ? null : text;
-}
-
-/** English text in UTF-16 without the mark has a zero in every other byte, and only there. */
-function isUnmarkedUtf16(bytes: Uint8Array, zeroAt: 0 | 1): boolean {
-  const sample = bytes.subarray(0, 512);
-  return bytes.length % 2 === 0 && sample.length > 0 && sample.every((byte, index) => (index % 2 === zeroAt) === (byte === 0));
 }
 
 function refusal(summary: string, nextStep: string): Problem {

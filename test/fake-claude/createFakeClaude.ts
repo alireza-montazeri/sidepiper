@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { until } from '../support/clock';
 import { isRunning } from './isRunning';
-import type { Asked, Call, Scenario } from './scenario';
+import type { Asked, Call, Received, Scenario } from './scenario';
 
 export interface FakeClaude {
   /** How to start it. Windows can't start a script as if it were a program, so Node.js is named. */
@@ -13,6 +13,8 @@ export interface FakeClaude {
   calls(): Promise<Call[]>;
   /** Everything it would have sent to Anthropic so far. */
   asked(): Promise<Asked[]>;
+  /** What each call of a tool gave back to Claude so far, oldest first. */
+  received(): Promise<Received[]>;
   /** Waits until this many of its processes hold. */
   holding(count?: number): Promise<void>;
   /** Waits until it holds, then lets every process that does go on. */
@@ -23,7 +25,7 @@ export interface FakeClaude {
 
 /** Everything the fake needs to remember goes into the folder, so each test has its own. */
 export async function createFakeClaude(folder: string, scenario: Scenario): Promise<FakeClaude> {
-  const files = { calls: join(folder, 'calls.jsonl'), asked: join(folder, 'asked.jsonl') };
+  const files = { calls: join(folder, 'calls.jsonl'), asked: join(folder, 'asked.jsonl'), received: join(folder, 'received.jsonl') };
   const folders = { memory: join(folder, 'memory'), holding: join(folder, 'holding'), running: join(folder, 'running') };
   await Promise.all(Object.values(files).map((file) => writeFile(file, '')));
   await Promise.all(Object.values(folders).map((name) => mkdir(name)));
@@ -41,6 +43,7 @@ export async function createFakeClaude(folder: string, scenario: Scenario): Prom
     imitate,
     calls: () => readJsonLines<Call>(files.calls),
     asked: () => readJsonLines<Asked>(files.asked),
+    received: () => readJsonLines<Received>(files.received),
     holding: waitUntilHolding,
     async goOn() {
       await waitUntilHolding();

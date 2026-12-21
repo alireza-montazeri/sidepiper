@@ -31,7 +31,7 @@ function fourConversations(server: ScriptedServer) {
 
 async function openList(server: ScriptedServer) {
   const running = await openSidePiper(server);
-  render(<ConversationList />);
+  render(<ConversationList mode="chat" />);
   await until(() => screen.queryByRole('heading') !== null && screen.queryByText(/Loading the list/) === null);
   return running;
 }

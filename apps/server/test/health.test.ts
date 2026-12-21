@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { HealthSchema, type Health } from '@sidepiper/protocol';
+import { HealthSchema, PROTOCOL_VERSION, type Health } from '@sidepiper/protocol';
 import { expect, test, vi } from 'vitest';
 import { createFakeClaude, type FakeClaude } from '../../../test/fake-claude/createFakeClaude';
 import { isRunning } from '../../../test/fake-claude/isRunning';
@@ -24,7 +24,7 @@ test('health names the server, its versions, the models and the state of Claude'
   expect(await health(server)).toEqual({
     name: 'sidepiper',
     version: extensionManifest.version,
-    protocol: 1,
+    protocol: PROTOCOL_VERSION,
     models: ['sonnet', 'opus', 'haiku'],
     claude: { state: 'signedIn', version: '2.1.351', billing: 'subscription' },
   });

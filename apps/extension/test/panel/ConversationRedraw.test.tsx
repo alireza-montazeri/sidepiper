@@ -168,7 +168,7 @@ test("after VS Code starts again, a conversation the server doesn't have any mor
   await show();
 
   await until(() => screen.queryByText(/Ask Claude anything/) !== null);
-  expect(restarted.kept.conversation).toBeNull();
+  expect(restarted.kept.chat.conversation).toBeNull();
   expect(server.asked.filter(({ path }) => path.startsWith('/v1/sessions/')), 'only the load before the restart').toHaveLength(1);
 });
 
@@ -177,13 +177,14 @@ test('nothing is kept for a server the user has disconnected from', async () => 
   const { conversation, running } = await openRemembered();
   messageBox().focus();
   await user.keyboard('Secret plan');
-  await until(() => running.kept.drafts[conversation.id]?.text === 'Secret plan');
+  await until(() => running.kept.chat.drafts[conversation.id]?.text === 'Secret plan');
 
   await running.sidePiper.disconnect();
 
   await until(() => screen.queryByText(/Ask Claude anything/) !== null);
-  await until(() => Object.keys(running.kept.drafts).length === 0);
-  expect(running.kept).toEqual({ server: null, conversation: null, drafts: {}, lastModel: null });
+  await until(() => Object.keys(running.kept.chat.drafts).length === 0);
+  const nothing = { conversation: null, drafts: {} };
+  expect(running.kept).toEqual({ server: null, chat: nothing, code: nothing, openRequests: null, lastModel: null });
 });
 
 test('a new conversation that the user starts is the one that opens after a restart', async () => {

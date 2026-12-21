@@ -143,7 +143,7 @@ test.each([
   await until(() => screen.queryByText(/no longer on the server/) !== null);
   expect(shownEntries()).toEqual([]);
   expect(screen.getByText(/Ask Claude anything/)).toBeDefined();
-  expect(running.kept.conversation).toBeNull();
+  expect(running.kept.chat.conversation).toBeNull();
 });
 
 test('a reply in several parts, and one that starts over, show as Claude wrote them in the end', async () => {

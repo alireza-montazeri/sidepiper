@@ -30,7 +30,7 @@ export function shownEntries(): ShownEntry[] {
 /** What the server has: its history, and the text that Claude is writing. */
 export function serverShows({ history, partial }: Pick<SessionHistory, 'history' | 'partial'>): ShownEntry[] {
   const writing = partial === '' ? [] : [{ kind: 'assistant', text: partial } as const];
-  return [...history, ...writing].map(({ kind, text }) => ({ label: LABELS[kind], text }));
+  return [...history, ...writing].flatMap((item) => (item.kind === 'step' ? [] : [{ label: LABELS[item.kind], text: item.text }]));
 }
 
 /** Waits until the panel shows exactly what the server has. */

@@ -157,7 +157,7 @@ test('while Claude works, the user can type but not send, and Send becomes Stop'
 
   await chat.claude.goOn();
   await until(() => mainButton().textContent === 'Send');
-  const id = running.kept.conversation?.id ?? '';
+  const id = running.kept.chat.conversation?.id ?? '';
   expect(shownEntries()).toEqual(serverShows(await chat.client.load(id)));
   expect(shownEntries().at(-1)).toEqual({ label: 'Claude', text: 'One, two.' });
 });
@@ -241,7 +241,7 @@ test('New conversation starts again, and the next message goes to a new one', as
 
   await until(() => shownEntries().length === 0);
   expect(screen.getByText(/Ask Claude anything/)).toBeDefined();
-  expect(running.kept.conversation).toBeNull();
+  expect(running.kept.chat.conversation).toBeNull();
   messageBox().focus();
   await user.keyboard('Something else{Enter}');
   const next = await acceptStart(server);
@@ -265,7 +265,7 @@ test('a message to a conversation deleted elsewhere says so, keeps the text, and
   await until(() => screen.queryByText(/no longer on the server/) !== null);
   expect(alertText()).toContain('Send it again to start a new conversation.');
   expect(messageBox().value).toBe('Hello');
-  expect(running.kept.conversation).toBeNull();
+  expect(running.kept.chat.conversation).toBeNull();
 
   await user.keyboard('{Enter}');
   const next = await acceptStart(server);

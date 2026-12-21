@@ -1,3 +1,5 @@
+import type { SessionMode } from '@sidepiper/protocol';
+import { useId } from 'react';
 import type { ListedConversation } from '../../src/panel/messages';
 import { tell, usePanel } from '../host';
 import { ProblemText } from '../shared/ProblemText';
@@ -5,22 +7,24 @@ import { ProblemText } from '../shared/ProblemText';
 export const UNTITLED = 'Untitled conversation';
 
 interface ConversationListProps {
+  readonly mode: SessionMode;
   /** The user opened a conversation, or wants to go back to the one that is open. */
   readonly onDone?: (how: 'opened' | 'closed') => void;
 }
 
-/** This folder's past conversations, to open or delete. The extension asks before it deletes one. */
-export function ConversationList({ onDone }: ConversationListProps) {
+/** This folder's past conversations of one tab, to open or delete. The extension asks before it deletes one. */
+export function ConversationList({ mode, onDone }: ConversationListProps) {
   const { state } = usePanel();
+  const titleId = useId();
   if (!state) return null;
-  const { conversations, conversation, notice, send } = state.chat;
+  const { conversations, conversation, notice, send } = state[mode];
   // Only the open conversation can show what became of a message on its way.
   const isSending = send?.status === 'sending';
 
   return (
     <section
       className="conversation-list"
-      aria-labelledby="conversation-list-title"
+      aria-labelledby={titleId}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
@@ -28,7 +32,7 @@ export function ConversationList({ onDone }: ConversationListProps) {
       }}
     >
       <div className="list-head">
-        <h2 id="conversation-list-title">Conversations in this folder</h2>
+        <h2 id={titleId}>Conversations in this folder</h2>
         <button
           type="button"
           className="secondary"
@@ -62,8 +66,11 @@ export function ConversationList({ onDone }: ConversationListProps) {
               isOpen={listed.id === conversation?.id}
               canOpen={!isSending}
               onOpen={() => {
-                tell({ type: 'open', id: listed.id });
+                tell({ type: 'open', mode, id: listed.id });
                 onDone?.('opened');
+              }}
+              onDelete={() => {
+                tell({ type: 'delete', mode, id: listed.id });
               }}
             />
           ))}
@@ -78,9 +85,10 @@ interface ListedProps {
   readonly isOpen: boolean;
   readonly canOpen: boolean;
   readonly onOpen: () => void;
+  readonly onDelete: () => void;
 }
 
-function Listed({ conversation: { id, title, updated, status, lastRequest }, isOpen, canOpen, onOpen }: ListedProps) {
+function Listed({ conversation: { title, updated, status, lastRequest }, isOpen, canOpen, onOpen, onDelete }: ListedProps) {
   const name = title === '' ? UNTITLED : title;
   const state = status === 'working' ? 'Claude is working' : lastRequest === 'failed' ? 'The last request failed' : null;
   return (
@@ -105,9 +113,7 @@ function Listed({ conversation: { id, title, updated, status, lastRequest }, isO
         type="button"
         className="secondary delete"
         aria-label={`Delete "${name}"`}
-        onClick={() => {
-          tell({ type: 'delete', id });
-        }}
+        onClick={onDelete}
       >
         Delete
       </button>
