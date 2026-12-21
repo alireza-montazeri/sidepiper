@@ -16,20 +16,21 @@ const atEnd = (element: HTMLElement) => element.scrollHeight - element.scrollTop
  * Keeps the newest text in view while the user is at the end, and leaves the view alone once they scroll up. Where
  * they were is kept while the panel is hidden. Scrolling jumps rather than glides, so nothing moves by itself.
  *
+ * @param saveAs Under which name the place is kept.
  * @param conversationId Of the entries on screen, or null while there are none.
  * @param growth Changes whenever the entries on screen grow.
  * @param isShown False while hidden. Then the entries have no size, so where they are is measured again once shown.
  */
-export function useFollowing(conversationId: string | null, growth: string, isShown: boolean) {
+export function useFollowing(saveAs: string, conversationId: string | null, growth: string, isShown: boolean) {
   const scroller = useRef<HTMLDivElement>(null);
   const isFollowing = useRef(true);
   const shownId = useRef<string | null>(null);
-  const [saved] = useState(() => SavedScrollSchema.nullable().catch(null).parse(loadDraft('scroll') ?? null));
+  const [saved] = useState(() => SavedScrollSchema.nullable().catch(null).parse(loadDraft(saveAs) ?? null));
   const toRestore = useRef<SavedScroll | null>(saved);
   const [isBehind, setIsBehind] = useState(false);
   /** How far the end was below the top of the view, while entries are added above what is on screen. */
   const endBelowTop = useRef<number | null>(null);
-  const [placeSaver] = useState(savingNowAndThen);
+  const [placeSaver] = useState(() => savingNowAndThen(saveAs));
   useEffect(
     () => () => {
       placeSaver.stop();
@@ -84,13 +85,13 @@ export function useFollowing(conversationId: string | null, growth: string, isSh
 }
 
 /** Saves a place at once, and then at most every SAVE_EVERY_MS, the newest each time. Drawn again, the panel starts there. */
-function savingNowAndThen() {
+function savingNowAndThen(saveAs: string) {
   let waiting: SavedScroll | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const saveWaiting = () => {
     timer = null;
     if (!waiting) return;
-    saveDraft('scroll', waiting);
+    saveDraft(saveAs, waiting);
     waiting = null;
     timer = setTimeout(saveWaiting, SAVE_EVERY_MS);
   };
@@ -103,7 +104,7 @@ function savingNowAndThen() {
     stop() {
       if (timer !== null) clearTimeout(timer);
       timer = null;
-      if (waiting) saveDraft('scroll', waiting);
+      if (waiting) saveDraft(saveAs, waiting);
       waiting = null;
     },
   };

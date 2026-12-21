@@ -62,7 +62,7 @@ test('each conversation keeps its own unsent text, with the keyboard alone', asy
   await server.answerLoad(cats);
   await untilSame(cats);
   expect(messageBox().value).toBe('More about cats');
-  expect(running.kept.conversation?.id).toBe(cats.id);
+  expect(running.kept.chat.conversation?.id).toBe(cats.id);
 
   await choose(user, 'About dogs');
   await server.answerLoad(dogs);
@@ -116,7 +116,7 @@ test('deleting the open conversation leads to the empty state and discards its u
   const { server, cats, running } = await openTwo();
   messageBox().focus();
   await user.keyboard('Never mind');
-  await until(() => running.kept.drafts[cats.id]?.text === 'Never mind');
+  await until(() => running.kept.chat.drafts[cats.id]?.text === 'Never mind');
   await user.click(listButton());
 
   await user.click(screen.getByRole('button', { name: 'Delete "About cats"' }));
@@ -129,8 +129,8 @@ test('deleting the open conversation leads to the empty state and discards its u
   expect(screen.getByText(/Ask Claude anything/)).toBeDefined();
   expect(screen.queryByText(/no longer on the server/), 'deleted here, so nobody needs to be told').toBeNull();
   expect(messageBox().value).toBe('');
-  expect(running.kept.conversation).toBeNull();
-  await until(() => running.kept.drafts[cats.id] === undefined);
+  expect(running.kept.chat.conversation).toBeNull();
+  await until(() => running.kept.chat.drafts[cats.id] === undefined);
 });
 
 test('deleting the open conversation while a message to it is on its way leaves nothing behind in the empty one', async () => {

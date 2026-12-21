@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { PanelView } from './panel/panelView';
 import { openProject } from './project';
-import { hasUnsavedChanges, projectFolder } from './projectFolder';
+import { hasUnsavedChanges, onProjectFolderChange, projectFolder } from './projectFolder';
 import { SavedConversation, savedGlobally, savedInWorkspace } from './savedConversation';
 import { SavedServer } from './savedServer';
 import { SidePiper } from './sidePiper';
@@ -39,14 +39,25 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     folder: projectFolder,
     hasUnsavedChanges,
     servers: new SavedServer(context),
-    conversations: new SavedConversation(context),
-    drafts: savedInWorkspace(context, 'sidepiper.drafts', {}),
+    kept: {
+      chat: { conversation: new SavedConversation(context, 'sidepiper.lastConversation'), drafts: savedInWorkspace(context, 'sidepiper.drafts', {}) },
+      code: {
+        conversation: new SavedConversation(context, 'sidepiper.lastCodeConversation'),
+        drafts: savedInWorkspace(context, 'sidepiper.codeDrafts', {}),
+      },
+    },
     lastModel: savedGlobally(context, 'sidepiper.lastModel', null),
     post: (message) => {
       panel.post(message);
     },
     openLink: (url) => {
       void openLink(url);
+    },
+    openFolder: () => {
+      void vscode.commands.executeCommand('vscode.openFolder');
+    },
+    manageTrust: () => {
+      void vscode.commands.executeCommand('workbench.trust.manage');
     },
     onServerChange: () => {
       void vscode.commands.executeCommand('setContext', 'sidepiper.hasServer', sidePiper.serverName !== null);
@@ -56,6 +67,9 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
   context.subscriptions.push(
     new vscode.Disposable(() => {
       sidePiper.close();
+    }),
+    onProjectFolderChange(() => {
+      sidePiper.folderChanged();
     }),
   );
   await sidePiper.start();

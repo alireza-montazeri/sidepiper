@@ -8,6 +8,7 @@ import {
   type Attached,
   type Attachment,
   type HistoryItem,
+  type ProjectEnvironment,
   type ProjectId,
   type ServerEvent,
   type SessionSummary,
@@ -25,7 +26,10 @@ export interface LastConversation {
   readonly id: string;
 }
 
-/** Keeps the last conversation between starts of VS Code. Each folder has its own. */
+/** What kind of conversation a tab has. Claude is told about the user's computer in Code mode. */
+export type ConversationKind = { readonly mode: 'chat' } | { readonly mode: 'code'; readonly env: ProjectEnvironment };
+
+/** Keeps the last conversation of a tab between starts of VS Code. Each folder has its own. */
 export interface ConversationMemory {
   load(): LastConversation | null;
   save(last: LastConversation | null): void;
@@ -33,6 +37,7 @@ export interface ConversationMemory {
 
 export interface ChatControlOptions {
   readonly project: ProjectId;
+  readonly kind: ConversationKind;
   readonly memory: ConversationMemory;
   readonly drafts: Kept<SavedDrafts>;
   /** The model chosen last, in any folder. New conversations start with it. */
@@ -111,7 +116,7 @@ interface Sending {
 }
 
 /**
- * Keeps the conversation that the Chat tab shows, and joins its saved history with the events that follow. Everything
+ * Keeps the conversation that the Chat or the Code tab shows, and joins its saved history with the events that follow. Everything
  * the panel shows comes from here, because VS Code throws the panel away whenever it is hidden or moved.
  */
 export class ChatControl {
@@ -122,7 +127,7 @@ export class ChatControl {
   #isConnected = false;
   /** Offered by the server, the first being its default. */
   #models: readonly string[] = [];
-  /** Every conversation of this project. Null until the server has said which there are. */
+  /** Every conversation of this project and this tab. Null until the server has said which there are. */
   #listed: Map<string, SessionSummary> | null = null;
   #shown: Shown | null = null;
   #notice: Problem | null = null;
@@ -222,7 +227,10 @@ export class ChatControl {
       this.#onHello(event.sessions);
       return;
     }
-    if (event.type === 'session') this.#listed?.set(event.sessionId, event.session);
+    if (event.type === 'session') {
+      if (!this.#isOfThisTab(event.session)) return;
+      this.#listed?.set(event.sessionId, event.session);
+    }
     const shown = this.#shown;
     if (event.type === 'session_deleted') {
       this.#listed?.delete(event.sessionId);
@@ -278,7 +286,7 @@ export class ChatControl {
         const { session } = await request({
           method: 'POST',
           path: '/v1/sessions',
-          body: { project, mode: 'chat', ...(model !== null && { model }) },
+          body: { project, ...this.#options.kind, ...(model !== null && { model }) },
           answer: SessionAnswerSchema,
         });
         if (sending !== this.#sending) return;
@@ -418,7 +426,7 @@ export class ChatControl {
   }
 
   #onHello(sessions: readonly SessionSummary[]): void {
-    this.#listed = new Map(sessions.map((session) => [session.id, session]));
+    this.#listed = new Map(sessions.filter((session) => this.#isOfThisTab(session)).map((session) => [session.id, session]));
     const shown = this.#shown;
     if (shown && this.#listed.has(shown.id)) {
       shown.isRestoring = false;
@@ -435,6 +443,10 @@ export class ChatControl {
     }
     this.#drafts.keepOnly(new Set(this.#listed.keys()));
     this.#options.onChange();
+  }
+
+  #isOfThisTab({ mode }: SessionSummary): boolean {
+    return mode === this.#options.kind.mode;
   }
 
   #open(id: string): Shown {
@@ -580,7 +592,7 @@ function unloaded(id: string): Shown {
   return { id, isRestoring: false, status: 'idle', entries: [], partial: '', rev: null, waiting: null, latestLoad: 0 };
 }
 
-/** Those in which nothing was sent are left out: they have nothing to show. Every conversation is a chat until Code mode. */
+/** Those in which nothing was sent are left out: they have nothing to show. */
 function listed(conversations: ReadonlyMap<string, SessionSummary>): ListedConversation[] {
   return [...conversations.values()]
     .filter(({ status, lastRequest }) => status === 'working' || lastRequest !== 'none')

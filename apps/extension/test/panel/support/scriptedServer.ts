@@ -160,6 +160,12 @@ export class ScriptedConversation {
     this.#tell({ type: 'item', index: this.history.length - 1, item });
   }
 
+  /** As when a step ends: the entry changes where it is. */
+  replace(index: number, item: HistoryItem): void {
+    this.history[index] = item;
+    this.#tell({ type: 'item', index, item });
+  }
+
   write(text: string, { startsOver = false } = {}): void {
     this.partial = startsOver ? text : this.partial + text;
     this.#tell({ type: 'delta', text, startsOver });
