@@ -250,12 +250,12 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('answerApproval'), id: z.string().max(100), isAllowed: z.boolean() }),
   /** Opens VS Code's before-and-after view of what a question is about. */
   z.object({ type: z.literal('viewApproval'), id: z.string().max(100) }),
-  /** The same for a file that Claude changed. */
-  z.object({ type: z.literal('viewModified'), conversationId: z.string().max(100), path: z.string() }),
+  /** The same for a file that Claude changed. A conversation's ID names its folder of originals, so nothing else may pass. */
+  z.object({ type: z.literal('viewModified'), conversationId: z.uuid(), path: z.string() }),
   /** Forgets the originals. No file changes. */
-  z.object({ type: z.literal('keepAll'), conversationId: z.string().max(100) }),
+  z.object({ type: z.literal('keepAll'), conversationId: z.uuid() }),
   /** The extension asks first. */
-  z.object({ type: z.literal('undoAll'), conversationId: z.string().max(100) }),
+  z.object({ type: z.literal('undoAll'), conversationId: z.uuid() }),
   /** Shows VS Code's dialog for opening a folder. */
   z.object({ type: z.literal('openFolder') }),
   /** Shows VS Code's page for trusting the folder. Only the user can do that. */

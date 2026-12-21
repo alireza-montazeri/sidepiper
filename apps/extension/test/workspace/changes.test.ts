@@ -192,6 +192,17 @@ test('Keep forgets the originals of that conversation only, and changes no file'
   expect(await readdir(storage)).toEqual([other]);
 });
 
+test.each(['..', '', '../project'])('a conversation ID such as %j is refused before any folder is touched', async (id) => {
+  const { changes, around, root, conversation } = await openChanges({ 'index.html': 'one' });
+  await change(changes, { root, conversation, path: 'index.html', after: 'two' });
+  const before = await contentsOf(around);
+
+  await expect(changes.keep(id)).rejects.toThrow(/conversation/i);
+  await expect(change(changes, { root, conversation: id, path: 'index.html', after: 'three' })).rejects.toThrow(/conversation/i);
+
+  expect(await contentsOf(around)).toEqual(before);
+});
+
 /** Windows and macOS usually take "Index.html" and "index.html" for the same file, Linux doesn't. */
 const ignoresCase = process.platform !== 'linux';
 

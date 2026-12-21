@@ -134,7 +134,7 @@ export class Changes {
   static async open(storage: string): Promise<Changes> {
     const changes = new Changes(storage);
     const names = await namesIn(storage);
-    for (const name of names) if (z.uuid().safeParse(name).success) await changes.#load(name);
+    for (const name of names) if (isConversationId(name)) await changes.#load(name);
     return changes;
   }
 
@@ -314,7 +314,9 @@ export class Changes {
     return this.#record(conversation).files.find((entry) => fileKey(entry.root) === fileKey(root) && fileKey(entry.path) === fileKey(path));
   }
 
+  /** Every path in SidePiper's folder starts here. Anything but an ID, such as "..", would lead elsewhere. */
   #folderOf(conversation: string): string {
+    if (!isConversationId(conversation)) throw new Error("That isn't the ID of a conversation, so SidePiper left its changes alone.");
     return join(this.#storage, conversation);
   }
 
@@ -393,6 +395,10 @@ async function afterCrash(record: ChangeRecord, pending: NonNullable<ChangeRecor
   const hadBegun = isHere && (await rm(temporaryFor(file, entry.id)).then(() => true, () => false));
   const isMade = now === entry.after || (now !== before && !hadBegun);
   return isMade ? made(record, pending) : { ...record, folders: [...record.folders, ...folders], pending: null };
+}
+
+function isConversationId(name: string): boolean {
+  return z.uuid().safeParse(name).success;
 }
 
 /** Null if there is no file. */
