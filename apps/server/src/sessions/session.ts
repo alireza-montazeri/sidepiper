@@ -56,6 +56,9 @@ const CLAUDE_TEMPORARY = 'tmp';
 /** What Claude Code says when it was started the wrong way, in either direction. */
 const WRONG_START = /No conversation found with session ID|Session ID \S+ is already in use/;
 
+/** For Claude, which normally no longer waits for it. */
+const STOPPED_CALL: ToolOutcome = { text: 'The user stopped this before it was done.', isError: true };
+
 /** One conversation, and the Claude that takes part in it. */
 export class Session {
   readonly project: ProjectId;
@@ -116,6 +119,11 @@ export class Session {
 
   /** Goes to the user's computer as an event, and waits however long it takes. The step in the history says what it is about. */
   callTool({ requestId, tool, args }: NewCall, answer: (outcome: ToolOutcome) => void): void {
+    // Claude made this call before it learned that the user stopped the reply.
+    if (!this.#request || this.#request.waiting.length > 0) {
+      answer(STOPPED_CALL);
+      return;
+    }
     const callId = randomUUID();
     const step = this.record.addStep(tool, targetOf(args));
     this.#calls.add({ callId, requestId, tool, args, step, answer });
@@ -210,7 +218,7 @@ export class Session {
     if (!call) return;
     this.record.endStep(call.step, 'stopped');
     this.#publish({ type: 'tool_cancel', sessionId: this.record.summary.id, callId });
-    call.answer({ text: 'This was stopped before it was done.', isError: true });
+    call.answer(STOPPED_CALL);
   }
 
   /** With the reply over, nobody waits for these any more. */

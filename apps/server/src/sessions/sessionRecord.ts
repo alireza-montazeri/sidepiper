@@ -36,6 +36,7 @@ export class SessionRecord {
   #storedBytes: number;
   /** Set while saving fails: no change tries again before this time. */
   #retryAt: number | undefined;
+  #isDeleted = false;
 
   constructor({ saved, folder, publish }: SessionRecordOptions) {
     this.#saved = saved;
@@ -131,9 +132,7 @@ export class SessionRecord {
   endStep(index: number, status: Exclude<StepStatus, 'running'>): void {
     const item = this.#saved.history[index];
     if (item?.kind !== 'step' || item.status !== 'running') return;
-    const ended: HistoryItem = { ...item, status };
-    this.#saved.history[index] = ended;
-    this.#commit({ type: 'item', index, item: ended });
+    this.#commit(this.#replace(index, { ...item, status }));
   }
 
   /** A text that Claude won't finish stays, because the user has read it. Claude has to be told about it later. */
@@ -147,6 +146,10 @@ export class SessionRecord {
     this.#saved.partial = '';
     // The text that would have started over is gone, so the next request starts afresh.
     this.#startsOver = false;
+    // Only after a server that lost its power: otherwise each step has ended with its call by now.
+    for (const [index, item] of this.#saved.history.entries()) {
+      if (item.kind === 'step' && item.status === 'running') changes.push(this.#replace(index, { ...item, status: 'stopped' }));
+    }
     if (lastItem) changes.push(this.#add(lastItem));
     this.#commit(...changes, this.#change({ status: 'idle', lastRequest: how }));
   }
@@ -157,6 +160,7 @@ export class SessionRecord {
     // Saving again would bring it back.
     this.#revOnDisk = Infinity;
     this.#tell({ type: 'session_deleted' });
+    this.#isDeleted = true;
   }
 
   /** Nothing changes after this. */
@@ -172,6 +176,11 @@ export class SessionRecord {
     return { type: 'item', index: history.length - 1, item };
   }
 
+  #replace(index: number, item: HistoryItem): Change {
+    this.#saved.history[index] = item;
+    return { type: 'item', index, item };
+  }
+
   #change(details: Partial<SessionSummary>): Change {
     this.#saved.session = { ...this.summary, ...details, updated: Date.now() };
     return { type: 'session', session: this.summary };
@@ -179,6 +188,8 @@ export class SessionRecord {
 
   /** Saved first, so that nobody sees something that a crash could undo. */
   #commit(...changes: readonly Change[]): void {
+    // What still ends after it, such as a step, concerns nobody any more.
+    if (this.#isDeleted) return;
     this.#saveSoon();
     for (const change of changes) this.#tell(change);
   }
