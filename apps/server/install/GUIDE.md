@@ -37,7 +37,7 @@ adduser alex
 usermod -aG sudo alex
 ```
 
-Then sign out, and sign in again as `alex`. Do everything from here on with that account.
+It asks for a new password, and for details that you can leave empty. Then sign out, and sign in again as `alex`. Do everything from here on with that account.
 
 ## 2. Install Node.js and Claude Code
 
@@ -191,16 +191,16 @@ SidePiper itself can only be reached from the server. Caddy or Cloudflare Tunnel
 From any computer, with your own address:
 
 ```bash
-curl https://sidepiper.example.com/v1/health
+curl -i https://sidepiper.example.com/v1/health
 ```
 
-This answer means that everything works:
+Everything works if the first line has the number 401 in it, and the last one is this:
 
 ```
 {"error":"The access key is missing or not correct. Check it and enter it again."}
 ```
 
-If there is no answer, or another one, see [When something is wrong](#when-something-is-wrong).
+401 only means that you didn't send the access key. If something else comes, see [When something is wrong](#when-something-is-wrong).
 
 ## 6. Connect VS Code
 
@@ -333,8 +333,8 @@ sidepiper status
 | `sidepiper status`: the port is already in use | See which program uses it with `sudo ss -ltnp 'sport = :8765'`. Stop that program, then `sidepiper restart` |
 | `sidepiper status`: Claude Code is not signed in. Or a reply in VS Code says "Not logged in" | `claude auth login` |
 | VS Code: the key is wrong or has changed | Show it with `sidepiper key`, and enter it again |
-| VS Code: the server is off or can't be reached. Or the check of the address gives 502 | If `sidepiper status` is fine, look at Caddy with `sudo systemctl status caddy`, or at the tunnel with `sudo systemctl status cloudflared` |
-| VS Code: the certificate is missing or not valid | See what Caddy says with `sudo journalctl -u caddy -n 50`. Usually the domain doesn't point to this server yet, or port 80 or 443 is closed |
+| VS Code: the server is off or can't be reached. Or the check of the address gives 502 or 530 | If `sidepiper status` is fine, look at Caddy with `sudo systemctl status caddy --no-pager`, or at the tunnel with `sudo systemctl status cloudflared --no-pager` |
+| VS Code: the certificate is missing or not valid | See what Caddy says with `sudo journalctl -u caddy -n 50 --no-pager`. Usually the domain doesn't point to this server yet, or port 80 or 443 is closed |
 | VS Code: something else answers at this address | Check the address with the command in [part 5](#check-the-address). With Cloudflare, switch off "Browser Integrity Check" for this address in its dashboard |
 | Replies stop in the middle, and the server is slow | It may have too little memory. Look at it with `free -h` |
 | Nothing here helps | `sidepiper log` shows the last messages |
