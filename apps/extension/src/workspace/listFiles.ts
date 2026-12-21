@@ -4,8 +4,8 @@ import { AnswerLines, names, withNotes } from './answer';
 import { Refusal, type ProjectPath } from './projectPath';
 import { walk, type EntryKind } from './walk';
 
-/** Room for the notes after the list. */
-const NOTE_ROOM = 1000;
+/** Room for the notes after the list, all of them together. */
+const NOTE_ROOM = 1500;
 
 const SHOWN: Readonly<Record<Exclude<EntryKind, 'unopened'>, (relative: string) => string>> = {
   file: (relative) => relative,

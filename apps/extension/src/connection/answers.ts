@@ -23,6 +23,16 @@ export class RefusedError extends ProblemError {
   }
 }
 
+/** Something that isn't SidePiper answered, such as a firewall or a sign-in page in front of the server. */
+export class StrangerError extends ProblemError {
+  constructor(
+    readonly status: number,
+    problem: Problem,
+  ) {
+    super(problem);
+  }
+}
+
 /** Throws a ProblemError unless the server agreed to the request. */
 export async function requireAccepted(answer: IncomingMessage, server: ServerAddress): Promise<void> {
   const { statusCode: status = 0 } = answer;
@@ -34,7 +44,7 @@ export async function requireAccepted(answer: IncomingMessage, server: ServerAdd
   if (refusal.success && status === 401) throw new ProblemError(keyRefused());
   if (refusal.success && status >= 500) throw new ProblemError(serverFault(server));
   if (refusal.success && EXPLAINED.has(status)) throw new RefusedError(status, refusal.data.error);
-  throw new ProblemError(notSidePiper(server));
+  throw new StrangerError(status, notSidePiper(server));
 }
 
 /** Returns undefined for anything that isn't JSON, or is longer than this. */

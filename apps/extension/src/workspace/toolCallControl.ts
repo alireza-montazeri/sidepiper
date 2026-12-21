@@ -1,7 +1,7 @@
 import type { ProjectId, ServerEvent, ToolCallEvent } from '@sidepiper/protocol';
 import * as z from 'zod';
 import type { Kept } from '../chat/drafts';
-import { RefusedError } from '../connection/answers';
+import { RefusedError, StrangerError } from '../connection/answers';
 import type { Request } from '../connection/connection';
 import { OpenRequests, type SavedRequests } from './openRequests';
 import { WorkspaceTools, type ToolOutcome, type WorkspaceToolsOptions } from './workspaceTools';
@@ -73,10 +73,24 @@ const TOO_MANY: ToolOutcome = {
   isError: true,
 };
 
+const NOT_ACCEPTED: ToolOutcome = {
+  text: "This was done on the user's computer, but the result wasn't accepted on its way to you. The same would happen again, so ask for a smaller part or another one, or go on without it and tell the user.",
+  isError: true,
+};
+
 const FAILED: ToolOutcome = {
   text: "Something went wrong on the user's computer, so this couldn't be done. Try it once more. If it fails again, tell the user, and go on without it.",
   isError: true,
 };
+
+/** About who asks, when, or where, so the same request may get another answer later. Any other 4xx is about what it holds. */
+const MAY_PASS = new Set([401, 404, 407, 408, 425, 429]);
+
+/** Whether the same result would be refused again. A firewall can do that too, if it doesn't like a file's contents. */
+function isRefusedForGood(error: unknown): boolean {
+  if (!(error instanceof RefusedError || error instanceof StrangerError)) return false;
+  return error.status >= 400 && error.status < 500 && !MAY_PASS.has(error.status);
+}
 
 /**
  * Carries out the calls that the server passes on from Claude, each one once, and brings back what came of it. The
@@ -188,7 +202,10 @@ export class ToolCallControl {
     return (await WorkspaceTools.open(folder.path, { hasUnsavedChanges })).run(call, signal);
   }
 
-  /** Tries for as long as Claude waits. Without the result, Claude would wait for ever. */
+  /**
+   * Tries for as long as Claude waits. Without the result, Claude would wait for ever. A result that would always be
+   * refused is replaced by a short error.
+   */
   async #deliver(handled: Handled, outcome: ToolOutcome): Promise<void> {
     clearTimeout(handled.retry);
     handled.outcome = outcome;
@@ -209,15 +226,29 @@ export class ToolCallControl {
       // Refused, because nobody waits for it any more.
       const isOver = error instanceof RefusedError && error.status === 404;
       if (!isOver) {
-        if (attempt !== handled.attempt || stop.signal.aborted) return;
-        handled.retry = setTimeout(() => void this.#deliver(handled, outcome), handled.retryWait);
-        handled.retryWait = Math.min(handled.retryWait * 2, LONGEST_RETRY_MS);
+        if (attempt === handled.attempt && !stop.signal.aborted) this.#onUndelivered(handled, outcome, error);
         return;
       }
     } finally {
       this.#sending -= 1;
     }
     if (!stop.signal.aborted) this.#remember(callId);
+  }
+
+  #onUndelivered(handled: Handled, outcome: ToolOutcome, error: unknown): void {
+    if (isRefusedForGood(error)) {
+      if (outcome !== NOT_ACCEPTED) {
+        void this.#deliver(handled, NOT_ACCEPTED);
+        return;
+      }
+      if (error instanceof RefusedError) {
+        // SidePiper itself takes nothing for this call. If it offers the call again later, everything starts anew.
+        this.#forget(handled.callId);
+        return;
+      }
+    }
+    handled.retry = setTimeout(() => void this.#deliver(handled, outcome), handled.retryWait);
+    handled.retryWait = Math.min(handled.retryWait * 2, LONGEST_RETRY_MS);
   }
 
   /** The server has the result. The call stays known, because the server may have offered it once more just before. */

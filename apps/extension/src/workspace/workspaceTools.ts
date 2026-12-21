@@ -1,6 +1,7 @@
 import { realpath } from 'node:fs/promises';
 import { isToolName, ListFilesSchema, ReadFileSchema, SearchTextSchema } from '@sidepiper/protocol';
 import * as z from 'zod';
+import { fit } from './answer';
 import { Refusal, resolvePath } from './projectPath';
 import { listFiles } from './listFiles';
 import { readFile } from './readFile';
@@ -46,9 +47,9 @@ export class WorkspaceTools {
   async run({ tool, args }: ToolCall, signal?: AbortSignal): Promise<ToolOutcome> {
     try {
       if (signal?.aborted === true) throw new Stopped();
-      return { text: await this.#answer(tool, args, signal), isError: false };
+      return { text: fit(await this.#answer(tool, args, signal)), isError: false };
     } catch (error) {
-      if (error instanceof Refusal) return { text: error.message, isError: true };
+      if (error instanceof Refusal) return { text: fit(error.message), isError: true };
       throw error;
     }
   }

@@ -1,7 +1,7 @@
 import { open } from 'node:fs/promises';
 import { MAX_FILE_BYTES, MAX_TOOL_RESULT_LENGTH } from '@sidepiper/protocol';
 import { decodeText, type DecodedText } from '../text/decodeText';
-import { withNotes } from './answer';
+import { shorten, withNotes } from './answer';
 import { cantOpen, Refusal, type ProjectPath } from './projectPath';
 
 /** Longer lines are cut, so that one line of a minified file doesn't fill the answer. */
@@ -50,7 +50,7 @@ export async function readFile({ file, startLine, lineCount, isUnsaved }: ReadRe
     let length = 0;
     for (let index = first; index < last; index += 1) {
       const text = lines[index] ?? '';
-      const shown = text.length > MAX_LINE_LENGTH ? `${shorten(text, MAX_LINE_LENGTH)}…` : text;
+      const shown = shorten(text, MAX_LINE_LENGTH);
       const line = `${String(index + 1)}\t${shown}`;
       length += line.length + (taken.length > 0 ? 1 : 0);
       if (length > room) break;
@@ -111,12 +111,6 @@ function cutNote(cut: readonly number[]): string {
   const rest = cut.length - named.length;
   const list = rest > 0 ? `${named.join(', ')} and ${String(rest)} more` : `${named.slice(0, -1).join(', ')} and ${named.at(-1) ?? ''}`;
   return `Lines ${list} were cut after ${after}`;
-}
-
-/** Never splits a letter that JavaScript keeps in two halves, such as an emoji. */
-function shorten(text: string, length: number): string {
-  const code = text.charCodeAt(length - 1);
-  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? length - 1 : length);
 }
 
 /** Any kind of line ending counts. A last line ending doesn't start another line. */

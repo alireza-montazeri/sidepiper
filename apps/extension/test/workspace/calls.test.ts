@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { MAX_TOOL_RESULT_LENGTH } from '@sidepiper/protocol';
 import { expect, test } from 'vitest';
 import { isRoot, lockFile, openProject } from './support/project';
 
@@ -25,6 +26,19 @@ test.each([
 
   expect(refused.isError).toBe(true);
   expect(refused.text).toMatch(new RegExp(`The arguments for ${tool} aren't right`));
+});
+
+test.each([
+  ['a tool with a very long name', { tool: 'x'.repeat(100_000), args: {} }],
+  ['arguments with very long names', { tool: 'read_file', args: { path: 'index.html', ['x'.repeat(100_000)]: true } }],
+])('the answer to %s fits all the same, and says that it was cut', async (_what, call) => {
+  const { tools } = await openProject({ 'index.html': '' });
+
+  const { text, isError } = await tools.run(call);
+
+  expect(isError).toBe(true);
+  expect(text.length).toBeLessThanOrEqual(MAX_TOOL_RESULT_LENGTH);
+  expect(text).toMatch(/x…\n\n\(The rest was left out because this answer was too long\.\)$/);
 });
 
 test.skipIf(isRoot)('a file or folder the system won\'t open gives Claude an error that says so, and a list or search names it', async () => {

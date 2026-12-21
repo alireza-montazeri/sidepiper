@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { ServerEvent } from '@sidepiper/protocol';
-import { expect, test } from 'vitest';
-import { settle } from '../../../../test/support/clock';
+import { expect, test, vi } from 'vitest';
+import { controlClock, settle } from '../../../../test/support/clock';
 import { memoryInUse } from '../../../../test/support/memory';
+import type { HeldRequest } from '../panel/support/scriptedServer';
 import { aboutCode, openCalls, read, SLOW_TO_SEARCH, slowSearch } from './support/calls';
 
 const NOBODY_ASKED = { text: expect.stringMatching(/user isn't waiting.*ask the user/is) as string, isError: true };
@@ -223,4 +224,83 @@ test('calls that are done take no memory', async () => {
 
   expect((await memoryInUse()) - before).toBeLessThan(10 * 1024 * 1024);
   expect(server.asked).toHaveLength(40);
+});
+
+const BY_SIDEPIPER = { error: 'This request arrived damaged. Try again.' };
+const BY_A_FIREWALL = '<html>Your request was blocked.</html>';
+
+/** A call whose result the server has just been sent. The clock only moves when the test moves it. */
+async function sendResult() {
+  controlClock();
+  const { server, control } = await openCalls({ 'notes.txt': 'albatross' });
+  const conversation = randomUUID();
+  control.requests.begin(conversation);
+  const call = read(conversation, 'notes.txt');
+  server.push(call);
+  const result = await server.next('POST', '/v1/tool-results');
+  expect(result.body).toMatchObject({ callId: call.callId, text: '1\talbatross' });
+  return {
+    server,
+    result,
+    ofThisCall: { sessionId: conversation, callId: call.callId },
+    /** Longer than the longest wait before another try, and shorter than the silence that ends a connection. */
+    waitLong: async () => {
+      await settle();
+      await vi.advanceTimersByTimeAsync(35_000);
+      await settle();
+    },
+  };
+}
+
+test.each([
+  [400, BY_SIDEPIPER],
+  [403, BY_A_FIREWALL],
+  [413, BY_A_FIREWALL],
+])('a result refused with %i, which the same one always would be, is not sent again: Claude gets a short error once', async (status, body) => {
+  const { server, result, ofThisCall, waitLong } = await sendResult();
+
+  result.answer(status, body);
+
+  const instead = await server.next('POST', '/v1/tool-results');
+  expect(instead.body).toEqual({ ...ofThisCall, text: expect.stringMatching(/wasn't accepted.*smaller part.*go on without/is) as string, isError: true });
+  instead.answer(200, {});
+  await waitLong();
+  expect(server.asked).toHaveLength(2);
+});
+
+test('if the server refuses even the short error, nothing more is sent', async () => {
+  const { server, result, waitLong } = await sendResult();
+
+  result.answer(400, BY_SIDEPIPER);
+  (await server.next('POST', '/v1/tool-results')).answer(400, BY_SIDEPIPER);
+
+  await waitLong();
+  expect(server.asked).toHaveLength(2);
+});
+
+test('a short error that a firewall holds back is tried again, because Claude would wait for a day without it', async () => {
+  const { server, result, waitLong } = await sendResult();
+  result.answer(403, BY_A_FIREWALL);
+  const instead = await server.next('POST', '/v1/tool-results');
+
+  instead.answer(403, BY_A_FIREWALL);
+  await waitLong();
+
+  expect((await server.next('POST', '/v1/tool-results')).body).toEqual(instead.body);
+});
+
+test.each<[string, (result: HeldRequest) => void]>([
+  ['401, as after a changed key', (result) => { result.answer(401, { error: 'The access key is missing or not correct.' }); }],
+  ['404 from something that isn\'t SidePiper', (result) => { result.answer(404, BY_A_FIREWALL); }],
+  ['408, because it took too long to arrive', (result) => { result.answerEmpty(408); }],
+  ['429, because there are too many requests', (result) => { result.answer(429, BY_A_FIREWALL); }],
+  ['500, because the server had a problem', (result) => { result.answer(500, BY_SIDEPIPER); }],
+  ['no answer at all', (result) => { result.drop(); }],
+])('a result that got %s is sent again as it is', async (_what, refuse) => {
+  const { server, result, waitLong } = await sendResult();
+
+  refuse(result);
+  await waitLong();
+
+  expect((await server.next('POST', '/v1/tool-results')).body).toEqual(result.body);
 });

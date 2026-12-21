@@ -47,6 +47,23 @@ test('when the answer is full, the rest is left out with a note, and a long line
   expect(text).toMatch(/More matches were left out.*search in a smaller folder or for longer text/s);
 });
 
+test('a full answer with very long names in its notes still fits, and says how many names it left out', async () => {
+  // About as long as a path may be on macOS, which allows the least.
+  const deep = ['a', 'b', 'c'].map((letter) => letter.repeat(240)).join('/');
+  const keys = Array.from({ length: 12 }, (_, index) => [`${deep}/${String(index)}.pem`, 'price']);
+  const made = ['node_modules', 'dist', 'build', 'out', 'coverage', 'target', 'vendor', 'venv', '.next', '.nuxt', '.cache', '.idea'].map((name) => [`${deep}/${name}/index.js`, 'price']);
+  const many = Array.from({ length: 3000 }, (_, index) => `const price${String(index)} = ${String(index)}; // the price of item ${String(index)}`);
+  const { tools } = await openProject({ ...(Object.fromEntries([...keys, ...made]) as Record<string, string>), 'prices.ts': many.join('\n') });
+
+  const { text, isError } = await tools.run(search('price'));
+
+  expect(isError).toBe(false);
+  expect(text.length).toBeLessThanOrEqual(MAX_TOOL_RESULT_LENGTH);
+  expect(text).toMatch(/More matches were left out/);
+  expect(text).toMatch(/Not searched because tools made them: .+ and \d+ more\. To search one/);
+  expect(text).toMatch(/usually hold passwords or keys.*: .+ and \d+ more\.\)$/);
+});
+
 /** A project of many small files that all have the text. */
 const manyFiles = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, index) => [`notes/${String(index).padStart(4, '0')}.txt`, 'price']));
 
