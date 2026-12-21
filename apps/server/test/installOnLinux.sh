@@ -31,7 +31,7 @@ NODE=$(type -P node)
 FAILURES=0
 
 leave() {
-  [ -z "$(jobs -p)" ] || kill $(jobs -p) 2> /dev/null
+  jobs -p | xargs --no-run-if-empty kill 2> /dev/null
   rm -rf "$WORK"
 }
 trap leave EXIT
@@ -65,9 +65,11 @@ also() { # <what is expected> <text that the last command said>
 
 not() { ! "$@"; }
 
-# Every file that the installer could touch: its name, kind, permissions, owner, size and time.
+# Every file that the installer could touch: its name, kind, permissions, owner, size and time. Without the file that the
+# output of this script goes to, if there is one.
+OUTPUT=$(readlink /proc/$$/fd/1)
 snapshot() {
-  sudo find /etc /opt /usr/local "$HOME" -path "$WORK" -prune -o -printf '%p %y %m %u %s %T@ %l\n' | sort > "$WORK/$1"
+  sudo find /etc /opt /usr/local "$HOME" \( -path "$WORK" -o -path "$OUTPUT" \) -prune -o -printf '%p %y %m %u %s %T@ %l\n' | sort > "$WORK/$1"
 }
 
 wait_for() { # <seconds> <command>
@@ -201,7 +203,7 @@ check 'none of this changed anything on the system' diff "$WORK/before" "$WORK/a
 
 # --- Installing ---
 
-own_files() { find ~/.claude ~/.claude.json -type f -exec sha256sum {} + | sort > "$WORK/$1"; }
+own_files() { find ~ -path "$HOME/.claude*" -type f -exec sha256sum {} + | sort > "$WORK/$1"; }
 mkdir -p ~/.claude && echo 'Belongs to Claude Code' > ~/.claude/install-check
 own_files claude-before
 cp "$WORK/before" "$WORK/before-installing"
@@ -354,7 +356,7 @@ done
 check 'the conversations are still there' lists "$CHAT"
 check 'nothing in the data folder belongs to somebody else' [ -z "$(sudo find ~/.sidepiper ! -user "$USER")" ]
 printf '%s\n' "$old" "$(cat "$KEY_FILE")" > "$WORK/keys"
-sudo journalctl --boot --no-pager > "$WORK/log"
+sudo journalctl --boot --no-pager | cat > "$WORK/log"
 check 'the log of the whole system holds no access key' not grep -q -F -f "$WORK/keys" "$WORK/log"
 check '... but does hold what SidePiper says' grep -q 'is listening on' "$WORK/log"
 says 'a command that does not exist is refused' 1 'sidepiper help' sidepiper pause

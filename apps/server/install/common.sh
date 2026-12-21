@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared by install.sh and the sidepiper command, which run it. It does nothing by itself.
 #
 # It works with these four settings. The installer finds them out, and they are kept in $PROGRAM_DIR/settings:
