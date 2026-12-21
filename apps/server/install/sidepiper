@@ -121,6 +121,7 @@ uninstall() {
     say 'The access key and the conversations are deleted.'
   else
     say "The access key and the conversations are still in $data. SidePiper uses them again if you install it again."
+    say "To delete them for good: rm -rf $data"
   fi
 }
 

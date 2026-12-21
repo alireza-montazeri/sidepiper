@@ -131,9 +131,13 @@ $(guide_commands node)")
 # Whether the SidePiper that is installed runs there, so that installing again isn't refused because of itself.
 uses_port() { [ "$(installed PORT)" = "$1" ] && systemctl is-active --quiet sidepiper; }
 
-# The commands in GUIDE.md after the line <!-- name -->, so that they are written down only once.
+# The commands in GUIDE.md between the lines <!-- name --> and <!-- name end -->, so that they are written down only once.
 guide_commands() {
-  awk -v mark="<!-- $1 -->" '$0 == mark { found = 1 } found && /^```/ { if (++fences == 2) exit; next } fences { print "     " $0 }' "$HERE/GUIDE.md"
+  awk -v start="<!-- $1 -->" -v end="<!-- $1 end -->" '
+    $0 == start { found = 1 }
+    $0 == end { exit }
+    /^```/ { inside = !inside; next }
+    found && inside { print "     " $0 }' "$HERE/GUIDE.md"
 }
 
 report() {
@@ -146,8 +150,9 @@ report() {
 }
 
 install_build() {
-  local build folder file
+  local build folder file is_first=no
   umask 022
+  [ -L "$PROGRAM_DIR/current" ] || is_first=yes
   build="$(cat "$HERE/VERSION")-$(sha256sum "$HERE/SHA256SUMS" | cut -c 1-8)"
   folder=$PROGRAM_DIR/$build
 
@@ -168,6 +173,7 @@ install_build() {
   fi
   say
   describe_claude
+  if [ "$is_first" = no ]; then return; fi
   say "What is left is an https:// address. Part 5 of the guide says how: less $PROGRAM_DIR/current/GUIDE.md"
   say 'VS Code asks for that address and the access key. To see the key: sidepiper key'
 }

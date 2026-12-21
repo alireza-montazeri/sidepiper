@@ -22,7 +22,7 @@ SidePiper is unofficial. It is not made or endorsed by Anthropic. It runs Claude
 | Who can read the traffic | Only your server | **Cloudflare as well.** The encryption ends there and starts again. It could read the access key, the chats, and the parts of your project that Claude reads |
 | Tested | Yes, with a test certificate | **Not yet** |
 
-In the commands below, put your own names in place of `alex` and `example.com`.
+**About the commands:** put your own names in place of `alex`, your account on the server, `203.0.113.10`, the IP address of the server, and `sidepiper.example.com`. Copy one block at a time. The server may ask for your password in between. If it then skipped the rest of a block, copy the block again: that is safe.
 
 ## 1. Your own account on the server
 
@@ -46,6 +46,9 @@ Then sign out, and sign in again as `alex`. Do everything from here on with that
 <!-- node -->
 ```bash
 sudo apt update && sudo apt install -y curl
+```
+
+```bash
 cpu=$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')
 curl -fsSLO https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt
 file=$(grep -o "node-v24.*-linux-$cpu.tar.gz" SHASUMS256.txt)
@@ -55,6 +58,7 @@ grep " $file" SHASUMS256.txt | sha256sum --check &&
 rm "$file" SHASUMS256.txt
 node --version
 ```
+<!-- node end -->
 
 The last line has to show `v24` and more digits.
 
@@ -72,7 +76,7 @@ Then sign out of the server and in again. From then on, the server knows the com
 claude auth login
 ```
 
-It shows a link. Open it in a browser on any computer, and sign in with your own Claude account. SidePiper never asks for this sign-in, and never reads it.
+It shows a link. Open it in a browser on any computer, sign in with your own Claude account, and do what the page and the server say. SidePiper never asks for this sign-in, and never reads it.
 
 To check it:
 
@@ -87,7 +91,7 @@ claude auth status
 On your own computer, in the folder with the package, copy it to the server:
 
 ```bash
-scp sidepiper-server-0.1.0.tar.gz alex@example.com:
+scp sidepiper-server-0.1.0.tar.gz alex@203.0.113.10:
 ```
 
 On the server:
@@ -133,7 +137,7 @@ SidePiper itself can only be reached from the server. Caddy or Cloudflare Tunnel
 
    ```bash
    sudo apt install -y curl gpg
-   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
    curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
    sudo chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
    sudo apt update && sudo apt install -y caddy
@@ -256,7 +260,7 @@ A conversation from the newer version may be missing there. It isn't lost: it sh
 
 ### Update Claude Code
 
-SidePiper doesn't let Claude Code update itself in the background, because an update can change how the two work together. Update it yourself about once a month:
+SidePiper doesn't let Claude Code update itself in the background, because an update can change how the two work together. Update it yourself about once a month, when nobody waits for a reply:
 
 ```bash
 claude update
@@ -279,7 +283,7 @@ If you also use Claude Code yourself on this server, it may update itself while 
 sudo apt update && sudo apt upgrade
 ```
 
-That includes Caddy or Cloudflare's program, but not Node.js. For that, run the commands of [part 2](#2-install-nodejs-and-claude-code) again, then `sidepiper restart`.
+That includes Caddy or Cloudflare's program, but not Node.js. For that, run the commands for Node.js in [part 2](#2-install-nodejs-and-claude-code) again, then `sidepiper restart`. If the server has to be restarted, SidePiper comes back by itself.
 
 ### Change the access key
 
@@ -343,8 +347,16 @@ To use another port than 8765, unpack the package and run `bash sidepiper-server
 sidepiper uninstall
 ```
 
-This removes SidePiper from the first three places in the table of [part 4](#4-install-sidepiper). Claude Code, its sign-in, Node.js, and Caddy or Cloudflare's program stay. So do the access key and the conversations in `~/.sidepiper`, in case you install SidePiper again. To delete those as well:
+This removes SidePiper from the first three places in the table of [part 4](#4-install-sidepiper). Claude Code, its sign-in, Node.js, and Caddy or Cloudflare's program stay. So do the access key and the conversations in `~/.sidepiper`, in case you install SidePiper again.
+
+To delete those as well, use this instead. It asks twice, because nobody can get them back.
 
 ```bash
 sidepiper uninstall --delete-data
+```
+
+If you have already removed SidePiper, delete the folder by hand:
+
+```bash
+rm -rf ~/.sidepiper
 ```

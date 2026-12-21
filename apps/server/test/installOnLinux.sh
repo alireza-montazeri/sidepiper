@@ -126,6 +126,15 @@ unpack() { # <package> <folder>
   mkdir -p "$WORK/$2" && tar -xzf "$1" -C "$WORK/$2" --strip-components=1
 }
 
+# Another build of the same version: the package with one more line in the server program. Gives <name>.tar.gz.
+repack() { # <name> <line>
+  local folder=$WORK/$1/sidepiper-server-0.1.0
+  unpack "$PACKAGE" "$1/sidepiper-server-0.1.0"
+  echo "$2" >> "$folder/sidepiper-server.mjs"
+  (cd "$folder" && find . -type f ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum > "$WORK/sums" && mv "$WORK/sums" SHA256SUMS)
+  tar -czf "$WORK/$1.tar.gz" -C "$WORK/$1" sidepiper-server-0.1.0
+}
+
 mkdir -p "$WORK/bin" "$WORK/empty" "$FAKE"/{memory,holding,running}
 touch "$FAKE"/{calls,asked,received}.jsonl
 echo '{"signIn":"subscription","reply":[{"write":"One "},"hold",{"write":"two"}]}' > "$FAKE/scenario.json"
@@ -195,10 +204,13 @@ check 'none of this changed anything on the system' diff "$WORK/before" "$WORK/a
 own_files() { find ~/.claude ~/.claude.json -type f -exec sha256sum {} + | sort > "$WORK/$1"; }
 mkdir -p ~/.claude && echo 'Belongs to Claude Code' > ~/.claude/install-check
 own_files claude-before
+cp "$WORK/before" "$WORK/before-installing"
 
 says 'the installer installs and starts SidePiper' 0 'is installed and running' bash install.sh
 also 'and says that Claude is signed in' 'signed in with a subscription'
-check '... without showing the access key' not grep -q -F -f "$KEY_FILE" "$WORK/output"
+also 'and what is left to do' 'an https:// address'
+not grep -q -F -f "$KEY_FILE" "$WORK/output"
+result $? '... without showing the access key'
 check 'the access key opens it' is_up
 check 'it starts with the system' systemctl is-enabled sidepiper
 check "it runs as the owner's account" [ "$(ps -o user= -p "$(service MainPID)")" = "$USER" ]
@@ -281,6 +293,94 @@ says 'the installer keeps the port' 0 'Nothing was changed' bash install.sh
 says '... and can change it back' 0 'is installed and running' bash install.sh --port 8765
 SERVER=http://127.0.0.1:8765
 check 'with the same access key all the time' cmp "$KEY_FILE" "$WORK/key"
+
+# --- Updating and going back ---
+
+echo
+cd "$WORK" || exit 2
+repack b '// Another build.'
+repack c '// A third one.'
+repack silent 'process.exit(1);'
+build() { basename "$(readlink "/opt/sidepiper/$1")"; }
+builds() { (cd /opt/sidepiper && echo *-*); }
+first=$(build current)
+start_chat
+says 'update installs another build' 0 'is installed and running' sidepiper update b.tar.gz
+second=$(build current)
+check '... and keeps the one before' [ "$second" != "$first" -a "$(build previous)" = "$first" ]
+check '... and the access key' cmp "$KEY_FILE" "$WORK/key"
+check '... and the conversations' lists "$CHAT"
+
+says 'an update that does not answer goes back by itself' 1 "$second is running again, as before" sidepiper update silent.tar.gz
+check '... to where it was' [ "$(build current) $(build previous)" = "$second $first" ]
+check '... and leaves nothing behind' [ "$(builds)" = "$(printf '%s\n' "$first" "$second" | sort | xargs)" ]
+check '... and answers' is_up
+cp /opt/sidepiper/settings "$WORK/settings"
+says 'a new build with a Node.js that does not work goes back too' 1 "$second is running again, as before" env PATH="$WORK/broken:$PATH" bash "$WORK/c/sidepiper-server-0.1.0/install.sh"
+check '... to the settings that worked' diff /opt/sidepiper/settings "$WORK/settings"
+check '... and answers' is_up
+
+head -c 50000 b.tar.gz > half.tar.gz
+echo '# changed' >> b/sidepiper-server-0.1.0/common.sh && tar -czf changed.tar.gz -C b sidepiper-server-0.1.0
+tar -czf other.tar.gz bin
+says 'half a package is refused' 1 'damaged or not complete' sidepiper update half.tar.gz
+says 'a package with a changed file is refused' 1 'damaged or not complete' sidepiper update changed.tar.gz
+says 'another archive is refused' 1 'not a package of the SidePiper server' sidepiper update other.tar.gz
+says 'a missing file is named' 1 'no file nothing.tar.gz' sidepiper update nothing.tar.gz
+check '... and none of them changed anything' [ "$(build current) $(build previous)" = "$second $first" ]
+
+says 'rollback goes back' 0 "$first is running again" sidepiper rollback
+check '... and the conversations are still there' lists "$CHAT"
+says 'rollback again goes forward, also with sudo' 0 "$second is running again" sudo sidepiper rollback
+
+# --- The access key ---
+
+echo
+says 'key shows the access key' 0 "^$(cat "$KEY_FILE")$" sidepiper key
+old=$(cat "$KEY_FILE")
+ask "$old" -N -m 60 "$SERVER/v1/events?project=project-one" > "$WORK/stream" 2>&1 &
+stream=$!
+wait_for 5 grep -q hello "$WORK/stream"
+says 'key --new asks first' 1 'Nothing was changed' sidepiper key --new
+check '... and without a yes, the key stays' answers_with 200 "$old" /v1/health
+printf 'yes\nyes\n' > "$WORK/yes"
+ANSWERS=$WORK/yes says 'with a yes, it says what the new key means' 0 'The old key no longer works' sidepiper key --new
+also 'and shows it' "^$(cat "$KEY_FILE")$"
+check '... and the open connection has ended' wait_for 2 not kill -0 $stream
+for path in /v1/health '/v1/events?project=project-one'; do
+  check "the old key no longer opens $path" answers_with 401 "$old" "$path"
+  check '... and the new one does' answers_with 200 "$(cat "$KEY_FILE")" "$path"
+done
+check 'the conversations are still there' lists "$CHAT"
+check 'nothing in the data folder belongs to somebody else' [ -z "$(sudo find ~/.sidepiper ! -user "$USER")" ]
+printf '%s\n' "$old" "$(cat "$KEY_FILE")" > "$WORK/keys"
+sudo journalctl --boot --no-pager > "$WORK/log"
+check 'the log of the whole system holds no access key' not grep -q -F -f "$WORK/keys" "$WORK/log"
+check '... but does hold what SidePiper says' grep -q 'is listening on' "$WORK/log"
+says 'a command that does not exist is refused' 1 'sidepiper help' sidepiper pause
+
+# --- Uninstalling ---
+
+echo
+start_chat
+says 'uninstall asks first' 1 'Nothing was changed' sidepiper uninstall
+check '... and without a yes, SidePiper goes on' is_up
+ANSWERS=$WORK/yes says 'with a yes, it removes SidePiper' 0 'SidePiper is removed' sidepiper uninstall
+check '... and no Claude is left' works_on 0
+snapshot after
+places() { grep -v " $HOME\|^$HOME" "$WORK/$1" | cut -d ' ' -f 1-4; }
+check '... and nothing outside the home folder' diff <(places before-installing) <(places after)
+check '... but keeps the access key and the conversation' [ "$(tail -n 1 "$WORK/keys")" = "$(cat "$KEY_FILE")" -a -f ~/".sidepiper/sessions/$CHAT/session.json" ]
+says 'installed again, it goes on with them' 0 'is installed and running' bash "$WORK/a/install.sh"
+check '... with the same key and conversation' lists "$CHAT"
+echo yes > "$WORK/one-yes"
+ANSWERS=$WORK/one-yes says 'uninstall --delete-data asks twice' 1 'Nothing was changed' sidepiper uninstall --delete-data
+check '... and with one yes, SidePiper goes on' is_up
+ANSWERS=$WORK/yes says 'with two, it deletes the access key and the conversations' 0 'conversations are deleted' sidepiper uninstall --delete-data
+check '... really' not test -e ~/.sidepiper
+own_files claude-after
+check 'the files of Claude Code are as they were' diff "$WORK/claude-before" "$WORK/claude-after"
+rm ~/.claude/install-check
 
 # --- The end ---
 
