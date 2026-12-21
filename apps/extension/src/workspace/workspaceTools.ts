@@ -159,7 +159,7 @@ export class WorkspaceTools {
         refuseIfUndone: (file) => {
           if (!this.#changes.isUndone(sessionId, this.#inProject(file))) return;
           this.#changes.toldUndone(sessionId, this.#inProject(file));
-          throw new Refusal(`The user undid your changes to ${file.relative}, so nothing was changed now. If the file is there, read it again. Only make a change that the user asks for from now on.`);
+          throw new Refusal(`The user undid your changes to ${file.relative}, so this change wasn't made. Read the file again, if it is there. Don't bring back what was undone unless the user asks for it, but do go on with what the user asks for now.`);
         },
         knowledge: (file, { bytes }) => this.#seen.knowledge(sessionId, this.#inProject(file), hashOf(bytes)),
       });

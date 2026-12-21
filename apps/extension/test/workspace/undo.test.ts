@@ -162,7 +162,8 @@ test('a folder that Claude created stays if the user put something in it, and on
 test('after an undo Claude is told about it once, and has to read a file again before it may replace it', async () => {
   const { tools, changes, conversation, folder } = await openProject({ 'a.txt': 'one', 'b.txt': 'one' });
   const run = (tool: string, args: object) => tools.run({ tool, args });
-  const TOLD = expect.stringMatching(/user undid your changes to .*\.txt.*only.*asks/is) as string;
+  // Found with the real Claude: told only to make changes the user asks for, it didn't make the one the user had just asked for.
+  const TOLD = expect.stringMatching(/user undid your changes to .*\.txt.*don't bring back what was undone unless the user asks.*go on with what the user asks for now/is) as string;
   await run('read_file', { path: 'a.txt' });
   await run('write_file', { path: 'a.txt', content: 'two' });
   await run('edit_file', { path: 'b.txt', old_text: 'one', new_text: 'two' });

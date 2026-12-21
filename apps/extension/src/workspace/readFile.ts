@@ -39,7 +39,7 @@ export async function readFile({ file, startLine, lineCount, isUnsaved, isUndone
   const { text: contents, encoding, bytes } = await readText(file);
   const hash = hashOf(bytes);
   const fileNotes: string[] = [];
-  if (isUndone) fileNotes.push(`(The user undid your changes to ${file.relative}. Only make a change that the user asks for from now on.)`);
+  if (isUndone) fileNotes.push(`(The user undid your changes to ${file.relative}. Don't bring back what was undone unless the user asks for it, but do go on with what the user asks for now.)`);
   if (isUnsaved) fileNotes.push("(The user has changes to this file in VS Code that aren't saved yet. This is the saved version.)");
   if (encoding === 'windows-1252') {
     fileNotes.push("(This file isn't saved as UTF-8 or UTF-16, so it was read as Western European text. Some letters of other languages may be wrong.)");
