@@ -75,14 +75,15 @@ test('many entries that arrive together, as after a reconnect, are announced at 
   const { server, conversation } = await openRemembered([]);
   const reply = '## Part\n\nSome **bold** and *italic* text with `code`.\n\n- one\n- two\n\n'.repeat(150);
   conversation.miss(() => {
-    for (let index = 0; index < 200; index++) conversation.add({ kind: 'assistant', text: `Reply ${index}.\n\n${reply}` });
+    for (let index = 0; index < 800; index++) conversation.add({ kind: 'assistant', text: `Reply ${index}.\n\n${reply}` });
   });
   await reconnect(server);
 
   const start = performance.now();
   await server.answerLoad(conversation);
   await until(() => announced().length > 0);
-  expect(performance.now() - start).toBeLessThan(250);
+  // Reading them all takes about 1,700 ms, and only the newest about 150. The room between keeps a busy computer from failing this.
+  expect(performance.now() - start).toBeLessThan(1000);
   expect(announced()).toHaveLength(5);
-  expect(announced().at(-1)).toMatch(/^Claude: Reply 199\./);
+  expect(announced().at(-1)).toMatch(/^Claude: Reply 799\./);
 });

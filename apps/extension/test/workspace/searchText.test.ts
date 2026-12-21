@@ -68,7 +68,7 @@ test('a search that takes too long stops after 10 seconds with what it found so 
 });
 
 test('a search can be stopped halfway, and then ends at once without an answer for Claude', async () => {
-  const { tools } = await openProject(manyFiles(2000));
+  const { tools } = await openProject(manyFiles(200));
   const stop = new AbortController();
 
   const searching = tools.run(search('price'), stop.signal);

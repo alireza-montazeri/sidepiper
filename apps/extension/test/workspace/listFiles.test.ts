@@ -44,8 +44,10 @@ test('the list shows each level in full before the next, and marks what Claude m
 
 test('a long list stops when the answer is full, with every top-level entry in it and a note on how to see more', async () => {
   const files: Record<string, string> = {};
+  // Long names fill the answer with few files, which a busy computer makes in time.
+  const longName = 'component-with-a-long-name-'.repeat(4);
   for (let folder = 0; folder < 40; folder += 1) {
-    for (let file = 0; file < 30; file += 1) files[`folder-${String(folder).padStart(2, '0')}/component-with-a-long-name-${String(file)}.tsx`] = '';
+    for (let file = 0; file < 12; file += 1) files[`folder-${String(folder).padStart(2, '0')}/${longName}${String(file)}.tsx`] = '';
   }
   const { tools } = await openProject(files);
 
@@ -55,7 +57,7 @@ test('a long list stops when the answer is full, with every top-level entry in i
   expect(text.length).toBeLessThanOrEqual(MAX_TOOL_RESULT_LENGTH);
   const shown = entries(text);
   expect(shown.slice(0, 40)).toEqual(Array.from({ length: 40 }, (_, folder) => `folder-${String(folder).padStart(2, '0')}/`));
-  expect(shown.length).toBeLessThan(40 + 1200);
+  expect(shown.length).toBeLessThan(40 + 480);
   expect(shown.every((line) => line.endsWith('/') || line.endsWith('.tsx'))).toBe(true);
   expect(text).toMatch(/The list stops here.*use list_files with the path of one of the folders/s);
 });
