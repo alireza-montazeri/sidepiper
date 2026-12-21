@@ -2,7 +2,9 @@ import type { HistoryItem, SessionMode } from '@sidepiper/protocol';
 import { useDeferredValue, useId, useRef, useState } from 'react';
 import * as z from 'zod';
 import type { DraftView, PanelState } from '../../src/panel/messages';
+import { announcementOf, ApprovalCard } from '../code/ApprovalCard';
 import { FolderNeeded } from '../code/FolderNeeded';
+import { ModifiedFiles } from '../code/ModifiedFiles';
 import { loadDraft, saveDraft, tell, usePanel, type TabSnapshot } from '../host';
 import { ProblemText } from '../shared/ProblemText';
 import { Composer } from './Composer';
@@ -47,8 +49,9 @@ interface ShownProps extends TabSnapshot, Required<ConversationProps> {
   readonly state: PanelState;
 }
 
-function Shown({ mode, state: { [mode]: chat, connection }, entries, announcements, draft, isShown }: ShownProps) {
+function Shown({ mode, state: { [mode]: chat, connection, work }, entries, announcements, draft, isShown }: ShownProps) {
   const { conversation, notice } = chat;
+  const { approval, modified } = mode === 'code' ? work : { approval: null, modified: null };
   const [isListOpen, setListOpen] = useState(() => loadDraft(`${mode}.list`) === true);
   // Both tabs are in the page at once, so their entries can't share IDs.
   const entryId = useId();
@@ -73,6 +76,9 @@ function Shown({ mode, state: { [mode]: chat, connection }, entries, announcemen
     `${from}:${items?.length}:${partial.length}:${isThinking}`,
     isShown && !isListOpen,
   );
+
+  /** Where the user goes on, so that the keyboard isn't nowhere. */
+  const goToMessageBox = () => frame.current?.querySelector<HTMLElement>('.composer textarea')?.focus();
 
   const showEarlier = () => {
     keepPlace();
@@ -112,7 +118,7 @@ function Shown({ mode, state: { [mode]: chat, connection }, entries, announcemen
           onDone={(how) => {
             toggleList(false);
             // Where the user goes on: writing in the conversation they chose, or where they came from.
-            if (how === 'opened') frame.current?.querySelector<HTMLElement>('.composer textarea')?.focus();
+            if (how === 'opened') goToMessageBox();
             else listButton.current?.focus();
           }}
         />
@@ -142,7 +148,7 @@ function Shown({ mode, state: { [mode]: chat, connection }, entries, announcemen
             <p className="loading">Loading the conversation…</p>
           )}
           {partial && <Writing text={partial} />}
-          {isThinking && <p className="thinking">Claude is working…</p>}
+          {isThinking && <p className="thinking">{approval ? 'Claude waits for your answer.' : 'Claude is working…'}</p>}
         </div>
         {isBehind && (
           <button
@@ -164,6 +170,17 @@ function Shown({ mode, state: { [mode]: chat, connection }, entries, announcemen
           <p key={id}>{text}</p>
         ))}
       </div>
+      {mode === 'code' && (
+        <>
+          <div className="visually-hidden" role="status" aria-label="Question">
+            {approval && announcementOf(approval)}
+          </div>
+          <div className="work" hidden={isListOpen}>
+            {modified && <ModifiedFiles key={modified.conversationId} modified={modified} onGone={goToMessageBox} />}
+            {approval && <ApprovalCard key={approval.id} approval={approval} onGone={goToMessageBox} />}
+          </div>
+        </>
+      )}
       <div className="composer-frame" hidden={isListOpen}>
         <Composer key={(draft ?? NO_DRAFT).key} mode={mode} chat={chat} draft={draft ?? NO_DRAFT} isConnected={connection.status === 'connected'} onSend={follow} />
       </div>
@@ -231,7 +248,7 @@ const WELCOMES: Record<SessionMode, { readonly title: string; readonly text: str
   chat: { title: 'Ask Claude anything', text: "Claude can search the web. In Chat, it doesn't see the files of your project." },
   code: {
     title: 'Ask Claude about your project',
-    text: "Claude can read the files of the folder you have open, except those that usually hold passwords or keys. It can't change anything yet.",
+    text: "Claude can read, change, create and delete files in the folder you have open, except those that usually hold passwords or keys. Changes apply at once, and you can look at them and undo them. SidePiper asks before anything risky.",
   },
 };
 

@@ -1,9 +1,11 @@
-import type { StepStatus, ToolName } from '@sidepiper/protocol';
+import type { StepOutcome, StepStatus, ToolName } from '@sidepiper/protocol';
 
 /** What Claude is told about one call. An error is something Claude should know went wrong. */
 export interface ToolOutcome {
   readonly text: string;
   readonly isError: boolean;
+  /** Only for the history: what became of the file. */
+  readonly outcome?: StepOutcome | undefined;
 }
 
 /** One call from Claude that waits for the user's computer. */
@@ -53,7 +55,12 @@ export function targetOf(args: Readonly<Record<string, unknown>>): string {
   return line.length > LONGEST_TARGET ? `${line.slice(0, LONGEST_TARGET)}…` : line;
 }
 
-/** How a step ended, from how its call did. */
-export function stepStatusOf({ isError }: ToolOutcome): Exclude<StepStatus, 'running'> {
-  return isError ? 'failed' : 'done';
+/** How a step ended. */
+export interface StepEnd {
+  readonly status: Exclude<StepStatus, 'running'>;
+  readonly outcome?: StepOutcome;
+}
+
+export function stepEndOf({ isError, outcome }: ToolOutcome): StepEnd {
+  return { status: isError ? 'failed' : 'done', ...(outcome && { outcome }) };
 }

@@ -1,6 +1,8 @@
-import { realpath } from 'node:fs/promises';
+import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
+import { visible } from '../text/visible';
 import { blockedReason } from './blockedFiles';
+import { codeOf, isMissing } from './projectFiles';
 
 /** Something Claude asked for that SidePiper won't or can't do, worded for Claude so that it knows what to do instead. */
 export class Refusal extends Error {}
@@ -10,10 +12,23 @@ export class CantOpen extends Refusal {}
 
 /** Turns an error of the system into words for Claude. Anything else is a fault in SidePiper and goes on as it is. */
 export function cantOpen(path: string, error: unknown): unknown {
-  const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : null;
+  const code = codeOf(error);
   if (code === null) return error;
   const why = code === 'EACCES' || code === 'EPERM' ? "this computer doesn't allow it" : code === 'EBUSY' ? 'another program is using it' : `the system said ${code}`;
   return new CantOpen(`SidePiper couldn't open ${path}: ${why}. If you need it, ask the user to check it.`);
+}
+
+/** The same for a change. Nothing is ever half done, so Claude can simply try again. */
+export function cantChange(path: string, error: unknown): unknown {
+  const code = codeOf(error);
+  if (code === null) return error;
+  const why =
+    code === 'EACCES' || code === 'EPERM' || code === 'EBUSY'
+      ? "another program is using it, or this computer doesn't allow it"
+      : code === 'ENOSPC'
+        ? 'the drive is full'
+        : `the system said ${code}`;
+  return new Refusal(`SidePiper couldn't change ${path}: ${why}. Nothing was changed. Try it once more. If it fails again, ask the user to check it.`);
 }
 
 /** A path inside the project, after following every link. */
@@ -37,22 +52,60 @@ const SHORT_NAME = /^[^.~]{1,6}~\d{1,6}(\.[^.]{0,3})?$/u;
  * before the system is asked anything: asked about a network path, Windows may contact that computer and sign in to it.
  * Then links are followed, and the real place is judged again.
  */
-export async function resolvePath(root: string, given: string): Promise<ProjectPath> {
+export async function resolvePath(root: string, given: string, use: Use = 'read'): Promise<ProjectPath> {
   const parts = partsOf(given);
-  refuseBlocked(parts.join('/'));
+  refuseBlocked(parts.join('/'), use);
   let absolute: string;
   try {
     absolute = await realpath(join(root, ...parts));
   } catch (error) {
-    const isMissing = error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
-    if (isMissing) throw new Refusal(`"${given}" doesn't exist in the project. Use list_files to see what there is.`);
+    if (isMissing(error)) throw new Refusal(`"${given}" doesn't exist in the project. Use list_files to see what there is.`);
     throw cantOpen(parts.join('/'), error);
   }
+  return within(root, absolute, given, use);
+}
+
+/** Where a new file goes, and which folders have to be created for it, outermost first. */
+export interface NewPath extends ProjectPath {
+  readonly newFolders: readonly string[];
+}
+
+/** The same for a file that Claude wants to write, which may not be there yet. Then "newFolders" is there as well. */
+export async function resolveTarget(root: string, given: string): Promise<ProjectPath | NewPath> {
+  const parts = partsOf(given);
+  refuseBlocked(parts.join('/'), 'change');
+  // From the whole path back to the folder that is there. The project folder itself always is.
+  for (let count = parts.length; ; count -= 1) {
+    const place = join(root, ...parts.slice(0, count));
+    let absolute: string;
+    try {
+      absolute = await realpath(place);
+    } catch (error) {
+      if (!isMissing(error) || count === 0) throw cantOpen(parts.join('/'), error);
+      const isLink = await lstat(place).then((found) => found.isSymbolicLink(), () => false);
+      if (isLink) throw new Refusal(`"${given}" goes through a link to something that doesn't exist. Use another path, or ask the user to check it.`);
+      continue;
+    }
+    const base = within(root, absolute, given, 'change');
+    const missing = parts.slice(count);
+    if (missing.length === 0) return base;
+    if (!(await lstat(absolute)).isDirectory()) throw new Refusal(`${base.relative} is a file, not a folder, so nothing can be created in it. Use another path.`);
+    for (const name of missing) refuseUnusable(name, given);
+    const start = base.relative === '.' ? [] : [base.relative];
+    const paths = missing.map((_, index) => [...start, ...missing.slice(0, index + 1)].join('/'));
+    const path = paths.pop() ?? '';
+    // The links before it are gone from the path now, so what is left can name another place.
+    refuseBlocked(path, 'change');
+    return { absolute: join(absolute, ...missing), relative: path, newFolders: paths };
+  }
+}
+
+function within(root: string, absolute: string, given: string, use: Use): ProjectPath {
   const inside = relative(root, absolute).split(sep).join('/');
   if (inside === '..' || inside.startsWith('../') || isAbsolute(inside)) {
     throw new Refusal(`"${given}" leads out of the project folder through a link. You can only reach files inside the project folder.`);
   }
-  refuseBlocked(inside);
+  refuseBlocked(inside, use);
   return { absolute, relative: inside === '' ? '.' : inside };
 }
 
@@ -80,14 +133,28 @@ function plainName(part: string, given: string): string {
   return part;
 }
 
-function refuseBlocked(path: string): void {
+/** Windows refuses some letters in a new name. With others it would look like another one when the user is asked about it. */
+function refuseUnusable(name: string, given: string): void {
+  if (/[<>"|?*]/.test(name) || visible(name) !== name) throw new Refusal(`"${given}" has a character that can't be used in the name of a new file or folder. Use letters, numbers, "-", "_" and ".".`);
+}
+
+/** What Claude wants a file for, which decides how a refusal is worded. */
+type Use = 'read' | 'change';
+
+function refuseBlocked(path: string, use: Use): void {
   switch (blockedReason(path)) {
     case 'secret':
       throw new Refusal(
-        `"${path}" usually holds passwords or keys, so SidePiper doesn't let you read it. If you need something from it, ask the user to tell you that part, without any passwords or keys.`,
+        use === 'read'
+          ? `"${path}" usually holds passwords or keys, so SidePiper doesn't let you read it. If you need something from it, ask the user to tell you that part, without any passwords or keys.`
+          : `"${path}" usually holds passwords or keys, so SidePiper doesn't let you change it. Tell the user what to put in it instead.`,
       );
     case 'git':
-      throw new Refusal("The .git folder holds Git's own records, and SidePiper doesn't let you read it. Ask the user if you need something from the project's history.");
+      throw new Refusal(
+        use === 'read'
+          ? "The .git folder holds Git's own records, and SidePiper doesn't let you read it. Ask the user if you need something from the project's history."
+          : "The .git folder holds Git's own records, and SidePiper doesn't let you change them. Tell the user what to do in Git instead.",
+      );
     case null:
       return;
   }

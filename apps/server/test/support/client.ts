@@ -4,6 +4,7 @@ import {
   type ServerEvent,
   type SessionHistory,
   type SessionSummary,
+  type StepOutcome,
   type ToolCallEvent,
   type ToolCancelEvent,
 } from '@sidepiper/protocol';
@@ -61,8 +62,8 @@ export class Client {
   }
 
   /** Sends what the user's computer found, as the extension does. Returns the status of the answer. */
-  async answerCall({ sessionId, callId }: ToolCallEvent, text: string, isError = false): Promise<number | undefined> {
-    return (await this.ask('POST', '/v1/tool-results', { sessionId, callId, text, isError })).status;
+  async answerCall({ sessionId, callId }: ToolCallEvent, text: string, isError = false, outcome?: StepOutcome): Promise<number | undefined> {
+    return (await this.ask('POST', '/v1/tool-results', { sessionId, callId, text, isError, outcome })).status;
   }
 
   /** Every event about this conversation so far, oldest first. */

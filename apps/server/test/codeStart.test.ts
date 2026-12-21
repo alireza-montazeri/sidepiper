@@ -3,12 +3,14 @@ import { captureOutput } from './support/captureOutput';
 import { startChat } from './support/startChat';
 
 const CODE = { mode: 'code', env: { system: 'macos' } };
-const TOOLS = ['mcp__sidepiper__list_files', 'mcp__sidepiper__read_file', 'mcp__sidepiper__search_text'];
+const NAMES = ['list_files', 'read_file', 'search_text', 'write_file', 'edit_file', 'delete_file'];
+const TOOLS = NAMES.map((name) => `mcp__sidepiper__${name}`);
 
 test.each<[string, string[], RegExp]>([
-  ['without the tool server', ['WebSearch'], /without the tools.*list_files, read_file, search_text.*send your message again/is],
+  ['without the tool server', ['WebSearch'], /without the tools.*list_files, read_file, search_text, write_file, edit_file, delete_file\..*send your message again/is],
   ['without one of its tools', ['WebSearch', ...TOOLS.slice(1)], /without the tools.*: list_files\..*send your message again/is],
-  ['without any tool', [], /without the tools.*list_files, read_file, search_text.*send your message again/is],
+  ['without the tool to delete a file', ['WebSearch', ...TOOLS.slice(0, -1)], /without the tools.*: delete_file\..*send your message again/is],
+  ['without any tool', [], /without the tools.*list_files, read_file, search_text, write_file.*send your message again/is],
   ['with a tool too many', ['WebSearch', 'Bash', ...TOOLS], /shouldn't have: Bash\..*send your message again/is],
 ])('Claude started %s is stopped before it answers, and the user reads what to do', async (_description, tools, problem) => {
   captureOutput();

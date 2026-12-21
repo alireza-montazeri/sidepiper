@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { readdir } from 'node:fs/promises';
 import type { ServerEvent } from '@sidepiper/protocol';
 import { expect, test, vi } from 'vitest';
-import { controlClock, settle } from '../../../../test/support/clock';
+import { controlClock, settle, until } from '../../../../test/support/clock';
 import { memoryInUse } from '../../../../test/support/memory';
+import type { ProjectFolder } from '../../src/workspace/toolCallControl';
 import type { HeldRequest } from '../panel/support/scriptedServer';
-import { aboutCode, openCalls, read, SLOW_TO_SEARCH, slowSearch } from './support/calls';
+import { aboutCode, openCalls, read, remove, SLOW_TO_SEARCH, slowSearch } from './support/calls';
 
 const NOBODY_ASKED = { text: expect.stringMatching(/user isn't waiting.*ask the user/is) as string, isError: true };
 
@@ -303,4 +305,103 @@ test.each<[string, (result: HeldRequest) => void]>([
   await waitLong();
 
   expect((await server.next('POST', '/v1/tool-results')).body).toEqual(result.body);
+});
+
+/** A conversation in which Claude wants to delete "a.txt", and SidePiper asks the user about it. */
+async function askAbout(files = { 'a.txt': 'one', 'notes.txt': 'albatross' }) {
+  const window = await openCalls(files);
+  const { server, control } = window;
+  const conversation = randomUUID();
+  const message = control.requests.begin(conversation);
+  const call = remove(conversation, 'a.txt');
+  server.push(call);
+  await until(() => control.approvals.of(conversation) !== null);
+  const question = control.approvals.of(conversation);
+  if (!question) throw new Error('Nobody was asked.');
+  return { ...window, conversation, message, call, question, files: () => readdir(window.folder) };
+}
+
+test('questions that wait for the user take no place of other calls, however many there are', async () => {
+  const { server, control, answerTo } = await openCalls({ 'a.txt': 'one', 'notes.txt': 'albatross' });
+  const conversations = Array.from({ length: 6 }, () => randomUUID());
+  for (const conversation of conversations) {
+    control.requests.begin(conversation);
+    server.push(remove(conversation, 'a.txt'));
+  }
+  await until(() => conversations.every((conversation) => control.approvals.of(conversation) !== null));
+
+  expect(await answerTo(read(conversations[0] ?? '', 'notes.txt'))).toMatchObject({ text: '1\talbatross' });
+});
+
+test('a yes counts once, and a call that is offered again meanwhile or afterwards neither asks nor changes anything again', async () => {
+  const { server, control, conversation, call, question, files } = await askAbout();
+  server.waitingCalls = [call];
+  server.dropStreams();
+  await until(() => server.streams === 1);
+  server.push(call);
+  await settle();
+  expect(control.approvals.of(conversation)?.id, 'still the same question').toBe(question.id);
+
+  control.approvals.answer(question.id, true);
+  const lost = await server.next('POST', '/v1/tool-results');
+  expect(lost.body).toMatchObject({ callId: call.callId, text: 'Deleted a.txt.', isError: false, outcome: 'deleted' });
+  expect(await files()).toEqual(['notes.txt']);
+  lost.drop();
+  server.push(call);
+
+  const again = await server.next('POST', '/v1/tool-results');
+  expect(again.body).toEqual(lost.body);
+  expect(control.approvals.of(conversation)).toBeNull();
+});
+
+test.each<[string, (window: Awaited<ReturnType<typeof askAbout>>) => void]>([
+  ['the server withdraws the call', ({ server, call: { sessionId, callId } }) => { server.push({ type: 'tool_cancel', sessionId, callId }); }],
+  ['the user stops Claude or deletes the conversation', ({ control, conversation }) => { control.requests.end(conversation); }],
+  ['the conversation is deleted on the server', ({ server, conversation }) => { server.push({ type: 'session_deleted', sessionId: conversation, rev: 1 }); }],
+  ['the user disconnects', ({ control }) => { control.requests.clear(); }],
+  ['the user connects to another server', ({ control }) => { control.useServer('http://192.168.1.20:8765'); }],
+  ['SidePiper ends', ({ control }) => { control.close(); }],
+])('the question goes, and a late yes changes nothing, once %s', async (_when, act) => {
+  const window = await askAbout();
+  const { control, conversation, question, files } = window;
+
+  act(window);
+  await until(() => control.approvals.of(conversation) === null);
+  control.approvals.answer(question.id, true);
+  await settle();
+
+  expect(await files()).toEqual(['a.txt', 'notes.txt']);
+});
+
+test('a yes changes nothing if at that very moment the user stops Claude', async () => {
+  const { control, conversation, question, files, server } = await askAbout();
+
+  control.approvals.answer(question.id, true);
+  control.requests.end(conversation);
+
+  expect((await server.next('POST', '/v1/tool-results')).body).toMatchObject(NOBODY_ASKED);
+  expect(await files()).toEqual(['a.txt', 'notes.txt']);
+});
+
+test.each<[string, ProjectFolder, RegExp]>([
+  ['is no longer trusted', { status: 'restricted' }, /trust this folder/],
+  ['is closed', { status: 'noFolder' }, /no folder is open/i],
+  ['makes place for another', { status: 'ready', path: '/elsewhere' }, /another folder.*nothing was changed/is],
+])('a yes changes nothing if meanwhile the folder %s', async (_what, folder, why) => {
+  const { control, changeFolder, question, files, server } = await askAbout();
+
+  changeFolder(folder);
+  control.approvals.answer(question.id, true);
+
+  expect((await server.next('POST', '/v1/tool-results')).body).toMatchObject({ isError: true, text: expect.stringMatching(why) as string });
+  expect(await files()).toEqual(['a.txt', 'notes.txt']);
+});
+
+test('a second question in the same conversation is refused, because Claude makes one change at a time', async () => {
+  const { server, control, conversation, question } = await askAbout();
+
+  server.push(remove(conversation, 'notes.txt'));
+
+  expect((await server.next('POST', '/v1/tool-results')).body).toMatchObject({ isError: true, text: expect.stringMatching(/still deciding.*wait/is) as string });
+  expect(control.approvals.of(conversation)?.id).toBe(question.id);
 });

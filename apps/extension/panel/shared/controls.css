@@ -84,6 +84,8 @@ textarea:focus {
   width: 16px;
   height: 16px;
   fill: none;
+  /* Without it, icons that have no colour of their own, such as for a step that was stopped, don't show. */
+  stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 1.2;

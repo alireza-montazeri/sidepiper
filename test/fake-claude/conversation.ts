@@ -242,13 +242,18 @@ export function holdConversation(folder: string, given: readonly string[]): void
     remember(`tool: ${content}`);
   }
 
-  /** Several calls go out at once, as Claude Code does with tools that only read. */
+  /** As Claude Code does: calls of tools that only read go out together, and every other call waits for those before it. */
   async function callTools(calls: readonly ToolCall[]): Promise<void> {
     const servers = await toolServers;
     const uses = calls.map((call) => ({ ...call, useId: `toolu_${String(nextToolUse++)}` }));
     printAssistant(uses.map(({ tool, args, useId }) => ({ type: 'tool_use', id: useId, name: `mcp__${serverOf(servers, tool)?.name ?? 'unknown'}__${tool}`, input: args })));
     finishMessage('tool_use');
-    const results = await Promise.all(uses.map((use) => callTool(servers, use)));
+    const onlyReads = ({ tool }: ToolCall) => serverOf(servers, tool)?.onlyReads.has(tool) === true;
+    const results: ToolResult[] = [];
+    for (let next = 0; next < uses.length; next = results.length) {
+      const end = uses.findIndex((use, index) => index > next && !(onlyReads(use) && onlyReads(uses[index - 1] ?? use)));
+      results.push(...(await Promise.all(uses.slice(next, end === -1 ? undefined : end).map((use) => callTool(servers, use)))));
+    }
     for (const [index, { tool, args, useId }] of uses.entries()) {
       const result = results[index] ?? { text: '', isError: true };
       print({

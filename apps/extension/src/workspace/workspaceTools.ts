@@ -1,28 +1,69 @@
 import { realpath } from 'node:fs/promises';
-import { isToolName, ListFilesSchema, ReadFileSchema, SearchTextSchema } from '@sidepiper/protocol';
+import {
+  DeleteFileSchema,
+  EditFileSchema,
+  isToolName,
+  ListFilesSchema,
+  ReadFileSchema,
+  SearchTextSchema,
+  WriteFileSchema,
+  type StepOutcome,
+  type ToolCallEvent,
+} from '@sidepiper/protocol';
 import * as z from 'zod';
 import { fit } from './answer';
-import { Refusal, resolvePath } from './projectPath';
+import { canMakeSomethingRun } from './alwaysAsk';
+import type { Changes } from './changes';
+import { countLines, type LineCounts } from './countLines';
 import { listFiles } from './listFiles';
+import { isSame, isSamePlan, planDelete, planEdit, planWrite, type Plan, type PlanOptions } from './planChange';
+import { hashOf } from './projectFiles';
+import { cantChange, Refusal, resolvePath, type ProjectPath } from './projectPath';
 import { readFile } from './readFile';
 import { searchText, Stopped } from './searchText';
+import type { SeenFiles } from './seenFiles';
+
+/** A change that Claude wants to make, for the user to decide about. SidePiper worked out all of it, so Claude's own words aren't in it. */
+export interface Question {
+  readonly conversation: string;
+  /** The file's real place, relative to the project, with "/" between folders. */
+  readonly path: string;
+  readonly kind: 'create' | 'change' | 'delete';
+  /** The file can make something run, or the user wants to be asked before every change. */
+  readonly why: 'delete' | 'runs' | 'setting';
+  readonly lines: LineCounts;
+  /** Exactly what the file holds, and what it will hold. Null for no file. */
+  readonly before: Uint8Array | null;
+  readonly after: Uint8Array | null;
+}
+
+/** True only if the user said yes. The signal is aborted when the question no longer matters. Then the answer doesn't either. */
+export type Approve = (question: Question, signal: AbortSignal | undefined) => Promise<boolean>;
 
 export interface WorkspaceToolsOptions {
   /** Whether VS Code holds changes to this file, given by its real path, that the user hasn't saved. */
   readonly hasUnsavedChanges?: (file: string) => boolean;
+  /** Makes the changes and keeps the originals. */
+  readonly changes: Changes;
+  /** What Claude has read so far. */
+  readonly seen: SeenFiles;
+  readonly approve: Approve;
+  /** Whether the user wants to be asked before every change, not only the risky ones. */
+  readonly askBeforeEveryChange?: () => boolean;
+  /** Why nothing may be changed at this moment, for Claude. Null if it may. Asked just before each change. */
+  readonly whyNot?: () => string | null;
 }
 
 /** What Claude is told. An error is something Claude should know went wrong, worded so that it knows what to do. */
 export interface ToolOutcome {
   readonly text: string;
   readonly isError: boolean;
+  /** What became of the file, for the step in the conversation. */
+  readonly outcome?: StepOutcome;
 }
 
 /** A call as it came from the server: the tool may be unknown, and the arguments are whatever Claude sent. */
-export interface ToolCall {
-  readonly tool: string;
-  readonly args: unknown;
-}
+export type ToolCall = Pick<ToolCallEvent, 'sessionId' | 'callId' | 'tool' | 'args'>;
 
 /**
  * Carries out Claude's tools in the project folder on this computer. Every call comes from the network, so this is what
@@ -32,29 +73,41 @@ export interface ToolCall {
 export class WorkspaceTools {
   readonly #root: string;
   readonly #hasUnsavedChanges: (file: string) => boolean;
+  readonly #changes: Changes;
+  readonly #seen: SeenFiles;
+  readonly #approve: Approve;
+  readonly #askBeforeEveryChange: () => boolean;
+  readonly #whyNot: () => string | null;
 
-  private constructor(root: string, { hasUnsavedChanges = () => false }: WorkspaceToolsOptions) {
+  private constructor(root: string, options: WorkspaceToolsOptions) {
     this.#root = root;
-    this.#hasUnsavedChanges = hasUnsavedChanges;
+    this.#hasUnsavedChanges = options.hasUnsavedChanges ?? (() => false);
+    this.#changes = options.changes;
+    this.#seen = options.seen;
+    this.#approve = options.approve;
+    this.#askBeforeEveryChange = options.askBeforeEveryChange ?? (() => false);
+    this.#whyNot = options.whyNot ?? (() => null);
   }
 
   /** Uses the folder's real name, so that every path is compared with what the system gives back. */
-  static async open(folder: string, options: WorkspaceToolsOptions = {}): Promise<WorkspaceTools> {
+  static async open(folder: string, options: WorkspaceToolsOptions): Promise<WorkspaceTools> {
     return new WorkspaceTools(await realpath(folder), options);
   }
 
   /** The signal is aborted when the user stops Claude. A stopped call ends at once, and its answer goes nowhere. */
-  async run({ tool, args }: ToolCall, signal?: AbortSignal): Promise<ToolOutcome> {
+  async run(call: ToolCall, signal?: AbortSignal): Promise<ToolOutcome> {
     try {
       if (signal?.aborted === true) throw new Stopped();
-      return { text: fit(await this.#answer(tool, args, signal)), isError: false };
+      const answer = await this.#answer(call, signal);
+      return typeof answer === 'string' ? { text: fit(answer), isError: false } : { ...answer, text: fit(answer.text) };
     } catch (error) {
       if (error instanceof Refusal) return { text: fit(error.message), isError: true };
       throw error;
     }
   }
 
-  async #answer(tool: string, args: unknown, signal: AbortSignal | undefined): Promise<string> {
+  async #answer(call: ToolCall, signal: AbortSignal | undefined): Promise<string | ToolOutcome> {
+    const { sessionId, tool, args } = call;
     if (!isToolName(tool)) {
       throw new Refusal(`SidePiper on the user's computer doesn't have a tool called "${tool}". The user may need to update the SidePiper extension in VS Code.`);
     }
@@ -62,7 +115,11 @@ export class WorkspaceTools {
       case 'read_file': {
         const { path, start_line: startLine = 1, line_count: lineCount } = parse(tool, ReadFileSchema, args);
         const file = await resolvePath(this.#root, path);
-        return readFile({ file, startLine, lineCount, isUnsaved: this.#hasUnsavedChanges(file.absolute) });
+        const isUndone = this.#changes.isUndone(sessionId, this.#inProject(file));
+        const { text, seen } = await readFile({ file, startLine, lineCount, isUnsaved: this.#hasUnsavedChanges(file.absolute), isUndone });
+        this.#changes.toldUndone(sessionId, this.#inProject(file));
+        this.#seen.read(sessionId, this.#inProject(file), seen);
+        return text;
       }
       case 'list_files': {
         const { path = '.' } = parse(tool, ListFilesSchema, args);
@@ -72,9 +129,110 @@ export class WorkspaceTools {
         const { text, path = '.' } = parse(tool, SearchTextSchema, args);
         return searchText({ folder: await resolvePath(this.#root, path), text, signal });
       }
+      case 'write_file': {
+        const wanted = parse(tool, WriteFileSchema, args);
+        return this.#change(call, (options) => planWrite(wanted, options), signal);
+      }
+      case 'edit_file': {
+        const wanted = parse(tool, EditFileSchema, args);
+        return this.#change(call, (options) => planEdit(wanted, options), signal);
+      }
+      case 'delete_file': {
+        const wanted = parse(tool, DeleteFileSchema, args);
+        return this.#change(call, (options) => planDelete(wanted, options), signal);
+      }
     }
   }
+
+  /**
+   * Makes the change that "plan" works out. It is worked out again for every check, because the project can change at any
+   * moment, above all while the user decides.
+   */
+  async #change({ sessionId, callId }: ToolCall, plan: (options: PlanOptions) => Promise<Plan>, signal: AbortSignal | undefined): Promise<ToolOutcome> {
+    // VS Code may have closed after the change, but before the server had the answer.
+    const made = this.#changes.madeBy(sessionId, callId);
+    if (made !== null) return { text: `This was already done: the file was ${made}.`, isError: false, outcome: made };
+    const planNow = () =>
+      plan({
+        root: this.#root,
+        hasUnsavedChanges: this.#hasUnsavedChanges,
+        refuseIfUndone: (file) => {
+          if (!this.#changes.isUndone(sessionId, this.#inProject(file))) return;
+          this.#changes.toldUndone(sessionId, this.#inProject(file));
+          throw new Refusal(`The user undid your changes to ${file.relative}, so this change wasn't made. Read the file again, if it is there. Don't bring back what was undone unless the user asks for it, but do go on with what the user asks for now.`);
+        },
+        knowledge: (file, { bytes }) => this.#seen.knowledge(sessionId, this.#inProject(file), hashOf(bytes)),
+      });
+
+    const shown = await planNow();
+    const { file } = shown;
+    const old = shown.before?.bytes ?? null;
+    if (isSame(old, shown.after)) return { text: `${file.relative} already holds exactly this, so nothing was changed.`, isError: false };
+    const why = this.#whyAsk(shown);
+    if (why !== null) {
+      const kind = old === null ? 'create' : shown.after === null ? 'delete' : 'change';
+      const question: Question = { conversation: sessionId, path: file.relative, kind, why, lines: countLines(old, shown.after), before: old, after: shown.after };
+      const isAllowed = await this.#approve(question, signal);
+      if (signal?.aborted === true) throw new Stopped();
+      if (!isAllowed) return DECLINED;
+    }
+
+    /** Whatever the user said yes to, and nothing else. Without a question, a change by another conversation meanwhile is no harm. */
+    const refuseIfOther = (expected: Plan, now: Plan) => {
+      if (isSamePlan(expected, now)) return;
+      throw new Refusal(`${file.relative} has just been changed by the user or another program, so nothing was changed. Read it again, and then decide whether your change still makes sense.`);
+    };
+    const refuseIfNotNow = (now: Plan) => {
+      if (signal?.aborted === true) throw new Stopped();
+      const whyNot = this.#whyNot();
+      if (whyNot !== null) throw new Refusal(whyNot);
+      if (why === null && this.#whyAsk(now) !== null) throw new Refusal('The user has just chosen to be asked before every change, so nothing was changed. Try it once more.');
+    };
+    return this.#changes.exclusively(async () => {
+      const agreed = await planNow();
+      refuseIfNotNow(agreed);
+      if (why !== null) refuseIfOther(shown, agreed);
+      const { before, after, newFolders, isKnown, places } = agreed;
+      try {
+        await this.#changes.make({
+          ...this.#inProject(agreed.file),
+          conversation: sessionId,
+          call: callId,
+          before,
+          after,
+          newFolders,
+          check: async () => {
+            refuseIfOther(agreed, await planNow());
+            refuseIfNotNow(agreed);
+          },
+        });
+      } catch (error) {
+        throw cantChange(agreed.file.relative, error);
+      }
+      if (after && isKnown) this.#seen.knows(sessionId, this.#inProject(agreed.file), hashOf(after));
+      const where = places > 1 ? ` in ${String(places)} places` : '';
+      if (before === null) return { text: `Created ${agreed.file.relative}.`, isError: false, outcome: 'created' };
+      if (after === null) return { text: `Deleted ${agreed.file.relative}.`, isError: false, outcome: 'deleted' };
+      return { text: `Changed ${agreed.file.relative}${where}.`, isError: false, outcome: 'changed' };
+    });
+  }
+
+  #whyAsk({ file, after }: Plan): Question['why'] | null {
+    if (after === null) return 'delete';
+    if (canMakeSomethingRun(file.relative)) return 'runs';
+    return this.#askBeforeEveryChange() ? 'setting' : null;
+  }
+
+  #inProject({ relative: path }: ProjectPath): { root: string; path: string } {
+    return { root: this.#root, path };
+  }
 }
+
+const DECLINED: ToolOutcome = {
+  text: "The user said no to this, so nothing was changed. That is final: don't try it again, and don't do the same in another way. Ask the user what they would prefer.",
+  isError: true,
+  outcome: 'declined',
+};
 
 /** Claude sees what was wrong, so that it can call again with better arguments. */
 function parse<Schema extends z.ZodType>(tool: string, schema: Schema, args: unknown): z.infer<Schema> {

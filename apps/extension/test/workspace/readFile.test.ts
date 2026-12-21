@@ -1,8 +1,7 @@
 import { MAX_FILE_BYTES, MAX_TOOL_RESULT_LENGTH } from '@sidepiper/protocol';
 import { basename } from 'node:path';
 import { expect, test } from 'vitest';
-import type { WorkspaceTools } from '../../src/workspace/workspaceTools';
-import { openProject } from './support/project';
+import { openProject, type ProjectTools } from './support/project';
 
 const read = (args: Record<string, unknown>) => ({ tool: 'read_file', args });
 
@@ -17,7 +16,7 @@ function numbered(text: string): Map<number, string> {
 }
 
 /** Reads a file to the end the way Claude would: part after part, as each answer says. */
-async function readAll(tools: WorkspaceTools, path: string): Promise<{ lines: string[]; answers: string[] }> {
+async function readAll(tools: ProjectTools, path: string): Promise<{ lines: string[]; answers: string[] }> {
   const lines: string[] = [];
   const answers: string[] = [];
   let start = 1;

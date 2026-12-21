@@ -18,6 +18,7 @@ export function ConversationList({ mode, onDone }: ConversationListProps) {
   const titleId = useId();
   if (!state) return null;
   const { conversations, conversation, notice, send } = state[mode];
+  const asking = new Set(mode === 'code' ? state.work.asking : []);
   // Only the open conversation can show what became of a message on its way.
   const isSending = send?.status === 'sending';
 
@@ -65,6 +66,7 @@ export function ConversationList({ mode, onDone }: ConversationListProps) {
               conversation={listed}
               isOpen={listed.id === conversation?.id}
               canOpen={!isSending}
+              isAsking={asking.has(listed.id)}
               onOpen={() => {
                 tell({ type: 'open', mode, id: listed.id });
                 onDone?.('opened');
@@ -84,13 +86,15 @@ interface ListedProps {
   readonly conversation: ListedConversation;
   readonly isOpen: boolean;
   readonly canOpen: boolean;
+  /** Claude waits there for the user to decide something. */
+  readonly isAsking: boolean;
   readonly onOpen: () => void;
   readonly onDelete: () => void;
 }
 
-function Listed({ conversation: { title, updated, status, lastRequest }, isOpen, canOpen, onOpen, onDelete }: ListedProps) {
+function Listed({ conversation: { title, updated, status, lastRequest }, isOpen, canOpen, isAsking, onOpen, onDelete }: ListedProps) {
   const name = title === '' ? UNTITLED : title;
-  const state = status === 'working' ? 'Claude is working' : lastRequest === 'failed' ? 'The last request failed' : null;
+  const state = isAsking ? 'Waiting for your answer' : status === 'working' ? 'Claude is working' : lastRequest === 'failed' ? 'The last request failed' : null;
   return (
     <li>
       {/* Not "disabled", which would take the keyboard focus away. */}

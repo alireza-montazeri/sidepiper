@@ -1,16 +1,20 @@
 import { spawnSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { chmod, mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { onTestFinished } from 'vitest';
-import { WorkspaceTools, type WorkspaceToolsOptions } from '../../../src/workspace/workspaceTools';
+import { Changes } from '../../../src/workspace/changes';
+import { SeenFiles } from '../../../src/workspace/seenFiles';
+import { WorkspaceTools, type ToolCall, type WorkspaceToolsOptions } from '../../../src/workspace/workspaceTools';
 
 /** A file's path in the project, with "/" between folders, and what it holds. */
 export type Files = Readonly<Record<string, string | Uint8Array>>;
 
 /** An empty folder that is deleted when the test ends. */
 export async function temporaryFolder(): Promise<string> {
-  const folder = await mkdtemp(join(tmpdir(), 'sidepiper-project-'));
+  // Its real name, because macOS reaches it through a link, and Windows may give a short one.
+  const folder = await realpath(await mkdtemp(join(tmpdir(), 'sidepiper-project-')));
   onTestFinished(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
   return folder;
 }
@@ -24,13 +28,26 @@ export async function addFiles(folder: string, files: Files): Promise<void> {
 }
 
 /** A project folder with these files, inside a folder of its own, so that a test can put files next to it too. */
-export async function openProject(files: Files, options?: WorkspaceToolsOptions) {
+export async function openProject(files: Files, options?: Partial<WorkspaceToolsOptions>) {
   const around = await temporaryFolder();
   const folder = join(around, 'project');
   await mkdir(folder);
   await addFiles(folder, files);
-  const tools = await WorkspaceTools.open(folder, options);
-  return { tools, folder, around };
+  return { ...(await openTools(folder, { changes: await Changes.open(join(around, 'storage')), ...options })), folder, around };
+}
+
+export type ProjectTools = Awaited<ReturnType<typeof openTools>>['tools'];
+
+/** Claude's tools for a folder that is already there. */
+export async function openTools(folder: string, options?: Partial<WorkspaceToolsOptions>) {
+  const changes = options?.changes ?? (await Changes.open(await temporaryFolder()));
+  const approve = () => Promise.reject(new Error('This test expects no question.'));
+  const opened = await WorkspaceTools.open(folder, { seen: new SeenFiles(), approve, ...options, changes });
+  const conversation = randomUUID();
+  /** Each call comes from this conversation and is a new one, unless the test says otherwise. */
+  const run = (call: Pick<ToolCall, 'tool' | 'args'> & Partial<ToolCall>, signal?: AbortSignal) =>
+    opened.run({ sessionId: conversation, callId: randomUUID(), ...call }, signal);
+  return { tools: { run }, changes, conversation };
 }
 
 /** A link to a folder. Windows makes a junction, which needs no special rights. */

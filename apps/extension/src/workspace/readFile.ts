@@ -1,8 +1,11 @@
-import { open } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import { MAX_FILE_BYTES, MAX_TOOL_RESULT_LENGTH } from '@sidepiper/protocol';
 import { decodeText, type DecodedText } from '../text/decodeText';
+import { splitLines } from '../text/splitLines';
 import { shorten, withNotes } from './answer';
+import { hashOf, type FileVersion } from './projectFiles';
 import { cantOpen, Refusal, type ProjectPath } from './projectPath';
+import type { SeenPart } from './seenFiles';
 
 /** Longer lines are cut, so that one line of a minified file doesn't fill the answer. */
 const MAX_LINE_LENGTH = 2000;
@@ -16,6 +19,8 @@ export interface ReadRequest {
   readonly lineCount: number | undefined;
   /** VS Code holds newer changes than the file has. */
   readonly isUnsaved: boolean;
+  /** The user undid what Claude did to it, and Claude doesn't know it yet. */
+  readonly isUndone: boolean;
 }
 
 interface Part {
@@ -30,14 +35,16 @@ interface Part {
  * The file's lines, each after its number and a tab, as many as fit in one answer, then notes. The numbers let Claude ask
  * for the next part, and a note says how, so nothing is left out without Claude knowing.
  */
-export async function readFile({ file, startLine, lineCount, isUnsaved }: ReadRequest): Promise<string> {
-  const { text: contents, encoding } = await readText(file);
+export async function readFile({ file, startLine, lineCount, isUnsaved, isUndone }: ReadRequest): Promise<{ readonly text: string; readonly seen: SeenPart }> {
+  const { text: contents, encoding, bytes } = await readText(file);
+  const hash = hashOf(bytes);
   const fileNotes: string[] = [];
+  if (isUndone) fileNotes.push(`(The user undid your changes to ${file.relative}. Don't bring back what was undone unless the user asks for it, but do go on with what the user asks for now.)`);
   if (isUnsaved) fileNotes.push("(The user has changes to this file in VS Code that aren't saved yet. This is the saved version.)");
   if (encoding === 'windows-1252') {
     fileNotes.push("(This file isn't saved as UTF-8 or UTF-16, so it was read as Western European text. Some letters of other languages may be wrong.)");
   }
-  if (contents === '') return [`(${file.relative} is empty.)`, ...fileNotes].join('\n');
+  if (contents === '') return { text: [`(${file.relative} is empty.)`, ...fileNotes].join('\n'), seen: { hash, firstLine: 1, lastLine: 1, lines: 1, cutLine: null } };
   const lines = splitLines(contents);
   const first = startLine - 1;
   if (first >= lines.length) {
@@ -59,18 +66,19 @@ export async function readFile({ file, startLine, lineCount, isUnsaved }: ReadRe
     }
     return { lines: taken, cut, end: first + taken.length };
   };
-  const answer = ({ lines: taken, cut, end }: Part) => {
+  const answer = (part: Part) => {
+    const { lines: taken, cut, end } = part;
     const notes: string[] = [];
     if (end < lines.length) {
       notes.push(`(Lines ${String(startLine)} to ${String(end)} of ${String(lines.length)} in ${file.relative}. To read on, use start_line ${String(end + 1)}.)`);
     }
     if (cut.length > 0) notes.push(`(${cutNote(cut)} To find text further along a line, use search_text.)`);
     notes.push(...fileNotes);
-    return withNotes(taken.join('\n'), notes);
+    return { text: withNotes(taken.join('\n'), notes), seen: { hash, firstLine: startLine, lastLine: end, lines: lines.length, cutLine: cut[0] ?? null } };
   };
   const whole = answer(take(MAX_TOOL_RESULT_LENGTH));
-  if (whole.length <= MAX_TOOL_RESULT_LENGTH) return whole;
-  const partNoteRoom = answer({ lines: [], cut: [], end: lines.length - 1 }).length;
+  if (whole.text.length <= MAX_TOOL_RESULT_LENGTH) return whole;
+  const partNoteRoom = answer({ lines: [], cut: [], end: lines.length - 1 }).text.length;
   return answer(take(MAX_TOOL_RESULT_LENGTH - partNoteRoom - CUT_NOTE_ROOM));
 }
 
@@ -81,16 +89,29 @@ export class TooBig extends Refusal {}
 export class NotText extends Refusal {}
 
 /** Refuses what isn't a text file of at most 5 MB. Shared with search_text, so both read a file the same way. */
-export async function readText(file: ProjectPath): Promise<DecodedText> {
-  const tooBig = new TooBig(`${file.relative} is larger than 5 MB, so SidePiper doesn't read or search it. If you need something from it, ask the user.`);
-  let bytes: Uint8Array;
+export async function readText(file: ProjectPath): Promise<DecodedText & FileVersion> {
+  const version = await readVersion(file, {
+    most: MAX_FILE_BYTES,
+    tooBig: `${file.relative} is larger than 5 MB, so SidePiper doesn't read or search it. If you need something from it, ask the user.`,
+  });
+  const decoded = decodeText(version.bytes);
+  if (decoded === null) throw new NotText(`${file.relative} isn't a text file, so SidePiper can't show it to you.`);
+  return { ...decoded, ...version };
+}
+
+/** What a file holds now, whatever that is. Refuses what is larger than "most", in the words of "tooBig". */
+export async function readVersion(file: ProjectPath, { most, tooBig }: { readonly most: number; readonly tooBig: string }): Promise<FileVersion> {
+  let version: FileVersion;
   try {
+    // Asked before it is opened, because opening something that isn't a file, such as a pipe, can wait for ever.
+    const found = await stat(file.absolute);
+    if (found.isDirectory()) throw new Refusal(`${file.relative} is a folder. To see what's in it, use list_files.`);
+    if (!found.isFile()) throw new Refusal(`${file.relative} isn't an ordinary file, so SidePiper leaves it alone.`);
     const handle = await open(file.absolute, 'r');
     try {
-      const stats = await handle.stat();
-      if (stats.isDirectory()) throw new Refusal(`${file.relative} is a folder. To see what's in it, use list_files.`);
-      if (stats.size > MAX_FILE_BYTES) throw tooBig;
-      bytes = await handle.readFile();
+      const { size, mode } = await handle.stat();
+      if (size > most) throw new TooBig(tooBig);
+      version = { bytes: await handle.readFile(), mode };
     } finally {
       await handle.close();
     }
@@ -98,10 +119,8 @@ export async function readText(file: ProjectPath): Promise<DecodedText> {
     throw cantOpen(file.relative, error);
   }
   // The file may have grown since it was measured.
-  if (bytes.length > MAX_FILE_BYTES) throw tooBig;
-  const decoded = decodeText(bytes);
-  if (decoded === null) throw new NotText(`${file.relative} isn't a text file, so SidePiper can't show it to you.`);
-  return decoded;
+  if (version.bytes.length > most) throw new TooBig(tooBig);
+  return version;
 }
 
 function cutNote(cut: readonly number[]): string {
@@ -111,11 +130,4 @@ function cutNote(cut: readonly number[]): string {
   const rest = cut.length - named.length;
   const list = rest > 0 ? `${named.join(', ')} and ${String(rest)} more` : `${named.slice(0, -1).join(', ')} and ${named.at(-1) ?? ''}`;
   return `Lines ${list} were cut after ${after}`;
-}
-
-/** Any kind of line ending counts. A last line ending doesn't start another line. */
-function splitLines(text: string): string[] {
-  const lines = text.split(/\r\n|\r|\n/);
-  if (lines.length > 1 && lines.at(-1) === '') lines.pop();
-  return lines;
 }

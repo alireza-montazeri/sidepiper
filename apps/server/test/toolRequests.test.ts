@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { request, type IncomingMessage } from 'node:http';
 import { text } from 'node:stream/consumers';
+import { MAX_FILE_BYTES } from '@sidepiper/protocol';
 import { expect, test } from 'vitest';
 import { memoryInUse } from '../../../test/support/memory';
+import { Client } from './support/client';
 import { startChat } from './support/startChat';
 import { bearer } from './support/send';
-import { callDirectly, toolAccessOf } from './support/toolServer';
+import { callDirectly, never, toolAccessOf } from './support/toolServer';
 
 const CODE = { mode: 'code', env: { system: 'linux' } };
 const MB = 1024 * 1024;
@@ -36,7 +38,25 @@ test.each(['POST', 'GET', 'DELETE'])('%s without the right token gets the same a
   expect(new Set(answers.map(({ body }) => body)).size).toBe(1);
 });
 
-test('with the right token, a message of up to 1 MB is answered and a larger one is refused', async () => {
+test('a whole file of 5 MB to write reaches the computer, and again after a reconnect, also if half of it are line breaks', async () => {
+  // JSON writes each line break as two characters, so this is as long as such a message gets.
+  const content = 'x\n'.repeat(MAX_FILE_BYTES / 2);
+  const { client, server, claude } = await startChat({ reply: [{ call: { tool: 'write_file', args: { path: 'data.txt', content } } }, { write: 'Done.' }] });
+  const id = await client.start(CODE);
+  await client.say(id, 'Write the data.');
+  const [call] = await client.calls(1);
+  expect((call?.args as { content: string }).content === content).toBe(true);
+
+  const again = await Client.connect(server);
+  const [resent = never()] = await again.calls(1);
+  expect(resent.callId).toBe(call?.callId);
+  expect((resent.args as { content: string }).content === content).toBe(true);
+  expect(await again.answerCall(resent, 'Created data.txt.', false, 'created')).toBe(200);
+  await client.ended(id);
+  expect((await claude.received()).map(({ text }) => text)).toEqual(['Created data.txt.']);
+});
+
+test('with the right token, a message of up to 11 MB is answered and a larger one is refused', async () => {
   const { server, path, token } = await startWorking();
   /** A ping of exactly this many bytes. */
   const ping = (size: number) => {
@@ -44,8 +64,8 @@ test('with the right token, a message of up to 1 MB is answered and a larger one
     return { ...message, params: ' '.repeat(size - JSON.stringify(message).length) };
   };
 
-  expect(await callDirectly(server, path, token, ping(MB))).toMatchObject({ status: 200, answer: { id: 1, result: {} } });
-  expect(await callDirectly(server, path, token, ping(MB + 1))).toEqual({ status: 413, answer: { error: expect.stringMatching(/too large.*1 MB/is) as string } });
+  expect(await callDirectly(server, path, token, ping(11 * MB))).toMatchObject({ status: 200, answer: { id: 1, result: {} } });
+  expect(await callDirectly(server, path, token, ping(11 * MB + 1))).toEqual({ status: 413, answer: { error: expect.stringMatching(/too large.*11 MB/is) as string } });
 });
 
 interface Upload {

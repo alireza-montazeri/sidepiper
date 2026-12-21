@@ -1,8 +1,10 @@
 import type { ComputerSystem, ProjectId, SessionMode } from '@sidepiper/protocol';
 import { ChatControl, type ConversationKind, type ConversationMemory } from './chat/chatControl';
 import type { Kept, SavedDrafts } from './chat/drafts';
+import { ChangesControl, type ChangesControlOptions } from './changesControl';
 import { ConnectionControl, type ServerStore } from './connectionControl';
 import { PanelMessageSchema, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
+import type { Changes as ProjectChanges } from './workspace/changes';
 import type { SavedRequests } from './workspace/openRequests';
 import { ToolCallControl, type ToolCallControlOptions } from './workspace/toolCallControl';
 
@@ -18,6 +20,9 @@ export interface SidePiperOptions {
   /** The folder open in VS Code, as it is now. */
   readonly folder: ToolCallControlOptions['folder'];
   readonly hasUnsavedChanges: ToolCallControlOptions['hasUnsavedChanges'];
+  readonly askBeforeEveryChange: ToolCallControlOptions['askBeforeEveryChange'];
+  /** What Claude changed in the project, and the originals. */
+  readonly changes: ProjectChanges;
   readonly servers: ServerStore;
   readonly kept: Readonly<Record<SessionMode, KeptByTab>>;
   /** What the user has asked for in Code in this folder, and Claude hasn't finished. */
@@ -36,6 +41,8 @@ export interface SidePiperOptions {
   readonly onServerChange: () => void;
   /** Asks the user before something that can't be undone. True means go ahead. */
   readonly confirm: (question: Question) => Promise<boolean>;
+  readonly choose: ChangesControlOptions['choose'];
+  readonly showChange: ChangesControlOptions['showChange'];
 }
 
 export interface Question {
@@ -61,6 +68,7 @@ export class SidePiper {
   readonly #control: ConnectionControl;
   readonly #tabs: Readonly<Record<SessionMode, Tab>>;
   readonly #tools: ToolCallControl;
+  readonly #changes: ChangesControl;
   #isStatePending = false;
 
   constructor(options: SidePiperOptions) {
@@ -88,8 +96,25 @@ export class SidePiper {
       project: options.project.id,
       folder: options.folder,
       hasUnsavedChanges: options.hasUnsavedChanges,
+      askBeforeEveryChange: options.askBeforeEveryChange,
+      changes: options.changes,
+      onChange: () => {
+        this.#showState();
+      },
       openRequests: options.openRequests,
       request: (request) => this.#control.request(request),
+    });
+    this.#changes = new ChangesControl({
+      changes: options.changes,
+      approvals: this.#tools.approvals,
+      hasUnsavedChanges: options.hasUnsavedChanges,
+      // Once the user has stopped Claude, it can't change anything more, whatever the server says.
+      isBusy: (conversation) => this.#tools.requests.has(conversation),
+      choose: options.choose,
+      showChange: options.showChange,
+      onChange: () => {
+        this.#showState();
+      },
     });
     this.#tabs = {
       chat: this.#newTab({ mode: 'chat' }),
@@ -188,19 +213,37 @@ export class SidePiper {
         this.#tabs[data.mode].control.chooseModel(data.key, data.model);
         break;
       case 'send':
+        this.#changes.goOn();
         void this.#tabs[data.mode].control.send(data.id, data.key, data.text);
         break;
       case 'stop':
         void this.#tabs[data.mode].control.stop();
         break;
       case 'newConversation':
+        this.#changes.goOn();
         this.#tabs[data.mode].control.startNew();
         break;
       case 'open':
+        this.#changes.goOn();
         this.#tabs[data.mode].control.openListed(data.id);
         break;
       case 'delete':
         void this.#delete(this.#tabs[data.mode].control, data.id);
+        break;
+      case 'answerApproval':
+        this.#changes.answer(data.id, data.isAllowed);
+        break;
+      case 'viewApproval':
+        this.#changes.showApproval(data.id);
+        break;
+      case 'viewModified':
+        void this.#changes.showModified(data.conversationId, data.path);
+        break;
+      case 'keepAll':
+        void this.#changes.keep(data.conversationId);
+        break;
+      case 'undoAll':
+        void this.#changes.undo(data.conversationId);
         break;
       case 'openFolder':
         this.#options.openFolder();
@@ -218,15 +261,19 @@ export class SidePiper {
   async #delete(control: ChatControl, id: string): Promise<void> {
     const conversation = control.find(id);
     if (!conversation) return;
+    const files = this.#options.changes.conversations.includes(id)
+      ? 'The files of your project stay as they are now, but you can no longer undo what Claude changed in this conversation.'
+      : 'The files of your project are not affected.';
     const stops = conversation.status === 'working' ? ' Claude is still working on it, and stops.' : '';
     const isSure = await this.#options.confirm({
       message: conversation.title === '' ? 'Delete this conversation?' : `Delete "${conversation.title}"?`,
       detail:
-        `It is removed from your server.${stops} The files of your project are not affected. ` +
+        `It is removed from your server.${stops} ${files} ` +
         "Claude's own copy of the conversation stays on the server. Whoever set up the server can delete it there.",
       action: 'Delete',
     });
-    if (isSure) await control.delete(id);
+    // The originals go only when the user says so here. A server that was taken over could delete a conversation too.
+    if (isSure && (await control.delete(id))) await this.#changes.keep(id);
   }
 
   /** Checked here again, because the panel shows what a server sent. VS Code would also open its own commands. */
@@ -250,13 +297,18 @@ export class SidePiper {
   }
 
   #state(): PanelState {
-    const { project, folder } = this.#options;
+    const { project, folder, changes } = this.#options;
+    const code = this.#tabs.code.control;
+    const { conversation, conversations } = code.view;
+    // Until the server has said which conversations there are, none is missing.
+    const gone = conversations === null ? [] : changes.conversations.filter((id) => !code.find(id));
     return {
       projectName: project.name,
       ...this.#control.view,
       folder: folder().status,
       chat: this.#tabs.chat.control.view,
-      code: this.#tabs.code.control.view,
+      code: code.view,
+      work: this.#changes.view(conversation?.id ?? null, gone),
     };
   }
 

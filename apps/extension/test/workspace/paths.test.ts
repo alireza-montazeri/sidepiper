@@ -2,8 +2,7 @@ import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
-import { WorkspaceTools } from '../../src/workspace/workspaceTools';
-import { addFiles, canLinkFiles, linkFolder, openProject, shortNameOf } from './support/project';
+import { addFiles, canLinkFiles, linkFolder, openProject, openTools, shortNameOf } from './support/project';
 
 const read = (path: string) => ({ tool: 'read_file', args: { path } });
 
@@ -204,7 +203,7 @@ test('a project opened through a link works as if it had been opened by its real
   const { folder, around } = await openProject({ 'index.html': '<h1>Photos</h1>', '.env': 'pelican' });
   await linkFolder(folder, join(around, 'project-link'));
 
-  const tools = await WorkspaceTools.open(join(around, 'project-link'));
+  const { tools } = await openTools(join(around, 'project-link'));
 
   expect(await tools.run(read('index.html'))).toEqual({ text: expect.stringContaining('<h1>Photos</h1>') as string, isError: false });
   expect((await tools.run(read('.env'))).isError).toBe(true);
@@ -222,7 +221,7 @@ const projectWithShortName = await (async () => {
 })();
 
 test.runIf(projectWithShortName)('a project opened through its short Windows name works as if it had been opened by its real name', async () => {
-  const tools = await WorkspaceTools.open(projectWithShortName?.short ?? '');
+  const { tools } = await openTools(projectWithShortName?.short ?? '');
 
   expect(await tools.run(read('index.html'))).toEqual({ text: expect.stringContaining('<h1>Photos</h1>') as string, isError: false });
   expect((await tools.run(read('.env'))).isError).toBe(true);

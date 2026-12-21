@@ -40,6 +40,9 @@ export const AttachedSchema = z.discriminatedUnion('kind', [
 /** "stopped" also covers a step that ended because Claude stopped, or lost its connection. */
 export const StepStatusSchema = z.enum(['running', 'done', 'failed', 'stopped']);
 
+/** What a step did to a file, or that the user said no to it. */
+export const StepOutcomeSchema = z.enum(['created', 'changed', 'deleted', 'declined']);
+
 /** One entry in a conversation, in the order the user saw them. */
 export const HistoryItemSchema = z.discriminatedUnion('kind', [
   /** Files are listed in the order Claude got them, before the text. */
@@ -51,9 +54,16 @@ export const HistoryItemSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('error'), text: z.string() }),
   /**
    * One use of a tool on the project, such as reading a file. Changes in place as it goes. Never holds what the tool
-   * found, only what it was used on: a path, or the text it searched for.
+   * found or wrote, only what it was used on: a path, or the text it searched for.
    */
-  z.object({ kind: z.literal('step'), tool: z.string(), target: z.string(), status: StepStatusSchema }),
+  z.object({
+    kind: z.literal('step'),
+    tool: z.string(),
+    target: z.string(),
+    status: StepStatusSchema,
+    /** Says more than the status. Not a status of its own, because a server from before would then leave out the whole conversation. */
+    outcome: StepOutcomeSchema.optional(),
+  }),
 ]);
 
 const startsAs = {
@@ -109,6 +119,7 @@ export type SessionMode = z.infer<typeof SessionModeSchema>;
 export type ComputerSystem = z.infer<typeof ComputerSystemSchema>;
 export type ProjectEnvironment = z.infer<typeof ProjectEnvironmentSchema>;
 export type StepStatus = z.infer<typeof StepStatusSchema>;
+export type StepOutcome = z.infer<typeof StepOutcomeSchema>;
 export type LastRequest = z.infer<typeof LastRequestSchema>;
 export type SessionSummary = z.infer<typeof SessionSummarySchema>;
 export type HistoryItem = z.infer<typeof HistoryItemSchema>;

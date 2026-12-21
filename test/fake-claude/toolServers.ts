@@ -11,6 +11,8 @@ export interface ToolServer {
   readonly name: string;
   /** As Claude reports them: "mcp__<server>__<tool>". */
   readonly tools: readonly string[];
+  /** Those that say they only read, by the names their server gives them. */
+  readonly onlyReads: ReadonlySet<string>;
   /** Ends early with an error if `signal` is aborted. Its request number is given to `onSent` once the call is on its way. */
   call(tool: string, args: object, signal: AbortSignal, onSent: (requestId: number) => void): Promise<ToolResult>;
   /** Tells the server that Claude no longer waits for this call, as Claude Code does when the user stops a reply. */
@@ -57,10 +59,13 @@ async function connect(name: string, url: string, headers: Record<string, string
   };
   await send({ id: nextId++, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '2.1.351' } } });
   await send({ method: 'notifications/initialized' });
-  const listed = (await send({ id: nextId++, method: 'tools/list' })) as { result: { tools: { name: string }[] } };
+  const listed = (await send({ id: nextId++, method: 'tools/list' })) as {
+    result: { tools: { name: string; annotations?: { readOnlyHint?: boolean } }[] };
+  };
   return {
     name,
     tools: listed.result.tools.map((tool) => `mcp__${name}__${tool.name}`),
+    onlyReads: new Set(listed.result.tools.filter(({ annotations }) => annotations?.readOnlyHint === true).map((tool) => tool.name)),
     async call(tool, args, signal, onSent) {
       const id = nextId++;
       const answer = send({ id, method: 'tools/call', params: { name: tool, arguments: args } }, signal);

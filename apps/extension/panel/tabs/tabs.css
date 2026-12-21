@@ -34,6 +34,18 @@
   outline-offset: -1px;
 }
 
+/* A dot, as VS Code puts on what needs attention. High contrast themes have a border for it. */
+.tab-mark {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 5px;
+  border: 1px solid var(--vscode-contrastBorder, transparent);
+  border-radius: 50%;
+  background: var(--vscode-activityBarBadge-background, var(--vscode-focusBorder));
+  vertical-align: middle;
+}
+
 .tab-panel {
   display: flex;
   flex: 1;

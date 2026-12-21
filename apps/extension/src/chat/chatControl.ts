@@ -394,22 +394,24 @@ export class ChatControl {
     this.#options.onDraft();
   }
 
-  /** Settles once it is deleted, or the user has been told why it couldn't be. */
-  async delete(id: string): Promise<void> {
+  /** Settles with whether it is deleted. If not, the user has been told why. */
+  async delete(id: string): Promise<boolean> {
     const listed = this.#listed?.get(id);
-    if (!listed || this.#deleting.has(id)) return;
+    if (!listed || this.#deleting.has(id)) return false;
     this.#deleting.add(id);
     try {
       await this.#options.request({ method: 'DELETE', path: `/v1/sessions/${id}?project=${this.#options.project}`, answer: z.object({}) });
       this.#onDeleted(id);
+      return true;
     } catch (error) {
       if (error instanceof RefusedError && error.status === 404) {
         this.#onDeleted(id);
-        return;
+        return true;
       }
       const title = listed.title === '' ? 'this conversation' : `"${listed.title}"`;
       this.#notice = { summary: `SidePiper couldn't delete ${title}.`, nextStep: `${problemOf(error).summary} Try again.`, field: null };
       this.#options.onChange();
+      return false;
     } finally {
       this.#deleting.delete(id);
     }
