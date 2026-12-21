@@ -100,6 +100,11 @@ test.each([
   ['list_files', '', ['Listing the files of the project…', 'Listed the files of the project', "Couldn't list the files of the project", 'Stopped listing the files of the project']],
   ['list_files', 'src', ['Listing the files in src…', 'Listed the files in src', "Couldn't list the files in src", 'Stopped listing the files in src']],
   ['search_text', 'price', ["Searching for 'price'…", "Searched for 'price'", "Couldn't search for 'price'", "Stopped searching for 'price'"]],
+  ['run_command', 'npm install --yes', ['Running npm install --yes…', 'Ran npm install --yes', "Running npm install --yes didn't succeed", 'Stopped running npm install --yes']],
+  ['start_app', 'npm run dev', ['Starting npm run dev…', 'Started npm run dev', "Starting npm run dev didn't succeed", 'Stopped starting npm run dev']],
+  ['read_app_output', 'app-1', ['Reading what an app printed…', 'Read what an app printed', "Couldn't read what an app printed", 'Stopped reading what an app printed']],
+  ['stop_app', 'app-1', ['Stopping an app…', 'Stopped an app', "Couldn't stop an app", 'Stopped stopping an app']],
+  ['check_url', 'http://localhost:5173/', ['Checking http://localhost:5173/…', 'Checked http://localhost:5173/', "Couldn't check http://localhost:5173/", 'Stopped checking http://localhost:5173/']],
   // From a newer server.
   ['make_tea', 'green', ['Using make_tea…', 'Used make_tea', "Couldn't use make_tea", 'Stopped using make_tea']],
 ])('a step with %s on "%s" says in words how it goes, and changes where it is', async (tool, target, [running = '', done = '', failed = '', stopped = '']) => {

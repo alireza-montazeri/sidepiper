@@ -58,7 +58,60 @@ export const EditFileSchema = z.strictObject({
 
 export const DeleteFileSchema = z.strictObject({ path: FileSchema });
 
-export const TOOL_NAMES = ['list_files', 'read_file', 'search_text', 'write_file', 'edit_file', 'delete_file'] as const;
+/**
+ * The longest command, in characters as JavaScript counts them. The user reads all of it on the card before it runs, so a
+ * longer one belongs in a script file. Windows itself takes about four times as much.
+ */
+export const MAX_COMMAND_LENGTH = 2_000;
+
+/** How long a command may take, in seconds, unless Claude asks for another limit up to the longest. */
+export const DEFAULT_COMMAND_SECONDS = 180;
+export const MAX_COMMAND_SECONDS = 900;
+
+/** The longest address check_url takes. */
+const MAX_URL_LENGTH = 2_000;
+
+const CommandSchema = z
+  .string()
+  .min(1)
+  .max(MAX_COMMAND_LENGTH)
+  .describe('One line, exactly as it should run. Join several steps with &&, or put them in a script file and run that.');
+
+const AppIdSchema = z.string().max(100).describe('The ID that start_app gave the app, such as "app-1".');
+
+export const RunCommandSchema = z.strictObject({
+  command: CommandSchema,
+  timeout_seconds: z
+    .int()
+    .min(1)
+    .max(MAX_COMMAND_SECONDS)
+    .optional()
+    .describe(`Stop it after this many seconds. Default ${String(DEFAULT_COMMAND_SECONDS)}, at most ${String(MAX_COMMAND_SECONDS)}.`),
+});
+
+export const StartAppSchema = z.strictObject({ command: CommandSchema });
+
+export const ReadAppOutputSchema = z.strictObject({ app_id: AppIdSchema });
+
+export const StopAppSchema = z.strictObject({ app_id: AppIdSchema });
+
+export const CheckUrlSchema = z.strictObject({
+  url: z.string().max(MAX_URL_LENGTH).describe('An address of an app that start_app started, such as "http://localhost:5173/about".'),
+});
+
+export const TOOL_NAMES = [
+  'list_files',
+  'read_file',
+  'search_text',
+  'write_file',
+  'edit_file',
+  'delete_file',
+  'run_command',
+  'start_app',
+  'read_app_output',
+  'stop_app',
+  'check_url',
+] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];
 
@@ -105,6 +158,34 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
     description: "Delete one file from the user's project. The user is always asked first.",
     args: DeleteFileSchema,
     onlyReads: false,
+  },
+  run_command: {
+    description:
+      "Run a command in the project folder on the user's computer, and wait until it has finished. The user sees the exact command and is asked first. Returns how it ended and the end of what it printed. Nobody can answer a question it asks, so use options that don't ask. For something that keeps running, such as a web server, use start_app instead.",
+    args: RunCommandSchema,
+    onlyReads: false,
+  },
+  start_app: {
+    description:
+      "Start something that keeps running in the project folder on the user's computer, such as a web server for the project. The user sees the exact command and is asked first. Returns the app's ID, its address once it listens, and what it printed so far. It keeps running after your answer, until you or the user stop it.",
+    args: StartAppSchema,
+    onlyReads: false,
+  },
+  read_app_output: {
+    description: 'Read whether an app that start_app started is still running, its address, and the end of what it printed.',
+    args: ReadAppOutputSchema,
+    onlyReads: true,
+  },
+  stop_app: {
+    description: 'Stop an app that start_app started, with everything it started. Answers once it has ended.',
+    args: StopAppSchema,
+    onlyReads: false,
+  },
+  check_url: {
+    description:
+      'Load a page from an app that start_app started, to see whether it works. Returns the status and the beginning of the page as text: no pictures, styles or scripts. Only http://localhost and http://127.0.0.1, on a port the app listens on. Redirects are reported, not followed.',
+    args: CheckUrlSchema,
+    onlyReads: true,
   },
 };
 

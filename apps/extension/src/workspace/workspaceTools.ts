@@ -1,11 +1,16 @@
 import { realpath } from 'node:fs/promises';
 import {
+  CheckUrlSchema,
   DeleteFileSchema,
   EditFileSchema,
   isToolName,
   ListFilesSchema,
+  ReadAppOutputSchema,
   ReadFileSchema,
+  RunCommandSchema,
   SearchTextSchema,
+  StartAppSchema,
+  StopAppSchema,
   WriteFileSchema,
   type StepOutcome,
   type ToolCallEvent,
@@ -141,6 +146,21 @@ export class WorkspaceTools {
         const wanted = parse(tool, DeleteFileSchema, args);
         return this.#change(call, (options) => planDelete(wanted, options), signal);
       }
+      case 'run_command':
+        parse(tool, RunCommandSchema, args);
+        throw new Refusal(NOT_YET);
+      case 'start_app':
+        parse(tool, StartAppSchema, args);
+        throw new Refusal(NOT_YET);
+      case 'read_app_output':
+        parse(tool, ReadAppOutputSchema, args);
+        throw new Refusal(NOT_YET);
+      case 'stop_app':
+        parse(tool, StopAppSchema, args);
+        throw new Refusal(NOT_YET);
+      case 'check_url':
+        parse(tool, CheckUrlSchema, args);
+        throw new Refusal(NOT_YET);
     }
   }
 
@@ -227,6 +247,8 @@ export class WorkspaceTools {
     return { root: this.#root, path };
   }
 }
+
+const NOT_YET = "This version of SidePiper on the user's computer can't do this yet. Tell the user what to run, step by step, instead.";
 
 const DECLINED: ToolOutcome = {
   text: "The user said no to this, so nothing was changed. That is final: don't try it again, and don't do the same in another way. Ask the user what they would prefer.",
