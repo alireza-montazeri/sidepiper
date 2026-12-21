@@ -6,8 +6,8 @@ import { isRoot, lockFile, openProject } from './support/project';
 test('a tool this version doesn\'t know is refused with a word about updating SidePiper', async () => {
   const { tools } = await openProject({ 'index.html': '' });
 
-  expect(await tools.run({ tool: 'run_command', args: { command: 'ls' } })).toEqual({
-    text: expect.stringMatching(/doesn't have a tool called "run_command".*update/is) as string,
+  expect(await tools.run({ tool: 'run_shell', args: { command: 'ls' } })).toEqual({
+    text: expect.stringMatching(/doesn't have a tool called "run_shell".*update/is) as string,
     isError: true,
   });
 });

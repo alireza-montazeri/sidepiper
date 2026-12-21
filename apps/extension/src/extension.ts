@@ -10,9 +10,11 @@ import { SidePiper } from './sidePiper';
 import { isThisComputer } from './thisComputer';
 import { Changes } from './workspace/changes';
 
+/** The SidePiper of this window, once it has started. */
+let running: SidePiper | null = null;
+
 /** Returns at once. VS Code waits for this while it starts, so nothing slow may hold it up. */
 export function activate(context: vscode.ExtensionContext): void {
-  let running: SidePiper | null = null;
   const panel = new PanelView({
     extensionUri: context.extensionUri,
     // Until SidePiper has started, the panel shows that it is starting.
@@ -81,7 +83,7 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
   });
   context.subscriptions.push(
     new vscode.Disposable(() => {
-      sidePiper.close();
+      void sidePiper.close();
     }),
     onProjectFolderChange(() => {
       sidePiper.folderChanged();
@@ -89,6 +91,14 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
   );
   await sidePiper.start();
   return sidePiper;
+}
+
+/**
+ * VS Code waits for this as the window closes or reloads, for a few seconds, so that no command or app that SidePiper
+ * started is left running.
+ */
+export async function deactivate(): Promise<void> {
+  await running?.close();
 }
 
 /**

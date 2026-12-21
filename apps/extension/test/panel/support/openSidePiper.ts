@@ -169,7 +169,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
   };
   const stop = () => {
     isRunning = false;
-    sidePiper.close();
+    return sidePiper.close();
   };
   onTestFinished(stop);
   await sidePiper.start();
@@ -190,7 +190,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     unsaved: [],
     asksAlways: false,
     async restart() {
-      stop();
+      await stop();
       return start(kept, folder);
     },
   };

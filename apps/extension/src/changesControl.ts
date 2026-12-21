@@ -63,20 +63,21 @@ export class ChangesControl {
     const result = this.#result?.conversation === shown ? (this.#result?.text ?? null) : null;
     const isEmpty = files.length === 0 && !isDamaged && result === null;
     return {
-      approval: question && { id: question.id, path: question.path, kind: question.kind, why: question.why, lines: question.lines },
+      // The card for a command comes with the panel's part of it.
+      approval: question && 'path' in question ? { id: question.id, path: question.path, kind: question.kind, why: question.why, lines: question.lines } : null,
       modified: shown === undefined || isEmpty ? null : { conversationId: shown, isGone: conversation === null, files, isDamaged, result, isBusy: this.#isUndoing || isBusy(shown) },
       asking: approvals.conversations,
     };
   }
 
-  answer(id: string, isAllowed: boolean): void {
-    this.#options.approvals.answer(id, isAllowed);
+  answer(id: string, isAllowed: boolean, forConversation: boolean): void {
+    this.#options.approvals.answer(id, isAllowed && forConversation ? 'forConversation' : isAllowed);
   }
 
   /** What the user is asked about, exactly as it would be written. */
   showApproval(id: string): void {
     const question = this.#options.approvals.find(id);
-    if (question) this.#options.showChange({ path: question.path, before: question.before, after: question.after, isText: question.lines !== 'notText' });
+    if (question && 'path' in question) this.#options.showChange({ path: question.path, before: question.before, after: question.after, isText: question.lines !== 'notText' });
   }
 
   async showModified(conversation: string, path: string): Promise<void> {

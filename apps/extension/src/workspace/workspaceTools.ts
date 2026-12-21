@@ -1,6 +1,8 @@
 import { realpath } from 'node:fs/promises';
 import {
   CheckUrlSchema,
+  DEFAULT_COMMAND_SECONDS,
+  MAX_COMMAND_SECONDS,
   DeleteFileSchema,
   EditFileSchema,
   isToolName,
@@ -16,7 +18,11 @@ import {
   type ToolCallEvent,
 } from '@sidepiper/protocol';
 import * as z from 'zod';
-import { fit } from './answer';
+import { CantStart } from '../commands/processTree';
+import type { CommandResult, Commands } from '../commands/commands';
+import { MAX_OUTPUT } from '../commands/output';
+import { whyNotShown } from '../commands/shownExactly';
+import { fit, withNotes } from './answer';
 import { canMakeSomethingRun } from './alwaysAsk';
 import type { Changes } from './changes';
 import { countLines, type LineCounts } from './countLines';
@@ -29,7 +35,7 @@ import { searchText, Stopped } from './searchText';
 import type { SeenFiles } from './seenFiles';
 
 /** A change that Claude wants to make, for the user to decide about. SidePiper worked out all of it, so Claude's own words aren't in it. */
-export interface Question {
+export interface FileQuestion {
   readonly conversation: string;
   /** The file's real place, relative to the project, with "/" between folders. */
   readonly path: string;
@@ -42,8 +48,21 @@ export interface Question {
   readonly after: Uint8Array | null;
 }
 
-/** True only if the user said yes. The signal is aborted when the question no longer matters. Then the answer doesn't either. */
-export type Approve = (question: Question, signal: AbortSignal | undefined) => Promise<boolean>;
+/**
+ * A command that Claude wants to run. The command is the only text of Claude's that the user sees, and it is exactly
+ * what runs.
+ */
+export type CommandQuestion =
+  | { readonly conversation: string; readonly kind: 'run'; readonly command: string; /** When SidePiper stops it. */ readonly seconds: number }
+  | { readonly conversation: string; readonly kind: 'start'; readonly command: string };
+
+export type Question = FileQuestion | CommandQuestion;
+
+/** Yes, no, or yes to the same command for the rest of the conversation, which only a command can have. */
+export type Decision = boolean | 'forConversation';
+
+/** The signal is aborted when the question no longer matters. Then the answer doesn't either. */
+export type Approve = (question: Question, signal: AbortSignal | undefined) => Promise<Decision>;
 
 export interface WorkspaceToolsOptions {
   /** Whether VS Code holds changes to this file, given by its real path, that the user hasn't saved. */
@@ -53,6 +72,8 @@ export interface WorkspaceToolsOptions {
   /** What Claude has read so far. */
   readonly seen: SeenFiles;
   readonly approve: Approve;
+  /** The commands of this window, and what the user allowed for a conversation. */
+  readonly commands: Commands;
   /** Whether the user wants to be asked before every change, not only the risky ones. */
   readonly askBeforeEveryChange?: () => boolean;
   /** Why nothing may be changed at this moment, for Claude. Null if it may. Asked just before each change. */
@@ -81,6 +102,7 @@ export class WorkspaceTools {
   readonly #changes: Changes;
   readonly #seen: SeenFiles;
   readonly #approve: Approve;
+  readonly #commands: Commands;
   readonly #askBeforeEveryChange: () => boolean;
   readonly #whyNot: () => string | null;
 
@@ -90,6 +112,7 @@ export class WorkspaceTools {
     this.#changes = options.changes;
     this.#seen = options.seen;
     this.#approve = options.approve;
+    this.#commands = options.commands;
     this.#askBeforeEveryChange = options.askBeforeEveryChange ?? (() => false);
     this.#whyNot = options.whyNot ?? (() => null);
   }
@@ -146,9 +169,10 @@ export class WorkspaceTools {
         const wanted = parse(tool, DeleteFileSchema, args);
         return this.#change(call, (options) => planDelete(wanted, options), signal);
       }
-      case 'run_command':
-        parse(tool, RunCommandSchema, args);
-        throw new Refusal(NOT_YET);
+      case 'run_command': {
+        const { command, timeout_seconds: seconds = DEFAULT_COMMAND_SECONDS } = parse(tool, RunCommandSchema, args);
+        return this.#runCommand(call, command, seconds, signal);
+      }
       case 'start_app':
         parse(tool, StartAppSchema, args);
         throw new Refusal(NOT_YET);
@@ -191,10 +215,10 @@ export class WorkspaceTools {
     const why = this.#whyAsk(shown);
     if (why !== null) {
       const kind = old === null ? 'create' : shown.after === null ? 'delete' : 'change';
-      const question: Question = { conversation: sessionId, path: file.relative, kind, why, lines: countLines(old, shown.after), before: old, after: shown.after };
-      const isAllowed = await this.#approve(question, signal);
+      const question: FileQuestion = { conversation: sessionId, path: file.relative, kind, why, lines: countLines(old, shown.after), before: old, after: shown.after };
+      const decision = await this.#approve(question, signal);
       if (signal?.aborted === true) throw new Stopped();
-      if (!isAllowed) return DECLINED;
+      if (decision === false) return DECLINED;
     }
 
     /** Whatever the user said yes to, and nothing else. Without a question, a change by another conversation meanwhile is no harm. */
@@ -237,7 +261,36 @@ export class WorkspaceTools {
     });
   }
 
-  #whyAsk({ file, after }: Plan): Question['why'] | null {
+  /** Runs the command only after a yes for exactly this text, and checks everything again just before it starts. */
+  async #runCommand({ sessionId }: ToolCall, command: string, seconds: number, signal: AbortSignal | undefined): Promise<ToolOutcome> {
+    const notShown = whyNotShown(command);
+    if (notShown !== null) throw new Refusal(notShown);
+    this.#refuseIfNotNow(signal);
+    if (!this.#commands.isAllowed(sessionId, 'run', command)) {
+      const decision = await this.#approve({ conversation: sessionId, kind: 'run', command, seconds }, signal);
+      if (signal?.aborted === true) throw new Stopped();
+      if (decision === false) return COMMAND_DECLINED;
+      if (decision === 'forConversation') this.#commands.allow(sessionId, 'run', command);
+    }
+    this.#refuseIfNotNow(signal);
+    let result: CommandResult;
+    try {
+      result = await this.#commands.run({ conversation: sessionId, command, folder: this.#root, seconds }, signal);
+    } catch (error) {
+      if (error instanceof CantStart) throw new Refusal(error.message);
+      throw error;
+    }
+    return describeResult(result, seconds);
+  }
+
+  /** Throws if the user stopped Claude, no longer waits for it, or opened another folder. */
+  #refuseIfNotNow(signal: AbortSignal | undefined): void {
+    if (signal?.aborted === true) throw new Stopped();
+    const whyNot = this.#whyNot();
+    if (whyNot !== null) throw new Refusal(whyNot);
+  }
+
+  #whyAsk({ file, after }: Plan): FileQuestion['why'] | null {
     if (after === null) return 'delete';
     if (canMakeSomethingRun(file.relative)) return 'runs';
     return this.#askBeforeEveryChange() ? 'setting' : null;
@@ -255,6 +308,26 @@ const DECLINED: ToolOutcome = {
   isError: true,
   outcome: 'declined',
 };
+
+const COMMAND_DECLINED: ToolOutcome = {
+  text: "The user said no to this, so it didn't run. That is final: don't try it again, and don't do the same in another way. Ask the user what they would prefer.",
+  isError: true,
+  outcome: 'declined',
+};
+
+/** How a command ended, and the end of what it printed, for Claude. Never in the history or a log. */
+function describeResult({ code, timedOut, leftRunning, output }: CommandResult, seconds: number): ToolOutcome {
+  const ended = timedOut
+    ? `SidePiper stopped it after ${String(seconds)} seconds, because it hadn't finished. If it needs longer, ask for more with timeout_seconds, up to ${String(MAX_COMMAND_SECONDS)}. If it keeps running by design, use start_app instead.`
+    : code === 0
+      ? 'It finished with exit code 0'
+      : `It ended with exit code ${String(code)}, which usually means that it failed`;
+  const left = leftRunning ? ' It left programs running, and SidePiper stopped them. For something that should keep running, use start_app.' : '';
+  const isError = timedOut || code !== 0;
+  if (output.text === '') return { text: `${ended}${timedOut ? '' : ', and printed nothing.'}${left}`.trim(), isError };
+  const notes = output.isCut ? [`(The beginning of what it printed was left out, because it was longer than ${MAX_OUTPUT.toLocaleString('en')} characters.)`] : [];
+  return { text: withNotes(`${ended}${timedOut ? '' : '.'}${left}\n\nWhat it printed:\n${output.text}`, notes), isError };
+}
 
 /** Claude sees what was wrong, so that it can call again with better arguments. */
 function parse<Schema extends z.ZodType>(tool: string, schema: Schema, args: unknown): z.infer<Schema> {

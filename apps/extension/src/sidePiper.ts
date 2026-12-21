@@ -172,10 +172,11 @@ export class SidePiper {
     await this.#control.disconnect();
   }
 
-  close(): void {
+  /** Settles once every command and app that SidePiper started has ended. */
+  close(): Promise<void> {
     this.#control.close();
     for (const { control } of this.#allTabs) control.close();
-    this.#tools.close();
+    return this.#tools.dispose();
   }
 
   /** Checks what the panel says first, because the panel shows text from the network. */
@@ -231,7 +232,7 @@ export class SidePiper {
         void this.#delete(this.#tabs[data.mode].control, data.id);
         break;
       case 'answerApproval':
-        this.#changes.answer(data.id, data.isAllowed);
+        this.#changes.answer(data.id, data.isAllowed, data.forConversation === true);
         break;
       case 'viewApproval':
         this.#changes.showApproval(data.id);

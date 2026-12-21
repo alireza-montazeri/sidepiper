@@ -247,7 +247,13 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   /** The extension asks first. */
   z.object({ type: z.literal('delete'), ...ofTab, id: z.string().max(100) }),
   /** What the user decided about a question. The extension ignores one that is no longer asked. */
-  z.object({ type: z.literal('answerApproval'), id: z.string().max(100), isAllowed: z.boolean() }),
+  z.object({
+    type: z.literal('answerApproval'),
+    id: z.string().max(100),
+    isAllowed: z.boolean(),
+    /** Allowed for the rest of the conversation. Only a command can be. */
+    forConversation: z.boolean().optional(),
+  }),
   /** Opens VS Code's before-and-after view of what a question is about. */
   z.object({ type: z.literal('viewApproval'), id: z.string().max(100) }),
   /** The same for a file that Claude changed. A conversation's ID names its folder of originals, so nothing else may pass. */

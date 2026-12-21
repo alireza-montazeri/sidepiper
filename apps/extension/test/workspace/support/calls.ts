@@ -15,10 +15,8 @@ export async function openCalls(files: Files) {
   let started = 0;
   let folderNow: ProjectFolder = { status: 'ready', path: folder };
   let kept: SavedRequests | null = null;
-  let stop = (): void => undefined;
-  onTestFinished(() => {
-    stop();
-  });
+  let stop = (): Promise<void> => Promise.resolve();
+  onTestFinished(() => stop());
   const start = async () => {
     const control = new ToolCallControl({
       project: 'project-one',
@@ -49,7 +47,7 @@ export async function openCalls(files: Files) {
     });
     stop = () => {
       connection.close();
-      control.close();
+      return control.dispose();
     };
     control.useServer(server.url);
     connection.open();
@@ -65,8 +63,8 @@ export async function openCalls(files: Files) {
     },
     control: await start(),
     /** As after a restart of VS Code: only what it keeps for the folder is still there. */
-    restart: () => {
-      stop();
+    restart: async () => {
+      await stop();
       return start();
     },
     /** How many calls have been begun: the folder is asked for once, at the start of each. */

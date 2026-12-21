@@ -1,6 +1,7 @@
 import type { ProjectId, ServerEvent, ToolCallEvent } from '@sidepiper/protocol';
 import * as z from 'zod';
 import type { Kept } from '../chat/drafts';
+import { Commands } from '../commands/commands';
 import { RefusedError, StrangerError } from '../connection/answers';
 import type { Request } from '../connection/connection';
 import { Approvals } from './approvals';
@@ -112,6 +113,7 @@ export class ToolCallControl {
   readonly approvals: Approvals;
   readonly #options: ToolCallControlOptions;
   readonly #seen = new SeenFiles();
+  readonly #commands = new Commands();
   /** Oldest first. */
   readonly #undelivered = new Map<string, Handled>();
   /** Those of them that wait their turn, oldest first. */
@@ -137,7 +139,7 @@ export class ToolCallControl {
     if (address !== null) this.requests.useServer(address);
     if (address === this.#server) return;
     this.#server = address;
-    this.close();
+    void this.close();
   }
 
   onEvent(event: ServerEvent): void {
@@ -159,9 +161,16 @@ export class ToolCallControl {
     }
   }
 
-  /** Stops whatever is being done. */
-  close(): void {
+  /** Stops whatever is being done, every command included, and forgets what the user allowed. Settles once all has ended. */
+  close(): Promise<void> {
     for (const id of [...this.#undelivered.keys(), ...this.#delivered]) this.#forget(id);
+    return this.#commands.stopAll();
+  }
+
+  /** The same, as VS Code closes. Nothing starts afterwards. */
+  dispose(): Promise<void> {
+    for (const id of [...this.#undelivered.keys(), ...this.#delivered]) this.#forget(id);
+    return this.#commands.close();
   }
 
   #onCall(call: ToolCallEvent): void {
@@ -219,6 +228,7 @@ export class ToolCallControl {
       askBeforeEveryChange,
       changes,
       seen: this.#seen,
+      commands: this.#commands,
       approve: (question, stop) => this.#withoutPlace(() => this.approvals.ask(question, stop)),
       whyNot: () => {
         if (!this.requests.has(call.sessionId)) return NOT_ASKED.text;
