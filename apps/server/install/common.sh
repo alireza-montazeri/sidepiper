@@ -168,11 +168,13 @@ explain_problem() {
 }
 
 # What SidePiper said since it was last started. If it said nothing, what the system says about that start.
+# Never fails, because going back to the build before must not stop here.
 last_messages() {
   local start
-  start=$(systemctl show sidepiper --property InvocationID --value)
+  start=$(systemctl show sidepiper --property InvocationID --value || true)
   journalctl --sync || true
-  messages "_SYSTEMD_INVOCATION_ID=$start" --lines 10 | grep . || messages "INVOCATION_ID=$start" --lines 10
+  messages "_SYSTEMD_INVOCATION_ID=$start" --lines 10 | grep . || messages "INVOCATION_ID=$start" --lines 10 ||
+    say 'They can not be shown now. To try again later: sidepiper log'
 }
 
 # With the time of each, because they can be from long ago.

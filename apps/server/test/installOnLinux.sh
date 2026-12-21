@@ -342,6 +342,12 @@ sudo cp /dev/null /opt/sidepiper/settings
 says 'so does a new build that does not answer, with damaged settings' 1 "$second is running again, as before" bash "$WORK/silent/sidepiper-server-0.1.0/install.sh"
 check '... which are repaired' diff /opt/sidepiper/settings "$WORK/settings"
 
+# In a view of the system of its own, so that only this one can't read the log.
+printf '#!/bin/sh\nexit 1\n' > fails && chmod +x fails
+without_log() { sudo unshare --mount bash -c 'mount --bind fails /usr/bin/journalctl && exec "$@"' - "$@"; }
+says 'an update goes back even if the messages can not be shown' 1 "$second is running again, as before" without_log sidepiper update silent.tar.gz
+also 'and says how to see them' 'try again later: sidepiper log'
+
 head -c 50000 b.tar.gz > half.tar.gz
 echo '# changed' >> b/sidepiper-server-0.1.0/common.sh && tar -czf changed.tar.gz -C b sidepiper-server-0.1.0
 tar -czf other.tar.gz bin
