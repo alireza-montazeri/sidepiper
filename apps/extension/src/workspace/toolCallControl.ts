@@ -3,6 +3,7 @@ import * as z from 'zod';
 import type { Kept } from '../chat/drafts';
 import { RefusedError, StrangerError } from '../connection/answers';
 import type { Request } from '../connection/connection';
+import { Approvals } from './approvals';
 import type { Changes } from './changes';
 import { OpenRequests, type SavedRequests } from './openRequests';
 import { SeenFiles } from './seenFiles';
@@ -22,10 +23,14 @@ export interface ToolCallControlOptions {
   /** Asked again for every call, because the folder and its trust can change while Claude works. */
   readonly folder: () => ProjectFolder;
   readonly hasUnsavedChanges: NonNullable<WorkspaceToolsOptions['hasUnsavedChanges']>;
+  /** Whether the user wants to be asked before every change, not only the risky ones. */
+  readonly askBeforeEveryChange: () => boolean;
   /** Makes Claude's changes and keeps the originals. */
   readonly changes: Changes;
   /** What the user has asked for and Claude hasn't finished, kept between starts of VS Code. */
   readonly openRequests: Kept<SavedRequests | null>;
+  /** There is a new question, one is gone, or a file was changed. */
+  readonly onChange: () => void;
   /** Throws a ProblemError. */
   readonly request: <Answer>(request: Request<Answer>) => Promise<Answer>;
 }
@@ -103,6 +108,8 @@ function isRefusedForGood(error: unknown): boolean {
 export class ToolCallControl {
   /** Told what the user does in the Code tab. */
   readonly requests: OpenRequests;
+  /** What the user has to decide. */
+  readonly approvals: Approvals;
   readonly #options: ToolCallControlOptions;
   readonly #seen = new SeenFiles();
   /** Oldest first. */
@@ -118,7 +125,10 @@ export class ToolCallControl {
 
   constructor(options: ToolCallControlOptions) {
     this.#options = options;
-    this.requests = new OpenRequests(options.openRequests);
+    this.approvals = new Approvals(options.onChange);
+    this.requests = new OpenRequests(options.openRequests, (id) => {
+      this.approvals.withdraw(id);
+    });
   }
 
   /** Call after every change of the connection. What one server asked for never goes to another. */
@@ -201,10 +211,39 @@ export class ToolCallControl {
   async #run(call: ToolCallEvent, signal: AbortSignal): Promise<ToolOutcome> {
     // The user may have stopped Claude while the call waited its turn.
     if (!this.requests.has(call.sessionId)) return NOT_ASKED;
-    const { folder: folderNow, hasUnsavedChanges, changes } = this.#options;
+    const { folder: folderNow, hasUnsavedChanges, askBeforeEveryChange, changes, onChange } = this.#options;
     const folder = folderNow();
     if (folder.status !== 'ready') return { text: NOT_READY[folder.status], isError: true };
-    return (await WorkspaceTools.open(folder.path, { hasUnsavedChanges, changes, seen: this.#seen })).run(call, signal);
+    const tools = await WorkspaceTools.open(folder.path, {
+      hasUnsavedChanges,
+      askBeforeEveryChange,
+      changes,
+      seen: this.#seen,
+      approve: (question, stop) => this.#withoutPlace(() => this.approvals.ask(question, stop)),
+      whyNot: () => {
+        if (!this.requests.has(call.sessionId)) return NOT_ASKED.text;
+        const now = folderNow();
+        if (now.status !== 'ready') return NOT_READY[now.status];
+        return now.path === folder.path ? null : 'The user has opened another folder in VS Code since, so nothing was changed. Ask the user which project they mean.';
+      },
+    });
+    const outcome = await tools.run(call, signal);
+    if (outcome.outcome) onChange();
+    return outcome;
+  }
+
+  /**
+   * Waiting for the user takes no place, or a few open questions would stop all reading. Once the user has decided, the
+   * call goes on at once, even if that is one more than run at the same time otherwise.
+   */
+  async #withoutPlace<Result>(wait: () => Promise<Result>): Promise<Result> {
+    this.#running -= 1;
+    this.#startNext();
+    try {
+      return await wait();
+    } finally {
+      this.#running += 1;
+    }
   }
 
   /**

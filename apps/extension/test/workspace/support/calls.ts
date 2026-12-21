@@ -4,7 +4,7 @@ import { onTestFinished } from 'vitest';
 import { until } from '../../../../../test/support/clock';
 import { Connection } from '../../../src/connection/connection';
 import type { SavedRequests } from '../../../src/workspace/openRequests';
-import { ToolCallControl } from '../../../src/workspace/toolCallControl';
+import { ToolCallControl, type ProjectFolder } from '../../../src/workspace/toolCallControl';
 import { startScriptedServer } from '../../panel/support/scriptedServer';
 import { openProject, type Files } from './project';
 
@@ -13,6 +13,7 @@ export async function openCalls(files: Files) {
   const { folder, changes } = await openProject(files);
   const server = await startScriptedServer();
   let started = 0;
+  let folderNow: ProjectFolder = { status: 'ready', path: folder };
   let kept: SavedRequests | null = null;
   let stop = (): void => undefined;
   onTestFinished(() => {
@@ -23,10 +24,12 @@ export async function openCalls(files: Files) {
       project: 'project-one',
       folder: () => {
         started += 1;
-        return { status: 'ready', path: folder };
+        return folderNow;
       },
       hasUnsavedChanges: () => false,
+      askBeforeEveryChange: () => false,
       changes,
+      onChange: () => undefined,
       openRequests: {
         load: () => kept,
         save: (requests) => (kept = structuredClone(requests)),
@@ -55,6 +58,11 @@ export async function openCalls(files: Files) {
   };
   return {
     server,
+    folder,
+    /** As when the user closes the folder, or takes the trust in it away. */
+    changeFolder: (changed: ProjectFolder) => {
+      folderNow = changed;
+    },
     control: await start(),
     /** As after a restart of VS Code: only what it keeps for the folder is still there. */
     restart: () => {
@@ -81,6 +89,10 @@ export function aboutCode(id: string, status: SessionSummary['status'], updated:
 
 export function read(sessionId: string, path: string): ToolCallEvent {
   return { type: 'tool_call', sessionId, callId: randomUUID(), tool: 'read_file', args: { path } };
+}
+
+export function remove(sessionId: string, path: string): ToolCallEvent {
+  return { type: 'tool_call', sessionId, callId: randomUUID(), tool: 'delete_file', args: { path } };
 }
 
 /** Takes far longer than the network does, in a project with SLOW_TO_SEARCH. */

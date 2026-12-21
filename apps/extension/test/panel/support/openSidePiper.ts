@@ -85,6 +85,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     project: { id: 'project-one', name: null },
     folder: () => folder,
     hasUnsavedChanges: () => false,
+    askBeforeEveryChange: () => false,
     changes: await Changes.open(kept.storage),
     servers: {
       lastAddress: kept.server?.address ?? '',

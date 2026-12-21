@@ -41,7 +41,8 @@ export type ProjectTools = Awaited<ReturnType<typeof openTools>>['tools'];
 /** Claude's tools for a folder that is already there. */
 export async function openTools(folder: string, options?: Partial<WorkspaceToolsOptions>) {
   const changes = options?.changes ?? (await Changes.open(await temporaryFolder()));
-  const opened = await WorkspaceTools.open(folder, { seen: new SeenFiles(), ...options, changes });
+  const approve = () => Promise.reject(new Error('This test expects no question.'));
+  const opened = await WorkspaceTools.open(folder, { seen: new SeenFiles(), approve, ...options, changes });
   const conversation = randomUUID();
   /** Each call comes from this conversation and is a new one, unless the test says otherwise. */
   const run = (call: Pick<ToolCall, 'tool' | 'args'> & Partial<ToolCall>, signal?: AbortSignal) =>

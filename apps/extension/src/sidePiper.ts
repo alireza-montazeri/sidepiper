@@ -19,6 +19,7 @@ export interface SidePiperOptions {
   /** The folder open in VS Code, as it is now. */
   readonly folder: ToolCallControlOptions['folder'];
   readonly hasUnsavedChanges: ToolCallControlOptions['hasUnsavedChanges'];
+  readonly askBeforeEveryChange: ToolCallControlOptions['askBeforeEveryChange'];
   /** What Claude changed in the project, and the originals. */
   readonly changes: ProjectChanges;
   readonly servers: ServerStore;
@@ -91,7 +92,11 @@ export class SidePiper {
       project: options.project.id,
       folder: options.folder,
       hasUnsavedChanges: options.hasUnsavedChanges,
+      askBeforeEveryChange: options.askBeforeEveryChange,
       changes: options.changes,
+      onChange: () => {
+        this.#showState();
+      },
       openRequests: options.openRequests,
       request: (request) => this.#control.request(request),
     });

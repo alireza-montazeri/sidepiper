@@ -36,6 +36,17 @@
     }
   },
   "contributes": {
+    "configuration": {
+      "title": "SidePiper",
+      "properties": {
+        "sidepiper.askBeforeEveryChange": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Ask me before every change Claude makes to a file. When this is off, changes apply at once, and you can undo them. Either way, SidePiper asks before it deletes a file, and before it changes a file that can make something run."
+        }
+      }
+    },
     "commands": [
       {
         "command": "sidepiper.open",

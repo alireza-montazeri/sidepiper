@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { access } from 'node:fs/promises';
-import { MAX_FILE_BYTES, type EditFileSchema, type WriteFileSchema } from '@sidepiper/protocol';
+import { MAX_FILE_BYTES, type DeleteFileSchema, type EditFileSchema, type WriteFileSchema } from '@sidepiper/protocol';
 import type * as z from 'zod';
 import { decodeText, type DecodedText } from '../text/decodeText';
 import { encodeLike } from '../text/encodeText';
@@ -9,6 +9,9 @@ import type { FileVersion } from './projectFiles';
 import { Refusal, resolvePath, resolveTarget, type ProjectPath } from './projectPath';
 import { readVersion } from './readFile';
 import type { Knowledge } from './seenFiles';
+
+/** The original is kept, so that it can be brought back. A larger file is for the user to delete. */
+const MAX_DELETE_BYTES = 50 * 1024 * 1024;
 
 /** A change worked out in full. Nothing has been changed yet. */
 export interface Plan {
@@ -60,6 +63,15 @@ export async function planEdit(
   }
   const after = encodeAgain(file, before, decoded, text);
   return { file, newFolders: [], before, after, isKnown: options.knowledge(file, before) === 'all', places: count };
+}
+
+export async function planDelete({ path }: z.infer<typeof DeleteFileSchema>, options: PlanOptions): Promise<Plan> {
+  const file = await resolvePath(options.root, path, 'change');
+  const before = await openForChange(file, options, {
+    most: MAX_DELETE_BYTES,
+    tooBig: `${file.relative} is larger than 50 MB, so SidePiper can't keep a copy to bring it back. Ask the user to delete it.`,
+  });
+  return { file, newFolders: [], before, after: null, isKnown: false, places: 1 };
 }
 
 type Writable = DecodedText & { readonly encoding: Exclude<DecodedText['encoding'], 'windows-1252'> };
@@ -137,6 +149,11 @@ function withoutMark(text: string): string {
 
 function isWritable(decoded: DecodedText): decoded is Writable {
   return decoded.encoding !== 'windows-1252';
+}
+
+/** Whether it is still the change that the user was shown. */
+export function isSamePlan(one: Plan, other: Plan): boolean {
+  return one.file.absolute === other.file.absolute && isSame(one.before?.bytes ?? null, other.before?.bytes ?? null) && isSame(one.after, other.after);
 }
 
 export function isSame(one: Uint8Array | null, other: Uint8Array | null): boolean {

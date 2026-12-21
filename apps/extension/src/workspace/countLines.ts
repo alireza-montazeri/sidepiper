@@ -1,8 +1,9 @@
+import { MAX_FILE_BYTES } from '@sidepiper/protocol';
 import { decodeText } from '../text/decodeText';
 import { splitLines } from '../text/splitLines';
 
 /** How much a change did, for the list of modified files. */
-export type LineCounts = { readonly added: number; readonly removed: number } | 'endings' | 'notText';
+export type LineCounts = { readonly added: number; readonly removed: number } | 'endings' | 'notText' | 'tooLarge';
 
 /** Past this many lines that differ, comparing exactly takes too long. */
 const MOST_DIFFERENCES = 1_000;
@@ -12,6 +13,7 @@ const MOST_DIFFERENCES = 1_000;
  * other line endings, says so. Null stands for a file that isn't there.
  */
 export function countLines(before: Uint8Array | null, after: Uint8Array | null): LineCounts {
+  if (Math.max(before?.length ?? 0, after?.length ?? 0) > MAX_FILE_BYTES) return 'tooLarge';
   const [old, now] = [linesOf(before), linesOf(after)];
   if (old === null || now === null) return 'notText';
   const counts = compare(old, now);

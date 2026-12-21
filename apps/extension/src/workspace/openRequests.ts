@@ -30,10 +30,13 @@ export class OpenRequests {
   /** When each request started, by the clock of the server. */
   readonly #started = new Map<string, number>();
   readonly #kept: Kept<SavedRequests | null>;
+  readonly #onEnd: (id: string) => void;
   #server: string;
 
-  constructor(kept: Kept<SavedRequests | null>) {
+  /** @param onEnd Told of each conversation in which the user no longer waits for Claude. */
+  constructor(kept: Kept<SavedRequests | null>, onEnd: (id: string) => void) {
     this.#kept = kept;
+    this.#onEnd = onEnd;
     const { server, conversations } = SavedRequestsSchema.catch({ server: '', conversations: [] }).parse(kept.load());
     this.#server = server;
     for (const id of conversations) this.#started.set(id, EARLIER);
@@ -62,7 +65,9 @@ export class OpenRequests {
 
   /** The user stopped Claude or deleted the conversation, or it is gone. */
   end(id: string): void {
-    if (this.#started.delete(id)) this.#save();
+    if (!this.#started.delete(id)) return;
+    this.#save();
+    this.#onEnd(id);
   }
 
   /** Nothing the user asked for on one server lets another one in. */
@@ -74,8 +79,10 @@ export class OpenRequests {
 
   /** The user disconnected, so nothing is kept. */
   clear(): void {
+    const ended = [...this.#started.keys()];
     this.#started.clear();
     this.#save();
+    for (const id of ended) this.#onEnd(id);
   }
 
   onEvent(event: ServerEvent): void {

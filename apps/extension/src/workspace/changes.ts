@@ -46,7 +46,7 @@ const EntrySchema = z.object({
   original: z.object({ hash: z.string(), mode: z.int() }).nullable(),
   /** What Claude left, as a hash. Null if it deleted the file. */
   after: z.string().nullable(),
-  lines: z.union([z.object({ added: z.int(), removed: z.int() }), z.enum(['endings', 'notText'])]),
+  lines: z.union([z.object({ added: z.int(), removed: z.int() }), z.enum(['endings', 'notText', 'tooLarge'])]),
   /** Someone else changed it too, between two changes by Claude. */
   isMixed: z.boolean(),
 });

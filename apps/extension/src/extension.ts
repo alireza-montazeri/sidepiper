@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { PanelView } from './panel/panelView';
 import { openProject } from './project';
-import { hasUnsavedChanges, onProjectFolderChange, projectFolder } from './projectFolder';
+import { askBeforeEveryChange, hasUnsavedChanges, onProjectFolderChange, projectFolder } from './projectFolder';
 import { SavedConversation, savedGlobally, savedInWorkspace } from './savedConversation';
 import { SavedServer } from './savedServer';
 import { SidePiper } from './sidePiper';
@@ -40,6 +40,7 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     project,
     folder: projectFolder,
     hasUnsavedChanges,
+    askBeforeEveryChange,
     // VS Code has no folder of its own for a window without a project, but then Claude can't change anything either.
     changes: await Changes.open(join((context.storageUri ?? context.globalStorageUri).fsPath, 'changes')),
     servers: new SavedServer(context),

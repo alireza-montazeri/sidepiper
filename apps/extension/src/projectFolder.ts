@@ -15,6 +15,14 @@ export function onProjectFolderChange(listener: () => void): vscode.Disposable {
   return vscode.Disposable.from(vscode.workspace.onDidGrantWorkspaceTrust(listener), vscode.workspace.onDidChangeWorkspaceFolders(listener));
 }
 
+/**
+ * Only what the user set for themselves counts. VS Code already ignores a project that sets it, because the setting
+ * belongs to the whole application, and this makes sure of it.
+ */
+export function askBeforeEveryChange(): boolean {
+  return vscode.workspace.getConfiguration('sidepiper').inspect('askBeforeEveryChange')?.globalValue === true;
+}
+
 /** @param file Its real path, while VS Code knows a file by the path it was opened with. */
 export function hasUnsavedChanges(file: string): boolean {
   return vscode.workspace.textDocuments.some(({ isDirty, uri }) => isDirty && uri.scheme === 'file' && realPathOf(uri.fsPath) === file);

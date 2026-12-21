@@ -27,14 +27,14 @@ export async function change(
   });
 }
 
-/** Every file in a folder, by its path with "/" between folders, and what it holds. Folders end with "/" and hold nothing. */
+/** Every file in a folder, by its path with "/" between folders, and what it holds. Folders and links hold nothing here. */
 export async function contentsOf(folder: string): Promise<Record<string, string>> {
   const entries = await readdir(folder, { recursive: true, withFileTypes: true });
   const found: [string, string][] = [];
   for (const entry of entries) {
     const path = join(entry.parentPath, entry.name);
     const name = path.slice(folder.length + 1).replaceAll('\\', '/');
-    found.push(entry.isDirectory() ? [`${name}/`, ''] : [name, (await readFile(path)).toString('base64')]);
+    found.push(entry.isFile() ? [name, (await readFile(path)).toString('base64')] : [`${name}${entry.isDirectory() ? '/' : ' (link)'}`, '']);
   }
   return Object.fromEntries(found.sort(([a], [b]) => (a < b ? -1 : 1)));
 }
