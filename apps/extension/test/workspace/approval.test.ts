@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -183,6 +184,36 @@ test('nothing is changed if the user no longer waits for it when it is about to 
   const { tools, folder, before } = await openWithUser({ 'a.txt': 'one' }, YES, { whyNot: () => 'The user stopped waiting, so nothing was changed.' });
 
   expect(await tools.run({ tool: 'edit_file', args: { path: 'a.txt', old_text: 'one', new_text: 'two' } })).toEqual({ text: NOTHING_DONE, isError: true });
+  expect(await contentsOf(folder)).toEqual(before);
+});
+
+test('what the user saves while a change is being prepared is not written over', async () => {
+  // Asked after the file has been read, and before anything is written.
+  const { tools, folder } = await openWithUser({ 'a.txt': 'one' }, YES, {
+    whyNot: () => {
+      writeFileSync(join(folder, 'a.txt'), 'one, by the user');
+      return null;
+    },
+  });
+
+  for (const call of [{ tool: 'edit_file', args: { path: 'a.txt', old_text: 'one', new_text: 'two' } }, remove('a.txt')]) {
+    await writeFile(join(folder, 'a.txt'), 'one');
+    expect(await tools.run(call)).toEqual({ text: NOTHING_DONE, isError: true });
+    expect(await readFile(join(folder, 'a.txt'), 'utf8')).toBe('one, by the user');
+  }
+  expect(await readdir(folder)).toEqual(['a.txt']);
+});
+
+test('nothing is changed if the user stops Claude while a change is being prepared', async () => {
+  const stop = new AbortController();
+  const { tools, folder, before } = await openWithUser({ 'a.txt': 'one' }, YES, {
+    whyNot: () => {
+      stop.abort();
+      return null;
+    },
+  });
+
+  expect(await tools.run({ tool: 'edit_file', args: { path: 'a.txt', old_text: 'one', new_text: 'two' } }, stop.signal)).toMatchObject({ isError: true });
   expect(await contentsOf(folder)).toEqual(before);
 });
 

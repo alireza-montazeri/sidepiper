@@ -115,7 +115,9 @@ export class WorkspaceTools {
       case 'read_file': {
         const { path, start_line: startLine = 1, line_count: lineCount } = parse(tool, ReadFileSchema, args);
         const file = await resolvePath(this.#root, path);
-        const { text, seen } = await readFile({ file, startLine, lineCount, isUnsaved: this.#hasUnsavedChanges(file.absolute) });
+        const isUndone = this.#changes.isUndone(sessionId, this.#inProject(file));
+        const { text, seen } = await readFile({ file, startLine, lineCount, isUnsaved: this.#hasUnsavedChanges(file.absolute), isUndone });
+        this.#changes.toldUndone(sessionId, this.#inProject(file));
         this.#seen.read(sessionId, this.#inProject(file), seen);
         return text;
       }
@@ -154,6 +156,11 @@ export class WorkspaceTools {
       plan({
         root: this.#root,
         hasUnsavedChanges: this.#hasUnsavedChanges,
+        refuseIfUndone: (file) => {
+          if (!this.#changes.isUndone(sessionId, this.#inProject(file))) return;
+          this.#changes.toldUndone(sessionId, this.#inProject(file));
+          throw new Refusal(`The user undid your changes to ${file.relative}, so nothing was changed now. If the file is there, read it again. Only make a change that the user asks for from now on.`);
+        },
         knowledge: (file, { bytes }) => this.#seen.knowledge(sessionId, this.#inProject(file), hashOf(bytes)),
       });
 

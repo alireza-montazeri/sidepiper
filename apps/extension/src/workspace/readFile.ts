@@ -19,6 +19,8 @@ export interface ReadRequest {
   readonly lineCount: number | undefined;
   /** VS Code holds newer changes than the file has. */
   readonly isUnsaved: boolean;
+  /** The user undid what Claude did to it, and Claude doesn't know it yet. */
+  readonly isUndone: boolean;
 }
 
 interface Part {
@@ -33,10 +35,11 @@ interface Part {
  * The file's lines, each after its number and a tab, as many as fit in one answer, then notes. The numbers let Claude ask
  * for the next part, and a note says how, so nothing is left out without Claude knowing.
  */
-export async function readFile({ file, startLine, lineCount, isUnsaved }: ReadRequest): Promise<{ readonly text: string; readonly seen: SeenPart }> {
+export async function readFile({ file, startLine, lineCount, isUnsaved, isUndone }: ReadRequest): Promise<{ readonly text: string; readonly seen: SeenPart }> {
   const { text: contents, encoding, bytes } = await readText(file);
   const hash = hashOf(bytes);
   const fileNotes: string[] = [];
+  if (isUndone) fileNotes.push(`(The user undid your changes to ${file.relative}. Only make a change that the user asks for from now on.)`);
   if (isUnsaved) fileNotes.push("(The user has changes to this file in VS Code that aren't saved yet. This is the saved version.)");
   if (encoding === 'windows-1252') {
     fileNotes.push("(This file isn't saved as UTF-8 or UTF-16, so it was read as Western European text. Some letters of other languages may be wrong.)");

@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { StepOutcomeSchema, type StepOutcome } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { parseJson } from '../connection/parseJson';
 import { countLines, type LineCounts } from './countLines';
-import { codeOf, fileKey, hashOf, isWithoutLinks, placeOf, removeFile, removeIfEmpty, replaceFile, temporaryFor, type FileVersion } from './projectFiles';
+import { codeOf, fileKey, hashOf, isMissing, isWithoutLinks, mayWrite, placeOf, removeFile, removeIfEmpty, replaceFile, temporaryFor, type FileVersion } from './projectFiles';
 import { Refusal } from './projectPath';
 
 /** One file of a project. The root is the project folder's real path, and the other path has "/" between folders. */
@@ -35,6 +35,30 @@ export interface ModifiedFile {
   readonly lines: LineCounts;
   /** Why it couldn't be undone, and what to do about it. */
   readonly problem: string | null;
+}
+
+/** A file that someone else changed too, as it was when the user was told about it. */
+export interface AlsoChanged extends FileInProject {
+  /** A hash, or null if it was gone. */
+  readonly now: string | null;
+}
+
+/** What the user should know before an undo. */
+export interface UndoReview {
+  /** Changed by someone else, between two changes by Claude or after them. Undoing them loses that. */
+  readonly changed: readonly AlsoChanged[];
+  /** Open in VS Code with changes that aren't saved. They are left as they are in any case. */
+  readonly unsaved: readonly string[];
+}
+
+export interface ReviewOptions {
+  /** Whether VS Code holds changes to this file that the user hasn't saved. */
+  readonly hasUnsavedChanges: (file: string) => boolean;
+}
+
+export interface UndoOptions extends ReviewOptions {
+  /** Files that the user wants undone although someone else changed them too. One that has changed again since is left. */
+  readonly alsoChanged?: readonly AlsoChanged[];
 }
 
 const EntrySchema = z.object({
@@ -82,6 +106,11 @@ interface Known {
   isInTheWay: boolean;
 }
 
+/** Why a file couldn't be undone, for the user. */
+class NotUndone extends Error {}
+
+const TRY_AGAIN = 'then undo again';
+
 /**
  * Makes every change that Claude asks for, and keeps what is needed to take it back: the exact bytes of each file from
  * before its first change in a conversation. They are on the disk before the file changes, or nothing changes. They stay
@@ -90,6 +119,10 @@ interface Known {
 export class Changes {
   readonly #storage: string;
   readonly #known = new Map<string, Known>();
+  /** Why the last undo left a file, by the ID of its entry. */
+  readonly #problems = new Map<string, string>();
+  /** Files that were undone, and Claude doesn't know it yet. */
+  readonly #undone = new Set<string>();
   /** The end of the change being made, if there is one. */
   #last: Promise<unknown> = Promise.resolve();
 
@@ -116,9 +149,9 @@ export class Changes {
   }
 
   list(conversation: string): ModifiedFile[] {
-    const files = this.#record(conversation).files.map(({ path, original, after, lines }) => {
+    const files = this.#record(conversation).files.map(({ id, path, original, after, lines }) => {
       const kind = original === null ? ('new' as const) : after === null ? ('deleted' as const) : ('changed' as const);
-      return { path, kind, lines, problem: null };
+      return { path, kind, lines, problem: this.#problems.get(id) ?? null };
     });
     return files.sort((a, b) => (a.path < b.path ? -1 : 1));
   }
@@ -179,7 +212,85 @@ export class Changes {
       await this.#settle(conversation, { ...record, folders: [...record.folders, ...folders] });
       throw error;
     }
+    this.#problems.delete(entry.id);
     await this.#settle(conversation, made(record, { call, outcome, entry, folders }));
+  }
+
+  /** Changes nothing. */
+  async reviewUndo(conversation: string, { hasUnsavedChanges }: ReviewOptions): Promise<UndoReview> {
+    const changed: AlsoChanged[] = [];
+    const unsaved: string[] = [];
+    for (const entry of inOrder(this.#record(conversation).files)) {
+      const { root, path, isMixed, after } = entry;
+      const file = placeOf(root, path);
+      const now = await hashNow(file).catch(() => null);
+      if (hasUnsavedChanges(file)) unsaved.push(path);
+      else if (!isAsBefore(entry, now) && (isMixed || now !== after)) changed.push({ root, path, now });
+    }
+    return { changed, unsaved };
+  }
+
+  /**
+   * Brings back every file as it was before Claude first changed it in this conversation, and removes what Claude created.
+   * One that can't be undone doesn't stop the others. It stays in the list, with the reason.
+   */
+  async undo(conversation: string, options: UndoOptions): Promise<void> {
+    await this.exclusively(async () => {
+      for (const entry of inOrder(this.#record(conversation).files)) {
+        try {
+          await this.#undoFile(conversation, entry, options);
+        } catch (error) {
+          this.#problems.set(entry.id, error instanceof NotUndone ? error.message : `It couldn't be changed, perhaps because another program is using it. Close it there, ${TRY_AGAIN}.`);
+          continue;
+        }
+        this.#problems.delete(entry.id);
+        this.#undone.add(undoneKey(conversation, entry));
+        const record = this.#record(conversation);
+        // After each file, so that a crash halfway leaves only the others in the list.
+        await this.#settle(conversation, { ...record, files: record.files.filter(({ id }) => id !== entry.id) });
+      }
+    });
+  }
+
+  /** Whether the user undid what Claude did to this file, and Claude hasn't been told. */
+  isUndone(conversation: string, file: FileInProject): boolean {
+    return this.#undone.has(undoneKey(conversation, file));
+  }
+
+  /** Call once Claude has been told. */
+  toldUndone(conversation: string, file: FileInProject): void {
+    this.#undone.delete(undoneKey(conversation, file));
+  }
+
+  async #undoFile(conversation: string, entry: Entry, { hasUnsavedChanges, alsoChanged = [] }: UndoOptions): Promise<void> {
+    const { id, root, path, original, after, isMixed } = entry;
+    const file = placeOf(root, path);
+    /** The same for every version of the file that may be replaced. */
+    const look = async () => {
+      if (!(await isWithoutLinks(file))) throw new NotUndone(`Its folder now leads somewhere else through a link. Bring the folder back, ${TRY_AGAIN}.`);
+      if (hasUnsavedChanges(file)) throw new NotUndone(`It has changes in VS Code that aren't saved. Save or close the file, ${TRY_AGAIN}.`);
+      return hashNow(file);
+    };
+    const now = await look();
+    if (isAsBefore(entry, now)) return;
+    const isAgreed = alsoChanged.some((other) => fileKey(other.root) === fileKey(root) && other.path === path && other.now === now);
+    if ((isMixed || now !== after) && !isAgreed) {
+      throw new NotUndone('It was also changed by you or another program, so it was left as it is. To lose those changes too, undo again and choose "Undo everything".');
+    }
+    if (now !== null && !(await mayWrite(file))) throw new NotUndone(`It is read-only. Allow changes to it, ${TRY_AGAIN}.`);
+    const check = async () => {
+      if ((await look()) !== now) throw new NotUndone(`It has just been changed by you or another program. Look at it, ${TRY_AGAIN}.`);
+    };
+    if (original === null) {
+      await removeFile(file, check);
+      return;
+    }
+    const bytes = await readFile(this.#originalOf(conversation, entry)).catch(() => null);
+    if (bytes === null || hashOf(bytes) !== original.hash) {
+      throw new NotUndone("The copy that SidePiper kept of it is gone or damaged, so it can't be brought back. If you have a backup, take it from there.");
+    }
+    await mkdir(dirname(file), { recursive: true });
+    await replaceFile(file, { bytes, mode: original.mode }, { temporary: temporaryFor(file, id), check });
   }
 
   /** The user is happy with the changes, so the originals go. */
@@ -277,6 +388,29 @@ async function afterCrash(record: ChangeRecord, pending: NonNullable<ChangeRecor
   const hadBegun = isHere && (await rm(temporaryFor(file, entry.id)).then(() => true, () => false));
   const isMade = now === entry.after || (now !== before && !hadBegun);
   return isMade ? made(record, pending) : { ...record, folders: [...record.folders, ...folders], pending: null };
+}
+
+/** Null if there is no file. */
+async function hashNow(file: string): Promise<string | null> {
+  try {
+    return hashOf(await readFile(file));
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+}
+
+/** Whether nothing is left to undo, as when the user has already brought the file back. */
+function isAsBefore({ original }: Entry, now: string | null): boolean {
+  return (original?.hash ?? null) === now;
+}
+
+function inOrder(files: readonly Entry[]): Entry[] {
+  return [...files].sort((a, b) => (a.path < b.path ? -1 : 1));
+}
+
+function undoneKey(conversation: string, { root, path }: FileInProject): string {
+  return JSON.stringify([conversation, fileKey(root), fileKey(path)]);
 }
 
 /** Empty if the folder isn't there. */

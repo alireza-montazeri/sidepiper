@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, lstat, open, realpath, rename, rm, rmdir, unlink } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, chmod, lstat, open, realpath, rename, rm, rmdir, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -24,6 +25,11 @@ export function codeOf(error: unknown): string | null {
 
 export function isMissing(error: unknown): boolean {
   return ['ENOENT', 'ENOTDIR'].includes(codeOf(error) ?? '');
+}
+
+/** On Windows this is what "read-only" says. Everything else shows when the file is changed. */
+export function mayWrite(file: string): Promise<boolean> {
+  return access(file, constants.W_OK).then(() => true, () => false);
 }
 
 /** The path on this computer, from one with "/" between folders. */

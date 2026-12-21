@@ -1,11 +1,9 @@
-import { constants } from 'node:fs';
-import { access } from 'node:fs/promises';
 import { MAX_FILE_BYTES, type DeleteFileSchema, type EditFileSchema, type WriteFileSchema } from '@sidepiper/protocol';
 import type * as z from 'zod';
 import { decodeText, type DecodedText } from '../text/decodeText';
 import { encodeLike } from '../text/encodeText';
 import { replaceAllText, replaceText } from '../text/replaceText';
-import type { FileVersion } from './projectFiles';
+import { mayWrite, type FileVersion } from './projectFiles';
 import { Refusal, resolvePath, resolveTarget, type ProjectPath } from './projectPath';
 import { readVersion } from './readFile';
 import type { Knowledge } from './seenFiles';
@@ -31,6 +29,8 @@ export interface Plan {
 export interface PlanOptions {
   readonly root: string;
   readonly hasUnsavedChanges: (file: string) => boolean;
+  /** Throws a Refusal if the user has undone what Claude did to this file, and Claude doesn't know it yet. */
+  readonly refuseIfUndone: (file: ProjectPath) => void;
   /** What Claude knows of this version of the file. */
   readonly knowledge: (file: ProjectPath, version: FileVersion) => Knowledge;
 }
@@ -38,7 +38,11 @@ export interface PlanOptions {
 /** Refuses to replace a file that Claude doesn't know as it is now. Whatever the user wrote there since would be lost. */
 export async function planWrite({ path, content }: z.infer<typeof WriteFileSchema>, options: PlanOptions): Promise<Plan> {
   const file = await resolveTarget(options.root, path);
-  if ('newFolders' in file) return { file, newFolders: file.newFolders, before: null, after: encodeNew(file, content), isKnown: true, places: 1 };
+  options.refuseIfUndone(file);
+  if ('newFolders' in file) {
+    refuseIfUnsaved(file, options);
+    return { file, newFolders: file.newFolders, before: null, after: encodeNew(file, content), isKnown: true, places: 1 };
+  }
   const { before, decoded } = await openText(file, options);
   refuseUnknown(file, options.knowledge(file, before));
   const after = encodeAgain(file, before, decoded, replaceAllText(decoded.text, withoutMark(content)));
@@ -51,6 +55,7 @@ export async function planEdit(
 ): Promise<Plan> {
   if (oldText === newText) throw new Refusal('old_text and new_text are the same, so there is nothing to change.');
   const file = await resolvePath(options.root, path, 'change');
+  options.refuseIfUndone(file);
   const { before, decoded } = await openText(file, options);
   const { text, count } = replaceText(decoded.text, oldText, newText);
   if (count === 0) {
@@ -67,6 +72,7 @@ export async function planEdit(
 
 export async function planDelete({ path }: z.infer<typeof DeleteFileSchema>, options: PlanOptions): Promise<Plan> {
   const file = await resolvePath(options.root, path, 'change');
+  options.refuseIfUndone(file);
   const before = await openForChange(file, options, {
     most: MAX_DELETE_BYTES,
     tooBig: `${file.relative} is larger than 50 MB, so SidePiper can't keep a copy to bring it back. Ask the user to delete it.`,
@@ -96,16 +102,20 @@ async function openText(file: ProjectPath, options: PlanOptions): Promise<{ befo
 /** Refuses a file that the user is working on, or that may not be changed. */
 async function openForChange(
   file: ProjectPath,
-  { hasUnsavedChanges }: PlanOptions,
+  options: PlanOptions,
   limit: { readonly most: number; readonly tooBig: string },
 ): Promise<FileVersion> {
   const version = await readVersion(file, limit);
-  if (hasUnsavedChanges(file.absolute)) {
-    throw new Refusal(`The user has changes to ${file.relative} in VS Code that aren't saved yet, so nothing was changed. Ask the user to save or undo them first.`);
-  }
-  const mayWrite = await access(file.absolute, constants.W_OK).then(() => true, () => false);
-  if (!mayWrite) throw new Refusal(`${file.relative} is read-only, so nothing was changed. Ask the user whether it should be changed, and to allow it first.`);
+  refuseIfUnsaved(file, options);
+  if (!(await mayWrite(file.absolute))) throw new Refusal(`${file.relative} is read-only, so nothing was changed. Ask the user whether it should be changed, and to allow it first.`);
   return version;
+}
+
+/** Also for a file that is gone, because it may still be open. */
+function refuseIfUnsaved({ absolute, relative: path }: ProjectPath, { hasUnsavedChanges }: PlanOptions): void {
+  if (hasUnsavedChanges(absolute)) {
+    throw new Refusal(`The user has changes to ${path} in VS Code that aren't saved yet, so nothing was changed. Ask the user to save or undo them first.`);
+  }
 }
 
 function refuseUnknown({ relative: path }: ProjectPath, knowledge: Knowledge): void {
