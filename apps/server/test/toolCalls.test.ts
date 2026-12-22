@@ -202,3 +202,43 @@ test('what Claude asks for and what it gets back reach neither the server\'s log
 });
 
 const refusedAs = (text: RegExp) => ({ status: 200, answer: { jsonrpc: '2.0', id: 3, result: { isError: true, content: [{ type: 'text', text: expect.stringMatching(text) as string }] } } });
+
+test('Claude uses the tools for apps and commands, and after a no it asks the user what to do instead', async () => {
+  const install = { tool: 'run_command', args: { command: 'npm install', timeout_seconds: 300 } };
+  const reply = [
+    { call: { tool: 'start_app', args: { command: 'node server.js' } } },
+    { call: { tool: 'read_app_output', args: { app_id: 'app-1' } } },
+    { call: { tool: 'check_url', args: { url: 'http://localhost:3000/' } } },
+    { call: { tool: 'stop_app', args: { app_id: 'app-1' } } },
+    { call: install, whenRefused: 'You said no to installing packages. What would you like me to do instead?' },
+    { write: 'Installed.' },
+  ];
+  const { client, claude } = await startChat({ reply });
+  const id = await client.start(CODE);
+
+  await client.say(id, 'Run the site.');
+  const answers = [
+    ['Started app-1. It listens at http://localhost:3000/.', false],
+    ['app-1 runs and listens at http://localhost:3000/.', false],
+    ['Status 200 (OK), text/html.', false],
+    ['Stopped app-1, with everything it started.', false],
+    ["The user said no to this, so it didn't run. That is final: don't try it again, and don't do the same in another way. Ask the user what they would prefer.", true],
+  ] as const;
+  for (const [index, [text, isError]] of answers.entries()) {
+    const call = (await client.calls(index + 1)).at(-1) ?? never();
+    expect(await client.answerCall(call, text, isError, isError ? 'declined' : undefined)).toBe(200);
+  }
+  await client.ended(id);
+
+  expect((await claude.received()).map(({ tool }) => tool)).toEqual(['start_app', 'read_app_output', 'check_url', 'stop_app', 'run_command']);
+  const { history } = await client.load(id);
+  expect(history).toEqual([
+    { kind: 'user', text: 'Run the site.' },
+    { kind: 'step', tool: 'start_app', target: 'node server.js', status: 'done' },
+    { kind: 'step', tool: 'read_app_output', target: 'app-1', status: 'done' },
+    { kind: 'step', tool: 'check_url', target: 'http://localhost:3000/', status: 'done' },
+    { kind: 'step', tool: 'stop_app', target: 'app-1', status: 'done' },
+    { kind: 'step', tool: 'run_command', target: 'npm install', status: 'failed', outcome: 'declined' },
+    { kind: 'assistant', text: 'You said no to installing packages. What would you like me to do instead?' },
+  ]);
+});

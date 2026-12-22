@@ -197,7 +197,14 @@ export function holdConversation(folder: string, given: readonly string[]): void
         search(step.search);
       } else if ('call' in step || 'calls' in step) {
         finishText();
-        await callTools('call' in step ? [step.call] : step.calls);
+        const [result] = await callTools('call' in step ? [step.call] : step.calls);
+        if ('call' in step && step.whenRefused !== undefined && result?.isError === true && result.text.startsWith('The user said no')) {
+          printStream({ type: 'message_start', message: { type: 'message', role: 'assistant', content: [] } });
+          printStream({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+          text = step.whenRefused;
+          printStream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } });
+          break;
+        }
       } else if ('print' in step) {
         process.stdout.write(step.isUnended === true ? step.print : `${step.print}\n`);
       } else {
@@ -243,7 +250,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
   }
 
   /** As Claude Code does: calls of tools that only read go out together, and every other call waits for those before it. */
-  async function callTools(calls: readonly ToolCall[]): Promise<void> {
+  async function callTools(calls: readonly ToolCall[]): Promise<ToolResult[]> {
     const servers = await toolServers;
     const uses = calls.map((call) => ({ ...call, useId: `toolu_${String(nextToolUse++)}` }));
     printAssistant(uses.map(({ tool, args, useId }) => ({ type: 'tool_use', id: useId, name: `mcp__${serverOf(servers, tool)?.name ?? 'unknown'}__${tool}`, input: args })));
@@ -266,6 +273,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
       appendFileSync(join(folder, 'received.jsonl'), `${JSON.stringify({ sessionId: id, tool, args, ...result } satisfies Received)}\n`);
     }
     print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
+    return results;
   }
 
   /** What Claude Code 2.1.351 says for a tool it doesn't have, or one it may not use without asking. */
