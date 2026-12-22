@@ -87,6 +87,11 @@ export interface WorkspaceToolsOptions {
    * can't be noted, and then nothing is done.
    */
   readonly onAct?: () => Promise<void>;
+  /**
+   * Called once a change is made, with what Claude will be told, while no other change can be made. If it is noted then,
+   * the change is never made again for the same call, also when the record of originals lets go of the file.
+   */
+  readonly onMade?: (outcome: ToolOutcome) => Promise<void>;
 }
 
 /** What Claude is told. An error is something Claude should know went wrong, worded so that it knows what to do. */
@@ -119,6 +124,7 @@ export class WorkspaceTools {
   readonly #askBeforeEveryChange: () => boolean;
   readonly #whyNot: () => string | null;
   readonly #onAct: () => Promise<void>;
+  readonly #onMade: (outcome: ToolOutcome) => Promise<void>;
 
   private constructor(root: string, options: WorkspaceToolsOptions) {
     this.#root = root;
@@ -130,6 +136,7 @@ export class WorkspaceTools {
     this.#askBeforeEveryChange = options.askBeforeEveryChange ?? (() => false);
     this.#whyNot = options.whyNot ?? (() => null);
     this.#onAct = options.onAct ?? (() => Promise.resolve());
+    this.#onMade = options.onMade ?? (() => Promise.resolve());
   }
 
   /** Uses the folder's real name, so that every path is compared with what the system gives back. */
@@ -256,6 +263,13 @@ export class WorkspaceTools {
       refuseIfNotNow(agreed);
       if (why !== null) refuseIfOther(shown, agreed);
       const { before, after, newFolders, isKnown, places } = agreed;
+      const where = places > 1 ? ` in ${String(places)} places` : '';
+      const result: ToolOutcome =
+        before === null
+          ? { text: `Created ${agreed.file.relative}.`, isError: false, outcome: 'created' }
+          : after === null
+            ? { text: `Deleted ${agreed.file.relative}.`, isError: false, outcome: 'deleted' }
+            : { text: `Changed ${agreed.file.relative}${where}.`, isError: false, outcome: 'changed' };
       await this.#onAct();
       try {
         await this.#changes.make({
@@ -269,15 +283,13 @@ export class WorkspaceTools {
             refuseIfOther(agreed, await planNow());
             refuseIfNotNow(agreed);
           },
+          onMade: () => this.#onMade(result),
         });
       } catch (error) {
         throw cantChange(agreed.file.relative, error);
       }
       if (after && isKnown) this.#seen.knows(sessionId, this.#inProject(agreed.file), hashOf(after));
-      const where = places > 1 ? ` in ${String(places)} places` : '';
-      if (before === null) return { text: `Created ${agreed.file.relative}.`, isError: false, outcome: 'created' };
-      if (after === null) return { text: `Deleted ${agreed.file.relative}.`, isError: false, outcome: 'deleted' };
-      return { text: `Changed ${agreed.file.relative}${where}.`, isError: false, outcome: 'changed' };
+      return result;
     });
   }
 

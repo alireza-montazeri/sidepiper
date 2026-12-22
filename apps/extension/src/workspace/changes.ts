@@ -26,6 +26,11 @@ export interface NewChange extends FileInProject {
   readonly newFolders: readonly string[];
   /** Asked again as the last thing before anything changes. Throws if it may not change after all. */
   readonly check: () => Promise<void>;
+  /**
+   * Told once the file has changed, before anything else may change and before the record is settled, which may let go of
+   * it. So whatever notes the result holds it while this change is still the last one.
+   */
+  readonly onMade?: () => Promise<void>;
 }
 
 /** A file that differs from what it was before Claude first changed it in a conversation. */
@@ -213,7 +218,7 @@ export class Changes {
 
   /** Call inside "exclusively". Throws a Refusal if nothing was changed because the original couldn't be kept. */
   async make(change: NewChange): Promise<void> {
-    const { conversation, call, root, path, before, after, newFolders, check } = change;
+    const { conversation, call, root, path, before, after, newFolders, check, onMade } = change;
     const known = this.#find(conversation, change);
     const hashBefore = before && hashOf(before.bytes);
     const hashAfter = after && hashOf(after);
@@ -256,6 +261,7 @@ export class Changes {
       throw error;
     }
     this.#problems.delete(entry.id);
+    await onMade?.();
     await this.#settle(conversation, made(record, { call, outcome, entry, folders }));
   }
 

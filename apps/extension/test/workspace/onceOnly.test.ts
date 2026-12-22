@@ -143,6 +143,33 @@ test.each(MOMENTS.flatMap(([moment, at], index) => [['an edit', moment, at, fals
   20_000,
 );
 
+test('an edit that brings a file back to its original, which VS Code ended right after, is told to Claude as done, and is made once', async () => {
+  const back = { call: { tool: 'edit_file', args: { path: 'style.css', old_text: '11px', new_text: '1px' } } };
+  const { chat, relay, folder, openWindow } = await openServerAndFolder({ reply: [EDIT, back, { write: 'Done.' }] }, { 'style.css': 'a { border: 1px; }' });
+  const window = await openWindow();
+  const id = await window.start();
+  let changes = 0;
+  let taken: Kept | undefined;
+  window.hooks.onChanged = () => {
+    changes += 1;
+    if (changes !== 2) return;
+    // With the file back to its original, nothing is left to undo, so its record of originals goes.
+    void relay.lose(requestTo('POST', '/v1/tool-results'), 'there');
+    taken = window.snapshot();
+  };
+  await window.say(id, 'Make the border thicker, then thin again');
+  await until(() => taken !== undefined);
+
+  await window.restart(taken);
+  await chat.client.ended(id);
+
+  expect(await readFile(join(folder, 'style.css'), 'utf8')).toBe('a { border: 1px; }');
+  expect((await chat.claude.received()).map(({ text, isError }) => ({ text, isError }))).toEqual([
+    { text: 'Changed style.css.', isError: false },
+    { text: 'Changed style.css.', isError: false },
+  ]);
+}, 20_000);
+
 /** Drops the connection at one moment of a call, as a network does, and lets the call go on. */
 const DROPS: [string, (window: Window, relay: Relay, folder: string) => Promise<void>][] = [
   ['before the call reaches the computer', async (_window, relay, folder) => {

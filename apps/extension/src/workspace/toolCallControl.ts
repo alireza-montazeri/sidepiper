@@ -342,6 +342,7 @@ export class ToolCallControl {
       commands: this.#commands,
       approve: (question, stop) => this.#withoutPlace(() => this.approvals.ask(question, stop)),
       onAct: () => this.#options.handledCalls.begin({ id: call.callId, server, conversation: call.sessionId, tool: call.tool }),
+      onMade: (outcome) => this.#options.handledCalls.end(server, call.callId, outcome),
       whyNot: () => {
         if (!this.requests.has(call.sessionId)) return NOT_ASKED.text;
         const now = folderNow();
