@@ -35,6 +35,9 @@ const EXPLAIN_AFTER_MS = 5_000;
 /** Catches a sign-in that the owner did meanwhile, and a sign-in end that moves. */
 const CLAUDE_CHECK_EVERY_MS = 60 * 60 * 1000;
 
+/** After a check that failed. The server shares one answer for 10 seconds, so this costs it little. */
+const CLAUDE_RECHECK_MS = 60 * 1000;
+
 /** What the server said of Claude Code at the last check. "unchecked" if a check while connected failed. */
 export type ClaudeState = ClaudeStatus | { readonly state: 'unchecked' };
 
@@ -79,6 +82,11 @@ function isClaudeAway(event: ServerEvent): boolean {
   return event.item.cause === 'signedOut' || event.item.cause === 'claudeMissing';
 }
 
+/** One time the event stream was open. Each is new, so that an answer asked for in an earlier one can be told apart. */
+interface Connected {
+  readonly login: Login;
+}
+
 /** The one place that talks to the server. It holds the event stream open, and reconnects by itself. */
 export class Connection {
   readonly #options: ConnectionOptions;
@@ -88,9 +96,13 @@ export class Connection {
   #models: readonly string[] = [];
   #serverVersion: string | null = null;
   #claude: ClaudeState | null = null;
+  /** Counts what was said of Claude, so that a check knows whether a newer answer came while it waited. */
+  #claudeAnswers = 0;
   #nextClaudeCheck: NodeJS.Timeout | undefined;
+  /** The check of Claude that runs now, if any. */
+  #claudeCheck: { readonly connected: Connected; readonly done: Promise<void> } | null = null;
   /** Only while the event stream is open. */
-  #connected: Login | null = null;
+  #connected: Connected | null = null;
 
   constructor(options: ConnectionOptions) {
     const unlessClosed =
@@ -127,22 +139,37 @@ export class Connection {
     return this.#claude;
   }
 
-  /** Asks the server about Claude again. Changes nothing about the connection, also if the check fails. */
-  async checkClaude(): Promise<void> {
-    const login = this.#connected;
-    if (!login) return;
+  /**
+   * Asks the server about Claude again. Changes nothing about the connection, also if the check fails. While a check
+   * runs, asking again waits for that one, unless the connection was lost and opened again since.
+   */
+  checkClaude(): Promise<void> {
+    const connected = this.#connected;
+    if (!connected) return Promise.resolve();
+    if (this.#claudeCheck?.connected === connected) return this.#claudeCheck.done;
+    const check = { connected, done: this.#askAboutClaude(connected) };
+    this.#claudeCheck = check;
+    void check.done.finally(() => {
+      if (this.#claudeCheck === check) this.#claudeCheck = null;
+    });
+    return check.done;
+  }
+
+  async #askAboutClaude(connected: Connected): Promise<void> {
+    const answersBefore = this.#claudeAnswers;
     clearTimeout(this.#nextClaudeCheck);
     const limit = new TimeLimit();
     limit.restart(ANSWER_LIMIT_MS);
     let claude: ClaudeState;
     try {
-      claude = await checkClaude(login, AbortSignal.any([this.#closing.signal, limit.signal]));
+      claude = await checkClaude(connected.login, AbortSignal.any([this.#closing.signal, limit.signal]));
     } catch {
       claude = { state: 'unchecked' };
     } finally {
       limit.stop();
     }
-    if (login !== this.#connected) return;
+    // Asked before the connection was lost, or overtaken by the answer that came with a new connection.
+    if (connected !== this.#connected || answersBefore !== this.#claudeAnswers) return;
     this.#setClaude(claude);
   }
 
@@ -247,7 +274,7 @@ export class Connection {
             isConnected = true;
             this.#models = models;
             this.#serverVersion = version;
-            this.#connected = login;
+            this.#connected = { login };
             limit.restart(SILENCE_LIMIT_MS);
             onConnected();
             this.#setClaude(claude);
@@ -270,9 +297,11 @@ export class Connection {
 
   #setClaude(claude: ClaudeState): void {
     this.#claude = claude;
+    this.#claudeAnswers += 1;
     this.#options.onClaude?.(claude);
     clearTimeout(this.#nextClaudeCheck);
-    this.#nextClaudeCheck = setTimeout(() => void this.checkClaude(), CLAUDE_CHECK_EVERY_MS);
+    // Cleared when the connection is lost and when it closes, so a failed check is never tried without one.
+    this.#nextClaudeCheck = setTimeout(() => void this.checkClaude(), claude.state === 'unchecked' ? CLAUDE_RECHECK_MS : CLAUDE_CHECK_EVERY_MS);
   }
 
   async #openStream(login: Login, signal: AbortSignal): Promise<AsyncIterable<string>> {

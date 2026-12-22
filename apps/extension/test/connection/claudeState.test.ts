@@ -1,3 +1,4 @@
+import type { ServerResponse } from 'node:http';
 import { SessionAnswerSchema } from '@sidepiper/protocol';
 import { expect, test, vi } from 'vitest';
 import * as z from 'zod';
@@ -72,3 +73,138 @@ test('Check again asks at once, and an answer that can not be read keeps the con
   expect(claudes).toEqual([HEALTHY.claude, { state: 'signedOut', version: '2.1.351' }, { state: 'unchecked' }]);
   expect(states).toEqual([{ status: 'connecting' }, { status: 'connected' }]);
 });
+
+const SIGNED_OUT = { state: 'signedOut', version: '2.1.351' } as const;
+
+/**
+ * A server whose answers about Claude the test gives one by one. The first health check of each connection is answered
+ * at once with what `claude` holds, so that the connection opens.
+ */
+async function startHeldServer() {
+  const held: ServerResponse[] = [];
+  const streams: ServerResponse[] = [];
+  const state = { claude: HEALTHY.claude as unknown, isHolding: false, isKeyRefused: false };
+  const server = await startOddServer(
+    withEvents(
+      (request, response) => {
+        streams.push(response);
+        sayHello(request, response);
+      },
+      (_request, response) => {
+        if (state.isKeyRefused) response.writeHead(401).end(JSON.stringify({ error: 'The access key is wrong.' }));
+        else if (state.isHolding) held.push(response);
+        else response.end(JSON.stringify({ ...HEALTHY, claude: state.claude }));
+      },
+    ),
+  );
+  const checks = () => server.requests.filter(({ path }) => path === '/v1/health').length;
+  /** Ends every event stream, as a dropped connection does. */
+  const drop = () => {
+    for (const stream of streams.splice(0)) stream.destroy();
+  };
+  /** Keeps the open streams alive while the clock moves. */
+  const keepAlive = () => {
+    for (const stream of streams) stream.write(': keep-alive\n\n');
+  };
+  return { server, held, state, checks, drop, keepAlive };
+}
+
+/** Moves the clock on in steps, with keep-alives in between, as the server would send them. */
+async function waitWith(keepAlive: () => void, ms: number): Promise<void> {
+  for (let left = ms; left > 0; left -= STEP) {
+    keepAlive();
+    await vi.advanceTimersByTimeAsync(Math.min(left, STEP));
+    await settle();
+  }
+}
+
+test('quick presses of Check again start one check, and a press after its answer starts the next', async () => {
+  const { server, held, state, checks } = await startHeldServer();
+  const { connection, claudes, reached } = connectTo({ address: server.url });
+  await reached('connected');
+  state.isHolding = true;
+
+  const presses = [connection.checkClaude(), connection.checkClaude(), connection.checkClaude()];
+  await until(() => held.length > 0);
+  await settle();
+
+  expect(checks()).toBe(2);
+  held[0]?.end(JSON.stringify({ ...HEALTHY, claude: SIGNED_OUT }));
+  await Promise.all(presses);
+  expect(claudes).toEqual([HEALTHY.claude, SIGNED_OUT]);
+  const next = connection.checkClaude();
+  await until(() => held.length === 2);
+  held[1]?.end(JSON.stringify(HEALTHY));
+  await next;
+  expect(checks()).toBe(3);
+});
+
+test('an answer to a check that began before the connection dropped never replaces the newer one', async () => {
+  const { server, held, state, drop } = await startHeldServer();
+  const { connection, claudes, states, reached } = connectTo({ address: server.url });
+  await reached('connected');
+  state.isHolding = true;
+  const early = connection.checkClaude();
+  await until(() => held.length === 1);
+
+  state.isHolding = false;
+  state.claude = SIGNED_OUT;
+  drop();
+  await until(() => states.filter(({ status }) => status === 'connected').length === 2);
+  await until(() => claudes.length === 2);
+  const pressedNow = connection.checkClaude();
+  held[0]?.end(JSON.stringify(HEALTHY));
+  await Promise.all([early, pressedNow]);
+
+  expect(claudes).toEqual([HEALTHY.claude, SIGNED_OUT, SIGNED_OUT]);
+  expect(connection.claude).toEqual(SIGNED_OUT);
+}, 15_000);
+
+test('a failed check is tried again after a minute, not hourly, and the hourly checks follow once it works', async () => {
+  controlClock();
+  const { server, state, checks, keepAlive } = await startHeldServer();
+  const { connection, claudes, reached } = connectTo({ address: server.url });
+  await reached('connected');
+  state.claude = { state: 'somethingNew' };
+  await connection.checkClaude();
+  expect(claudes.at(-1)).toEqual({ state: 'unchecked' });
+  const before = checks();
+
+  await waitWith(keepAlive, 55 * SECOND);
+  expect(checks(), 'not before about a minute').toBe(before);
+  await waitWith(keepAlive, 10 * SECOND);
+  await until(() => checks() === before + 1);
+  await waitWith(keepAlive, 65 * SECOND);
+  await until(() => checks() === before + 2);
+  state.claude = HEALTHY.claude;
+  await waitWith(keepAlive, 65 * SECOND);
+  await until(() => claudes.at(-1)?.state === 'signedIn');
+
+  const working = checks();
+  await waitWith(keepAlive, 5 * 60 * SECOND);
+  expect(checks(), 'then only every hour').toBe(working);
+}, 30_000);
+
+test.each(['the connection is lost for good', 'the extension closes'])('a failed check is not tried again once %s', async (how) => {
+  controlClock();
+  const { server, state, checks, drop, keepAlive } = await startHeldServer();
+  const { connection, claudes, reached } = connectTo({ address: server.url });
+  await reached('connected');
+  state.claude = { state: 'somethingNew' };
+  await connection.checkClaude();
+  expect(claudes.at(-1)).toEqual({ state: 'unchecked' });
+
+  if (how === 'the extension closes') connection.close();
+  else {
+    // A key refused on the next try ends the connection for good, so nothing asks the server any more.
+    state.isKeyRefused = true;
+    drop();
+    await reached('reconnecting');
+    await waitWith(keepAlive, 2 * SECOND);
+    await reached('failed');
+  }
+  const before = checks();
+  await waitWith(keepAlive, 5 * 60 * SECOND);
+
+  expect(checks()).toBe(before);
+}, 30_000);
