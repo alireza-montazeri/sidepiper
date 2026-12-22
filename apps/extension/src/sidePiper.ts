@@ -136,6 +136,7 @@ export class SidePiper {
       // Once the user has stopped Claude, it can't change anything more, whatever the server says.
       isBusy: (conversation) => this.#tools.requests.has(conversation),
       commandsRan: (conversation) => this.#tools.commands.hasRun(conversation),
+      titleOf: (conversation) => this.#tabs.code.control.sessions?.find(({ id }) => id === conversation)?.title ?? null,
       choose: options.choose,
       showChange: options.showChange,
       onChange: () => {
