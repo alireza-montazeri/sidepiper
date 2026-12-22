@@ -65,10 +65,19 @@ function readIfPossible(file: string): string {
 
 export function saveSession(folder: string, session: SavedSession): void {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const file = join(folder, FILE);
-  // Written next to it first, so that a crash halfway leaves the last whole version. Renaming replaces it in one go.
-  writeFileSync(`${file}.new`, JSON.stringify(session), { mode: 0o600, flush: true });
-  renameSync(`${file}.new`, file);
+  replaceFile(join(folder, FILE), JSON.stringify(session));
+}
+
+/**
+ * Written next to the file first, so that a crash halfway leaves the last whole version. Renaming replaces it in one go.
+ * A file left there from before is deleted first: writing into it would keep whoever may read it, or write through a
+ * link to somewhere else.
+ */
+export function replaceFile(file: string, contents: string): void {
+  const next = `${file}.new`;
+  rmSync(next, { force: true });
+  writeFileSync(next, contents, { mode: 0o600, flag: 'wx', flush: true });
+  renameSync(next, file);
 }
 
 /** Without this file the conversation doesn't exist any more, whatever else is still in its folder. */

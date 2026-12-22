@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AccessKeySchema } from '@sidepiper/protocol';
-import { reasonOf } from './sessions/sessionFile';
+import { reasonOf, replaceFile } from './sessions/sessionFile';
 import { StartupError } from './startupError';
 
 const CHECK_FOLDER = 'Check that this user owns that file and folder, or choose another folder with --data.';
@@ -37,9 +37,8 @@ export function replaceAccessKey(dataDir: string): string {
   const key = newKey();
   try {
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-    // Written next to it first, so that a crash halfway leaves the old key whole. Renaming replaces it in one go.
-    writeFileSync(`${file}.new`, `${key}\n`, { mode: 0o600, flush: true });
-    renameSync(`${file}.new`, file);
+    // A crash halfway leaves the old key whole.
+    replaceFile(file, `${key}\n`);
   } catch (error) {
     throw new StartupError(`Couldn't save a new access key at ${file} (${reasonOf(error)}), so the old one stays. ${CHECK_FOLDER}`);
   }
