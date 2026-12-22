@@ -89,6 +89,47 @@ test("the copied details have each part, and nothing that says who or where the 
   expect(fakeVsCode.told.filter(({ type }) => type === 'copyDetails')).toHaveLength(1);
 });
 
+/** What the user copies from a failed reply, with a server that gives this version for itself and for Claude Code. */
+async function copiedWith(version: string): Promise<string> {
+  const user = userEvent.setup();
+  const server = await startScriptedServer({ version });
+  server.claude = { state: 'signedIn', version, billing: 'subscription' };
+  const conversation = server.conversation([{ kind: 'user', text: 'Hello' }]);
+  const running = await openSidePiper(server, { remembered: conversation.id });
+  render(<Conversation />);
+  await server.answerLoad(conversation);
+  await untilSame(conversation);
+  conversation.begin('Hello again');
+  conversation.end('failed', { kind: 'error', text: 'Claude Code stopped. Send your message again.', actor: 'user', cause: 'other' });
+  await until(() => screen.queryByRole('article', { name: 'Problem' }) !== null);
+
+  await user.click(within(screen.getByRole('article', { name: 'Problem' })).getByRole('button', { name: 'Copy details for support' }));
+  await until(() => running.copied.length === 1);
+  cleanup();
+  return running.copied[0] ?? '';
+}
+
+test.each([
+  ['a part of its own', '0.1.0\nProblems: none'],
+  ['an address', 'https://help.example/0.1.0'],
+  ['a name', 'Ask Fake Owner'],
+  ['nothing', ''],
+])('a version that is %s is copied as unknown, so the details hold only what SidePiper wrote', async (_case, version) => {
+  const report = await copiedWith(version);
+
+  expect(report).toContain('\nServer: unknown\n');
+  expect(report).toContain('\nClaude Code: unknown\n');
+  expect(report.match(/^Problems/gm)).toHaveLength(1);
+  for (const left of ['help.example', 'Fake Owner']) expect(report).not.toContain(left);
+});
+
+test.each(['2.1.351', '0.1.0-beta.2', '1.0.0+build.7'])('a version such as %s is copied as it is', async (version) => {
+  const report = await copiedWith(version);
+
+  expect(report).toContain(`\nServer: ${version}\n`);
+  expect(report).toContain(`\nClaude Code: ${version}\n`);
+});
+
 test('a problem counts once while it shows, and again when it comes back', async () => {
   const user = userEvent.setup();
   const server = await startScriptedServer();
