@@ -111,10 +111,10 @@ export class Session {
     return timingSafeEqual(hash(token), access.tokenHash);
   }
 
-  /** Oldest first, as the events that asked for them. */
-  get waitingCalls(): ToolCallEvent[] {
+  /** Oldest first, as the events that asked for them, each with when it was made among all calls on this server. */
+  get waitingCalls(): { made: number; event: ToolCallEvent }[] {
     const sessionId = this.record.summary.id;
-    return this.#calls.waiting.map(({ callId, tool, args }) => ({ type: 'tool_call', sessionId, callId, tool, args }));
+    return this.#calls.waiting.map(({ made, callId, tool, args }) => ({ made, event: { type: 'tool_call', sessionId, callId, tool, args } }));
   }
 
   /** Goes to the user's computer as an event, and waits however long it takes. The step in the history says what it is about. */

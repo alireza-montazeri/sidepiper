@@ -11,6 +11,8 @@ export interface ToolOutcome {
 /** One call from Claude that waits for the user's computer. */
 export interface WaitingCall {
   readonly callId: string;
+  /** Counts the calls of every conversation on this server, so that those of a project are offered in the order Claude made them. */
+  readonly made: number;
   /** The number Claude gave the call, which a cancel message names. */
   readonly requestId: string | number;
   readonly tool: ToolName;
@@ -26,10 +28,11 @@ export interface WaitingCall {
  * second, such as a late or repeated result, finds nothing and changes nothing.
  */
 export class ToolCalls {
+  static #made = 0;
   readonly #waiting = new Map<string, WaitingCall>();
 
-  add(call: WaitingCall): void {
-    this.#waiting.set(call.callId, call);
+  add(call: Omit<WaitingCall, 'made'>): void {
+    this.#waiting.set(call.callId, { ...call, made: ToolCalls.#made++ });
   }
 
   /** Oldest first. */
