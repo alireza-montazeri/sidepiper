@@ -208,7 +208,7 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
             {apps.map((app) => (
               <AppCard key={app.id} app={app} onGone={goToMessageBox} />
             ))}
-            {approval && <ApprovalCard key={approval.id} approval={approval} onGone={goToMessageBox} />}
+            {approval && <ApprovalCard key={approval.id} approval={approval} onGone={goToMessageBox} isConnected={connection.status === 'connected'} />}
           </div>
         </>
       )}

@@ -8,21 +8,8 @@ import { captureOutput } from '../../../server/test/support/captureOutput';
 import { never } from '../../../server/test/support/toolServer';
 import type { ToolCallControl } from '../../src/workspace/toolCallControl';
 import { openCalls, read } from './support/calls';
-import { nodeRuns } from './support/programs';
+import { MARK, nodeRuns, timesRun } from './support/programs';
 import { openServerAndFolder, type Kept, type Window } from './support/window';
-
-/** Notes each time it runs. With "wait", it then runs until it is ended, and with "go", until a file "go" is there. */
-const MARK = `
-  const { appendFileSync, existsSync } = require('node:fs');
-  appendFileSync('ran.txt', 'ran\\n');
-  if (process.argv[2] === 'wait') setInterval(() => {}, 1000);
-  if (process.argv[2] === 'go') { const look = setInterval(() => { if (existsSync('go')) clearInterval(look); }, 20); }`;
-
-/** How many times the program above has run in the folder. */
-async function timesRun(folder: string): Promise<number> {
-  const text = await readFile(join(folder, 'ran.txt'), 'utf8').catch(() => '');
-  return text.split('\n').filter(Boolean).length;
-}
 
 const INTERRUPTED = /may or may not have finished.*unknown/is;
 

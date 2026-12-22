@@ -40,15 +40,31 @@ export async function openServerAndFolder(scenario: Conversation, files: Files) 
   await mkdir(folder);
   await addFiles(folder, files);
   const place = { chat, relay, folder, around };
-  return { ...place, openWindow: (project: ProjectId = 'project-one') => openWindow(place, project) };
+  return {
+    relay,
+    folder,
+    /** The server and its Claude as they are now. */
+    get chat(): Chat {
+      return place.chat;
+    },
+    openWindow: (project: ProjectId = 'project-one') => openWindow(place, project),
+    /** The server stops, properly or as by a crash, and starts again on its data. The relay then passes everything to it. */
+    async restartServer(how: 'restart' | 'restartAfterCrash') {
+      place.chat = await place.chat[how]();
+      relay.retarget(place.chat.server.url);
+    },
+  };
 }
 
 /**
  * One window of VS Code with the project open: what carries out Claude's calls, connected through the relay. Its own
  * storage folder, as each workspace has.
  */
-async function openWindow({ chat, relay, folder, around }: { chat: Chat; relay: Relay; folder: string; around: string }, project: ProjectId) {
-  const client = project === 'project-one' ? chat.client : await Client.connect(chat.server, project);
+async function openWindow(place: { chat: Chat; relay: Relay; folder: string; around: string }, project: ProjectId) {
+  const { chat, relay, folder, around } = place;
+  const other = project === 'project-one' ? null : await Client.connect(chat.server, project);
+  /** What the panel uses to ask the server: the same server as the window's connection, also after it started again. */
+  const client = () => other ?? place.chat.client;
   const hooks: Hooks = { hasUnsavedChanges: () => false, onChanged: () => undefined };
   let kept: Kept = { storage: join(around, `storage-${project}`), requests: null };
   let control: ToolCallControl | undefined;
@@ -110,11 +126,11 @@ async function openWindow({ chat, relay, folder, around }: { chat: Chat; relay: 
       return control;
     },
     /** A new Code conversation of this project. */
-    start: () => client.start(CODE),
+    start: () => client().start(CODE),
     /** Sends a message as the Code tab does: Claude may work in the project from here on. */
     async say(id: string, text: string) {
       const message = this.control.requests.begin(id);
-      const answer = await client.ask('POST', `/v1/sessions/${id}/messages`, { text });
+      const answer = await client().ask('POST', `/v1/sessions/${id}/messages`, { text });
       message.arrived(SessionAnswerSchema.parse(answer.body).session);
     },
     /** Waits for the question in this conversation, and answers it. */

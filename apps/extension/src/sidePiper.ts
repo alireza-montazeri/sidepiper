@@ -305,7 +305,8 @@ export class SidePiper {
         void this.#agents.stop(data.id);
         break;
       case 'answerApproval':
-        this.#changes.answer(data.id, data.isAllowed, data.forConversation === true);
+        // Sent just before the connection was lost, or by a panel from before. Claude may no longer wait for it (D-96).
+        if (this.#control.isConnected) this.#changes.answer(data.id, data.isAllowed, data.forConversation === true);
         break;
       case 'openApp': {
         const address = this.#tools.commands.app(data.id)?.address;

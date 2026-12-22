@@ -11,6 +11,8 @@ export interface Relay {
   readonly url: string;
   /** Ends every connection through it at once, as a network that drops does. New ones get through again. */
   cut(): void;
+  /** Passes everything to another server from now on, as to a server that started again elsewhere. */
+  retarget(target: string): void;
   /** The next request that matches is lost on the way, and its connection ends. Resolves once that has happened. */
   lose(match: RequestMatch, where: LostWhere): Promise<void>;
   /** Holds every request that matches until `release`, as a slow network does. Resolves once one is held. */
@@ -30,7 +32,8 @@ interface Loss {
  * Passes HTTP between a client and a server on 127.0.0.1, and can break the connection at a chosen moment. Plain
  * TypeScript that Node.js runs as it is, so the hand checks can use it too.
  */
-export async function startRelay(target: string): Promise<Relay> {
+export async function startRelay(firstTarget: string): Promise<Relay> {
+  let target = firstTarget;
   const sockets = new Set<Socket>();
   const outgoing = new Set<ClientRequest>();
   const losses: Loss[] = [];
@@ -96,6 +99,10 @@ export async function startRelay(target: string): Promise<Relay> {
   return {
     url: `http://127.0.0.1:${String(port)}`,
     cut,
+    retarget(next) {
+      target = next;
+      cut();
+    },
     lose(match, where) {
       return new Promise((happened) => losses.push({ match, where, happened }));
     },
