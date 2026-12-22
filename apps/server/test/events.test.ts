@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { ServerResponse } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
 import type { ServerEvent } from '@sidepiper/protocol';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { controlClock, until } from '../../../test/support/clock';
-import { openStream } from './support/openStream';
-import { startTestServer } from './support/testServer';
+import { openStream, type OpenStream } from './support/openStream';
+import { startTestServer, type Access, type TestServer } from './support/testServer';
 
 test('a new stream starts with hello at once', async () => {
   const server = await startTestServer();
@@ -97,3 +99,71 @@ test('a client that stops reading is cut off and can come back, while another mi
   await expect(readAll()).rejects.toThrow(/aborted|reset|ended/);
   expect(await (await openStream(server, 'project-one')).next()).toMatchObject({ type: 'hello' });
 });
+
+/** Opens a stream, and waits for its hello. */
+async function connected(server: Access, project: string): Promise<OpenStream> {
+  const stream = await openStream(server, project);
+  expect(await stream.next()).toMatchObject({ type: 'hello' });
+  return stream;
+}
+
+/** Whether a stream still gets what is sent to its project. A test event is sent to find out. */
+async function isOpen(server: TestServer, stream: OpenStream, project: string): Promise<boolean> {
+  const event = eventNaming(randomUUID());
+  server.events.publish(project, event);
+  try {
+    // What came before is still on its way.
+    while (!isDeepStrictEqual(await stream.next(), event));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test('a project has up to five streams, and a sixth closes the oldest, so a window that reconnects is never refused', async () => {
+  const server = await startTestServer();
+  const streams = [];
+  for (let count = 0; count < 5; count++) streams.push(await connected(server, 'project-one'));
+  for (const stream of streams) expect(await isOpen(server, stream, 'project-one'), 'five may be open').toBe(true);
+
+  const sixth = await connected(server, 'project-one');
+
+  expect(await isOpen(server, sixth, 'project-one')).toBe(true);
+  const [oldest, ...others] = streams;
+  if (!oldest) throw new Error('No stream.');
+  expect(await isOpen(server, oldest, 'project-one')).toBe(false);
+  for (const stream of others) expect(await isOpen(server, stream, 'project-one')).toBe(true);
+});
+
+test('the server has up to 50 streams, and one more closes the oldest of the project that has most, so two windows never push each other out', async () => {
+  const server = await startTestServer();
+  const crowded = [];
+  for (let count = 0; count < 5; count++) crowded.push(await connected(server, 'project-crowded'));
+  // A window that was opened long ago and never comes back.
+  const early = await connected(server, 'project-early');
+  for (let project = 0; project < 42; project++) await connected(server, `project-other-${String(project)}`);
+  const one = await connected(server, 'project-one');
+  const two = await connected(server, 'project-two');
+  expect(await isOpen(server, crowded[0] ?? never(), 'project-crowded'), 'fifty may be open').toBe(true);
+
+  // A window comes back without its old connection having closed, as after sleep. The crowded project goes first.
+  const ones = [one];
+  for (let again = 0; again < 2; again++) ones.push(await connected(server, 'project-one'));
+  for (const [index, stream] of crowded.entries()) expect(await isOpen(server, stream, 'project-crowded'), `crowded ${String(index)}`).toBe(index >= 2);
+
+  // However often each comes back, the other's newest connection stays.
+  const twos = [two];
+  for (let again = 0; again < 8; again++) {
+    ones.push(await connected(server, 'project-one'));
+    expect(await isOpen(server, twos.at(-1) ?? never(), 'project-two')).toBe(true);
+    twos.push(await connected(server, 'project-two'));
+    expect(await isOpen(server, ones.at(-1) ?? never(), 'project-one')).toBe(true);
+  }
+  expect(await isOpen(server, ones[0] ?? never(), 'project-one'), 'its own oldest went').toBe(false);
+  expect(await isOpen(server, twos[0] ?? never(), 'project-two'), 'its own oldest went').toBe(false);
+  expect(await isOpen(server, early, 'project-early'), 'a window that is older than all of them stays').toBe(true);
+});
+
+function never(): never {
+  throw new Error('Expected a value.');
+}

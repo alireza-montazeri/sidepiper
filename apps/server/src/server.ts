@@ -28,7 +28,7 @@ function onThisMachine(url: string): string {
 export async function startServer({ host, port, dataDir, claude, ...options }: ServerOptions): Promise<RunningServer> {
   const limits = { ...SERVER_LIMITS, ...options.limits };
   const claudeStatus = new ClaudeStatusCheck(claude, dataDir);
-  const events = new EventStreams();
+  const events = new EventStreams(limits);
   const accessKey = loadAccessKey(dataDir);
   let toolAddress = '';
   const sessions = new Sessions({

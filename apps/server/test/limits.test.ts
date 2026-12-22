@@ -13,6 +13,8 @@ test('the owner gets the limits that DESIGN names', () => {
     sessions: 1_000,
     storedBytes: 250 * 1024 * 1024,
     idleClaudes: 4,
+    projectStreams: 5,
+    streams: 50,
   });
 });
 
