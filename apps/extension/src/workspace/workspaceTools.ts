@@ -14,6 +14,7 @@ import {
   StartAppSchema,
   StopAppSchema,
   WriteFileSchema,
+  type MissingProgram,
   type StepOutcome,
   type ToolCallEvent,
 } from '@sidepiper/protocol';
@@ -24,6 +25,7 @@ import { loadPage, MAX_PAGE_TEXT, NoPage, statusOf, type Page } from '../command
 import { TOO_MANY_APPS, type CommandResult, type Commands } from '../commands/commands';
 import { MAX_OUTPUT, type OutputText } from '../commands/output';
 import { whyNotShown } from '../commands/shownExactly';
+import { INSTALLS } from '../text/installs';
 import { fit, withNotes } from './answer';
 import { canMakeSomethingRun } from './alwaysAsk';
 import type { Changes } from './changes';
@@ -95,6 +97,8 @@ export interface ToolOutcome {
   readonly outcome?: StepOutcome | undefined;
   /** Carried out or not, nobody knows what came of it, because VS Code ended meanwhile. */
   readonly interrupted?: true | undefined;
+  /** The command failed because this program isn't installed, for the step in the conversation. */
+  readonly missingProgram?: MissingProgram | undefined;
 }
 
 /** A call as it came from the server: the tool may be unknown, and the arguments are whatever Claude sent. */
@@ -447,7 +451,16 @@ function describeApp(app: App): string {
 }
 
 /** How a command ended, and the end of what it printed, for Claude. Never in the history or a log. */
-function describeResult({ code, timedOut, leftRunning, output }: CommandResult, seconds: number): ToolOutcome {
+function describeResult({ code, timedOut, leftRunning, output, missingProgram }: CommandResult, seconds: number): ToolOutcome {
+  if (missingProgram !== null) {
+    const install = INSTALLS[missingProgram];
+    // Otherwise Claude tries one way around it after another, such as a download, which can't help.
+    const text =
+      `${missingProgram} isn't installed on the user's computer. The command couldn't run, and nothing else that needs it can. ` +
+      `Tell the user to install ${install}, then to ask you to try again. Don't try other ways around it, such as another command or a download.`;
+    const shown = printed('What it printed:', output);
+    return { text: withNotes(`${text}${shown.text}`, shown.notes), isError: true, missingProgram };
+  }
   const ended = timedOut
     ? `SidePiper stopped it after ${String(seconds)} seconds, because it hadn't finished. If it needs longer, ask for more with timeout_seconds, up to ${String(MAX_COMMAND_SECONDS)}. If it keeps running by design, use start_app instead.`
     : code === null

@@ -1,6 +1,7 @@
-import type { Attached, HistoryItem, LastRequest, ServerEvent, SessionHistory, SessionSummary } from '@sidepiper/protocol';
+import type { Attached, HistoryItem, LastRequest, Retry, ServerEvent, SessionHistory, SessionSummary } from '@sidepiper/protocol';
 import type { StepEnd } from '../tools/toolCalls';
 import { deleteSession, reasonOf, saveSession, type SavedSession } from './sessionFile';
+
 
 type KnownToClaude = SavedSession['knownToClaude'];
 
@@ -99,6 +100,12 @@ export class SessionRecord {
   /** Pieces that are still there belong to a text that Claude writes again. They stay until then, so nothing flickers. */
   beginText(): void {
     this.#startsOver = this.#saved.partial !== '';
+    this.#stopRetrying();
+  }
+
+  /** Claude Code tries to reach Anthropic again. Said until text comes, or the request ends. */
+  retrying(retry: Retry): void {
+    this.#commit(this.#setRetry(retry));
   }
 
   addPiece(text: string): void {
@@ -108,12 +115,14 @@ export class SessionRecord {
     // Claude Code saves a new conversation about when the first text comes, but it may not have written it yet.
     if (this.#saved.knownToClaude === 'no') this.#saved.knownToClaude = 'likely';
     this.#saved.lostText = '';
+    this.#stopRetrying();
     this.#tell({ type: 'delta', text, startsOver });
   }
 
   /** The whole text, which takes the place of its pieces. */
   addReply(text: string): void {
     this.#saved.partial = '';
+    this.#stopRetrying();
     this.#commit(this.#add({ kind: 'assistant', text }));
   }
 
@@ -126,6 +135,7 @@ export class SessionRecord {
    * which can be anything in the project. Returns where the step is, so that it can end later.
    */
   addStep(tool: string, target: string): number {
+    this.#stopRetrying();
     const change = this.#add({ kind: 'step', tool, target, status: 'running' });
     this.#commit(change);
     return this.#saved.history.length - 1;
@@ -154,7 +164,8 @@ export class SessionRecord {
       if (item.kind === 'step' && item.status === 'running') changes.push(this.#replace(index, { ...item, status: 'stopped', interrupted: true }));
     }
     if (lastItem) changes.push(this.#add(lastItem));
-    this.#commit(...changes, this.#change({ status: 'idle', lastRequest: how }));
+    const failure = how === 'failed' && lastItem?.kind === 'error' ? { problem: lastItem.text } : {};
+    this.#commit(...changes, this.#change({ status: 'idle', lastRequest: how, ...failure }));
   }
 
   /** Throws if the file can't be deleted, because the conversation would be back after a restart. */
@@ -185,9 +196,25 @@ export class SessionRecord {
     return { type: 'item', index, item };
   }
 
-  #change(details: Partial<SessionSummary>): Change {
-    this.#saved.session = { ...this.summary, ...details, updated: Date.now() };
+  /** Only the end of a request says how it failed, so every other change leaves that out. A request that starts or ends is no longer retrying. */
+  #change({ problem, ...details }: Partial<SessionSummary>): Change {
+    const session: SessionSummary = { ...this.summary, ...details, updated: Date.now() };
+    delete session.problem;
+    delete session.retry;
+    this.#saved.session = problem === undefined ? session : { ...session, problem };
     return { type: 'session', session: this.summary };
+  }
+
+  /** Not when the request started or ended, so the time stays. */
+  #setRetry(retry: Retry | undefined): Change {
+    const session: SessionSummary = { ...this.summary };
+    delete session.retry;
+    this.#saved.session = retry === undefined ? session : { ...session, retry };
+    return { type: 'session', session: this.summary };
+  }
+
+  #stopRetrying(): void {
+    if (this.summary.retry) this.#commit(this.#setRetry(undefined));
   }
 
   /** Saved first, so that nobody sees something that a crash could undo. */

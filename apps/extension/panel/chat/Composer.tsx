@@ -14,6 +14,8 @@ const TOO_LONG: Problem = {
   summary: 'This message is too long.',
   nextStep: `The limit is ${MAX_TEXT_BYTES / 1024} KB of text, attached text files included. Shorten it, or send it in parts.`,
   field: null,
+  actor: 'user',
+  kind: 'tooLong',
 };
 
 const LABELS = { send: 'Send', sending: 'Sending…', stop: 'Stop', stopping: 'Stopping…' };
@@ -71,14 +73,15 @@ export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerPro
     onSend();
   };
   const action = isSending ? 'sending' : isWorking ? (chat.isStopping ? 'stopping' : 'stop') : 'send';
-  const sendProblem = isTooLong ? TOO_LONG : chat.send?.status === 'failed' ? chat.send.problem : null;
+  const notSent = chat.send?.status === 'failed' ? chat.send.problem : null;
+  const sendProblem = isTooLong ? TOO_LONG : notSent;
   const problems = [...refusals, ...(sendProblem ? [sendProblem] : [])];
 
   const attach = async (picked: readonly Picked[]) => {
     if (picked.length === 0) return;
     // The limits count the files attached before, which the extension may not have added yet.
     if (isPreparing) {
-      setRefusals([{ summary: 'SidePiper is still getting files ready.', nextStep: 'Attach these once it has finished.', field: null }]);
+      setRefusals([{ summary: 'SidePiper is still getting files ready.', nextStep: 'Attach these once it has finished.', field: null, actor: 'user', kind: 'stillPreparing' }]);
       return;
     }
     setProgress('Reading…');
@@ -115,7 +118,7 @@ export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerPro
             <ErrorIcon />
             <div className="problems">
               {problems.map((problem, index) => (
-                <ProblemText key={index} problem={problem} />
+                <ProblemText key={index} problem={problem} canCopy={problem === notSent} />
               ))}
             </div>
           </>

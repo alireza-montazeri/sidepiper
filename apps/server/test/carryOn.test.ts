@@ -145,6 +145,9 @@ test('a model that Claude refuses is explained in plain words, and the conversat
   expect(history.at(-1)).toEqual({
     kind: 'error',
     text: expect.stringMatching(/^Claude can't use the model "opus".*Choose another model, then send your message again\.$/s) as string,
+    actor: 'user',
+    cause: 'refusedModel',
+    said: expect.stringMatching(/issue with the selected model/) as string,
   });
   await client.say(id, 'What is my number?', 'sonnet');
   await client.ended(id, 3);

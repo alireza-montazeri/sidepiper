@@ -6,7 +6,8 @@ import { until } from '../../../../test/support/clock';
 import { Client } from './client';
 import { startTestServer, temporaryFolder, type TestServer } from './testServer';
 
-export type Conversation = Omit<Scenario, 'signIn'>;
+/** With a subscription, unless it says otherwise. */
+export type Conversation = Omit<Scenario, 'signIn'> & Partial<Pick<Scenario, 'signIn'>>;
 
 export interface Chat {
   readonly dataDir: string;

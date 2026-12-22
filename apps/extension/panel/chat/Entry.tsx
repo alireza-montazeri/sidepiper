@@ -2,8 +2,8 @@ import type { Attached, HistoryItem, SessionMode } from '@sidepiper/protocol';
 import { memo } from 'react';
 import { Step } from '../code/Step';
 import { usePicture } from '../host';
-import { ErrorIcon } from '../shared/icons';
 import { Markdown } from './Markdown';
+import { ProblemEntry } from './ProblemEntry';
 
 const SPEAKERS = { user: 'You', assistant: 'Claude' } as const;
 
@@ -36,12 +36,7 @@ export const Entry = memo(function Entry({ item, id, mode, conversationId }: Ent
         </article>
       );
     case 'error':
-      return (
-        <article className="entry error" aria-label="Problem">
-          <ErrorIcon />
-          <p>{item.text}</p>
-        </article>
-      );
+      return <ProblemEntry item={item} />;
     case 'step':
       return <Step step={item} />;
   }

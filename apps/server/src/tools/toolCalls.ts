@@ -1,4 +1,4 @@
-import type { StepOutcome, StepStatus, ToolName } from '@sidepiper/protocol';
+import type { MissingProgram, StepOutcome, StepStatus, ToolName } from '@sidepiper/protocol';
 
 /** What Claude is told about one call. An error is something Claude should know went wrong. */
 export interface ToolOutcome {
@@ -8,6 +8,8 @@ export interface ToolOutcome {
   readonly outcome?: StepOutcome | undefined;
   /** Only for the history: nobody knows what came of the call. */
   readonly interrupted?: true | undefined;
+  /** Only for the history: the command failed because this program isn't installed. */
+  readonly missingProgram?: MissingProgram | undefined;
 }
 
 /** One call from Claude that waits for the user's computer. */
@@ -71,9 +73,10 @@ export interface StepEnd {
   readonly status: Exclude<StepStatus, 'running'>;
   readonly outcome?: StepOutcome;
   readonly interrupted?: true;
+  readonly missingProgram?: MissingProgram;
 }
 
-export function stepEndOf({ isError, outcome, interrupted }: ToolOutcome): StepEnd {
+export function stepEndOf({ isError, outcome, interrupted, missingProgram }: ToolOutcome): StepEnd {
   if (interrupted) return { status: 'stopped', interrupted };
-  return { status: isError ? 'failed' : 'done', ...(outcome && { outcome }) };
+  return { status: isError ? 'failed' : 'done', ...(outcome && { outcome }), ...(missingProgram && { missingProgram }) };
 }

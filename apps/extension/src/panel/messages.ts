@@ -3,7 +3,17 @@
  *
  * The panel is built for a browser, so this file can't import anything from Node.js or VS Code.
  */
-import { AttachmentSchema, HistoryItemSchema, LastRequestSchema, MAX_ATTACHMENTS, PictureTypeSchema, SessionModeSchema } from '@sidepiper/protocol';
+import {
+  ActorSchema,
+  AttachmentSchema,
+  BillingSchema,
+  HistoryItemSchema,
+  LastRequestSchema,
+  MAX_ATTACHMENTS,
+  PictureTypeSchema,
+  SessionModeSchema,
+  SignInEndsSchema,
+} from '@sidepiper/protocol';
 import * as z from 'zod';
 
 /** What happened, and what to do about it. Never a raw error code. */
@@ -12,7 +22,23 @@ const ProblemSchema = z.object({
   nextStep: z.string(),
   /** The field of the Connect form to correct, when that could solve it. */
   field: z.enum(['address', 'key']).nullable(),
+  actor: ActorSchema,
+  kind: z.string().max(40),
 });
+
+/** What the server said of Claude Code at the last check. "unknown" also when that check failed. */
+const ClaudeViewSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('notInstalled') }),
+  z.object({ state: z.literal('signedOut') }),
+  z.object({
+    state: z.literal('signedIn'),
+    billing: BillingSchema,
+    signInEnds: SignInEndsSchema.nullable(),
+    /** The user put away the notice about this billing on this server. */
+    isBillingSeen: z.boolean(),
+  }),
+  z.object({ state: z.literal('unknown') }),
+]);
 
 const ServerSchema = z.object({
   /** Such as "my-server.com". */
@@ -24,7 +50,7 @@ const ServerSchema = z.object({
 const ConnectionViewSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('notConnected') }),
   z.object({ status: z.literal('connecting'), server: ServerSchema }),
-  z.object({ status: z.literal('connected'), server: ServerSchema, isKeySaved: z.boolean() }),
+  z.object({ status: z.literal('connected'), server: ServerSchema, isKeySaved: z.boolean(), claude: ClaudeViewSchema }),
   /** The problem stays null at first, because most interruptions end by themselves. */
   z.object({ status: z.literal('reconnecting'), server: ServerSchema, problem: ProblemSchema.nullable() }),
   /** SidePiper has stopped trying, because somebody has to change something first. */
@@ -45,6 +71,8 @@ const ConnectFormSchema = z.object({
 const OpenConversationSchema = z.object({
   id: z.string(),
   status: z.enum(['idle', 'working']),
+  /** While Claude tries to reach Anthropic again: which try this is, of how many at most. */
+  retry: z.object({ attempt: z.int(), of: z.int() }).nullable(),
   /** What Claude has written so far of the entry it is working on. */
   partial: z.string(),
   /** False until it has been loaded once. Until then there are no entries to show. */
@@ -217,6 +245,8 @@ const TaskViewSchema = z.object({
   updated: z.int(),
   /** The user stopped it, and the server hasn't said yet that it has. */
   isStopping: z.boolean(),
+  /** SidePiper's words for how it failed. Missing if it didn't, or the server is older. */
+  problem: z.string().optional(),
 });
 
 /** The message box of the Agents tab, which starts a new task each time. */
@@ -305,6 +335,12 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('changeServer') }),
   /** Starts again after SidePiper stopped trying. */
   z.object({ type: z.literal('tryAgain') }),
+  /** Asks the server about Claude on it again. */
+  z.object({ type: z.literal('checkClaude') }),
+  /** Puts the details for support on the clipboard. */
+  z.object({ type: z.literal('copyDetails') }),
+  /** OK on the notice about how Claude is billed. */
+  z.object({ type: z.literal('putAwayBilling'), billing: BillingSchema }),
   /** What is typed now, in the message box of this conversation. */
   z.object({ type: z.literal('draft'), ...ofBox, key: z.string().max(100), text: z.string() }),
   /** Files the panel has read and checked, for the message box of this conversation. */
@@ -358,6 +394,7 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
 
 export type Problem = z.infer<typeof ProblemSchema>;
 export type ConnectionView = z.infer<typeof ConnectionViewSchema>;
+export type ClaudeView = z.infer<typeof ClaudeViewSchema>;
 export type ConnectForm = z.infer<typeof ConnectFormSchema>;
 export type OpenConversation = z.infer<typeof OpenConversationSchema>;
 export type SendView = z.infer<typeof SendViewSchema>;

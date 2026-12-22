@@ -119,6 +119,16 @@ test.each([
   expect(words()).toEqual(['YouWhat is this?', stopped, 'ClaudeA photo page.']);
 });
 
+test.each([
+  ['npm test', 'npm', 'Node.js'],
+  ['python3 manage.py migrate', 'python3', 'Python'],
+] as const)("a command whose program isn't installed (%s) says which one, and that the user has to install it", async (target, missingProgram, install) => {
+  await openCode([{ kind: 'user', text: 'Run the tests' }, { kind: 'step', tool: 'run_command', target, status: 'failed', missingProgram }]);
+
+  const [, shown] = [...screen.getByRole('region', { name: 'Conversation' }).children].map((entry) => entry.textContent);
+  expect(shown).toBe(`${missingProgram} isn't installed on this computer, so ${target} couldn't run. Install ${install}, then ask Claude to try again.`);
+});
+
 test('steps are not announced, and leave room for what is', async () => {
   controlClock();
   const { server, conversation } = await openCode([{ kind: 'user', text: 'What is this?' }]);

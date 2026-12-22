@@ -26,6 +26,10 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.registerWebviewViewProvider('sidepiper.panel', panel),
     vscode.commands.registerCommand('sidepiper.open', () => vscode.commands.executeCommand('sidepiper.panel.focus')),
     vscode.commands.registerCommand('sidepiper.disconnect', () => running && disconnect(running)),
+    vscode.commands.registerCommand('sidepiper.copyDetails', () => {
+      if (running) running.copyDetails();
+      else void vscode.window.showInformationMessage('SidePiper is still starting. Try again in a moment.');
+    }),
   );
 
   start(context, panel).then(
@@ -72,6 +76,7 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     },
     openRequests: savedInWorkspace(context, 'sidepiper.openRequests', null),
     lastModel: savedGlobally(context, 'sidepiper.lastModel', null),
+    billingSeen: savedGlobally<unknown>(context, 'sidepiper.billingSeen', null),
     post: (message) => {
       panel.post(message);
     },
@@ -101,6 +106,10 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
         sidePiper.reveal(conversation);
         void vscode.commands.executeCommand('sidepiper.panel.focus');
       });
+    },
+    vsCodeVersion: vscode.version,
+    copyDetails: (report) => {
+      void copyDetails(report);
     },
     showChange: (change) => {
       changeView.show(change).catch(() => {
@@ -158,4 +167,17 @@ async function disconnect(sidePiper: SidePiper): Promise<void> {
   } catch {
     void vscode.window.showErrorMessage("VS Code couldn't delete the saved access key, so SidePiper is still connected. Try Disconnect again.");
   }
+}
+
+/** Only to the clipboard: the user decides where it goes, after reading it. */
+async function copyDetails(report: string): Promise<void> {
+  try {
+    await vscode.env.clipboard.writeText(report);
+  } catch {
+    void vscode.window.showErrorMessage("SidePiper couldn't copy the details. Try again, or reload the window.");
+    return;
+  }
+  void vscode.window.showInformationMessage(
+    'Details for support copied. Paste them where you ask for help. They leave out your access key, the server address, your folder, your messages and files, and your account.',
+  );
 }

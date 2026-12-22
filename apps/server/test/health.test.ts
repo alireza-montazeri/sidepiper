@@ -30,6 +30,29 @@ test('health names the server, its versions, the models and the state of Claude'
   });
 });
 
+const DAY = 24 * 60 * 60 * 1000;
+
+test("a sign-in that ends says between which dates, as Claude Code's own words do, and no account detail goes with it", async () => {
+  const claude = await createFakeClaude(await temporaryFolder(), { signIn: 'subscription', loginExpiresAt: '2027-01-15T21:23:47.152Z' });
+  const server = await startTestServer({ claude: claude.program });
+
+  const answer = await health(server);
+  const latest = Date.UTC(2027, 0, 15, 21, 23, 47, 152);
+  expect(answer.claude).toEqual({ state: 'signedIn', version: '2.1.351', billing: 'subscription', signInEnds: { earliest: latest - 3 * DAY, latest } });
+  expect(JSON.stringify(answer)).not.toMatch(/fake-account|fake-organisation|Fake Owner|fake-owner/i);
+});
+
+test.each([
+  ['words', 'next week'],
+  ['a number', 1_800_000_000],
+  ['a date without a time', '2027-01-15'],
+])('a sign-in end that can not be read (%s) is left out, never guessed', async (_case, loginExpiresAt) => {
+  const claude = await createFakeClaude(await temporaryFolder(), { signIn: 'subscription', loginExpiresAt });
+  const server = await startTestServer({ claude: claude.program });
+
+  expect((await health(server)).claude).toEqual({ state: 'signedIn', version: '2.1.351', billing: 'subscription' });
+});
+
 test.each([
   ['an API key', 'apiKey', { state: 'signedIn', billing: 'apiKey' }],
   ['a program that hands out API keys', 'apiKeyHelper', { state: 'signedIn', billing: 'apiKey' }],

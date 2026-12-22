@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+import { fakeVsCode } from './support/fakeVsCode';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { PROTOCOL_VERSION } from '@sidepiper/protocol';
+import { afterEach, expect, test } from 'vitest';
+import { settle, until } from '../../../../test/support/clock';
+import { Conversation } from '../../panel/chat/Conversation';
+import { StatusNotice } from '../../panel/status/StatusNotice';
+import { VERSION } from '../../src/version';
+import { untilSame } from './support/onScreen';
+import { openSidePiper } from './support/openSidePiper';
+import { startScriptedServer } from './support/scriptedServer';
+
+afterEach(cleanup);
+
+const FOLDER = 'C:\\Users\\someone\\client-acme-secret';
+
+/** Claude Code's words can name where it sent a request, and who is signed in. None of it may reach the report. */
+const said = (server: { readonly url: string; readonly key: string }) =>
+  `API Error: 401 from ${server.url} and http://192.168.1.20:8765 for owner@fake-account.example ` +
+  `(org fake-organisation-id, Fake Owner's Organisation) in ${FOLDER} with ${server.key}`;
+
+test("the copied details have each part, and nothing that says who or where the user is, also not from Claude's own words", async () => {
+  const user = userEvent.setup();
+  const server = await startScriptedServer();
+  const conversation = server.conversation([
+    { kind: 'user', text: 'Summarise plans-for-acme.txt' },
+    { kind: 'assistant', text: 'It says FILE-CONTENTS-4711.' },
+  ]);
+  const running = await openSidePiper(server, { remembered: conversation.id });
+  render(
+    <>
+      <StatusNotice />
+      <Conversation />
+    </>,
+  );
+  await server.answerLoad(conversation);
+  await untilSame(conversation);
+
+  server.claude = { state: 'signedOut', version: '2.1.351' };
+  conversation.begin('Tell me about the acme deal');
+  conversation.end('failed', {
+    kind: 'error',
+    text: "Claude Code on the server isn't signed in, or its sign-in has ended. Ask whoever set up the server to sign it in again, then send your message again.",
+    actor: 'owner',
+    cause: 'signedOut',
+    said: said(server),
+  });
+  const notice = screen.getByRole('status', { name: 'Notice' });
+  await until(() => notice.textContent.includes("isn't signed in on the server"));
+
+  within(notice).getByRole('button', { name: 'Copy details for support' }).focus();
+  await user.keyboard('{Enter}');
+  await until(() => running.copied.length === 1);
+  const report = running.copied[0] ?? '';
+
+  for (const part of [
+    `Extension: ${VERSION}`,
+    'Server: 0.1.0',
+    `Protocol: ${PROTOCOL_VERSION}`,
+    'Claude Code: 2.1.351',
+    'VS Code: 1.99.0-test',
+    `System: ${process.platform} `,
+    'Connection: connected',
+    'Address: this computer',
+    'Claude: not signed in',
+    `Chat: ${conversation.id}, last request failed`,
+  ]) {
+    expect(report).toContain(part);
+  }
+  expect(report).toMatch(/^Problems, newest first:\n {2}\d{4}-\d\d-\d\dT[\d:.]+Z {2}signedOut, owner, in a reply$/m);
+  for (const left of [
+    server.key,
+    server.url,
+    '127.0.0.1',
+    new URL(server.url).port,
+    '192.168.1.20',
+    'fake-account',
+    'fake-organisation',
+    'Fake Owner',
+    'acme',
+    'someone',
+    'FILE-CONTENTS',
+    'API Error',
+  ]) {
+    expect(report).not.toContain(left);
+  }
+  expect(fakeVsCode.told.filter(({ type }) => type === 'copyDetails')).toHaveLength(1);
+});
+
+test('a problem counts once while it shows, and again when it comes back', async () => {
+  const user = userEvent.setup();
+  const server = await startScriptedServer();
+  const running = await openSidePiper(server);
+  render(
+    <>
+      <StatusNotice />
+      <Conversation />
+    </>,
+  );
+  const alert = () => screen.getByRole('alert');
+  await user.click(await screen.findByRole('textbox', { name: 'Message to Claude' }));
+  await user.keyboard('Hello');
+  await until(() => screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled') === 'false');
+  await user.keyboard('{Enter}');
+  const conversation = server.conversation();
+  (await server.next('POST', '/v1/sessions')).answer(200, { session: conversation.summary });
+  const busy = { error: 'Claude is still working on your last message. Wait for the reply, or stop it, then send this message again.' };
+  (await server.next('POST', `/v1/sessions/${conversation.id}/messages`)).answer(409, busy);
+  await until(() => alert().textContent.includes('still working'));
+  await user.keyboard(' there');
+  await settle();
+  await user.keyboard('{Enter}');
+  (await server.next('POST', `/v1/sessions/${conversation.id}/messages`)).answer(409, busy);
+  await settle();
+  await until(() => alert().textContent.includes('still working'));
+
+  await user.click(within(alert()).getByRole('button', { name: 'Copy details for support' }));
+  await until(() => running.copied.length === 1);
+  const listed = (running.copied[0] ?? '').split('\n').filter((line) => line.includes(', in '));
+  expect(listed).toEqual([expect.stringMatching(/ {2}refused, user, in Chat$/), expect.stringMatching(/ {2}refused, user, in Chat$/)]);
+});

@@ -1,6 +1,8 @@
+import type { MissingProgram } from '@sidepiper/protocol';
 import { Stopped } from '../workspace/searchText';
 import { App } from './app';
 import { commandEnvironment } from './environment';
+import { missingProgram } from './missingProgram';
 import type { Listening } from './listeningPorts';
 import { Output, type OutputText } from './output';
 import { CantStart, startTree, type ProcessTree } from './processTree';
@@ -17,6 +19,8 @@ export interface CommandResult {
   /** It left programs running, and they were stopped. */
   readonly leftRunning: boolean;
   readonly output: OutputText;
+  /** It failed because this program isn't installed. */
+  readonly missingProgram: MissingProgram | null;
 }
 
 /** Apps that run at once in a window. Each can hold ports and memory, and a forgotten one keeps running. */
@@ -146,7 +150,7 @@ export class Commands {
     const output = new Output();
     let tree: ProcessTree;
     try {
-      tree = await this.#start(conversation, command, folder, (chunk) => {
+      tree = await this.#start(conversation, command, folder, commandEnvironment(process.env), (chunk) => {
         output.add(chunk);
       });
     } finally {
@@ -170,7 +174,8 @@ export class Commands {
   /** Runs a command until it ends, runs out of time, or the signal stops it. Then everything it started has gone. */
   async run({ conversation, command, folder, seconds }: CommandToRun, signal?: AbortSignal): Promise<CommandResult> {
     const output = new Output();
-    const tree = await this.#start(conversation, command, folder, (chunk) => {
+    const environment = commandEnvironment(process.env);
+    const tree = await this.#start(conversation, command, folder, environment, (chunk) => {
       output.add(chunk);
     });
     const time = { isUp: false };
@@ -185,7 +190,8 @@ export class Commands {
       const { code, leftRunning } = await tree.ended;
       if (signal?.aborted === true) throw new Stopped();
       output.end();
-      return { code: time.isUp ? null : code, timedOut: time.isUp, leftRunning, output: output.read() };
+      const ended = time.isUp ? null : code;
+      return { code: ended, timedOut: time.isUp, leftRunning, output: output.read(), missingProgram: missingProgram(command, ended, environment) };
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', stop);
@@ -204,9 +210,9 @@ export class Commands {
     await this.stopAll();
   }
 
-  async #start(conversation: string, command: string, folder: string, onOutput: (chunk: Buffer) => void): Promise<ProcessTree> {
+  async #start(conversation: string, command: string, folder: string, environment: Record<string, string>, onOutput: (chunk: Buffer) => void): Promise<ProcessTree> {
     if (this.#isClosed) throw new CantStart("VS Code is closing on the user's computer, so nothing ran.");
-    const tree = await startTree({ command, folder, environment: commandEnvironment(process.env), onOutput });
+    const tree = await startTree({ command, folder, environment, onOutput });
     if (!this.#ran.has(conversation)) {
       this.#ran.add(conversation);
       // Undo now says that it doesn't cover what commands did.

@@ -1,4 +1,4 @@
-import type { Billing, ClaudeStatus } from '@sidepiper/protocol';
+import type { Billing, ClaudeStatus, SignInEnds } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { parseJson } from '../parseJson';
 import { askClaude } from './askClaude';
@@ -10,11 +10,16 @@ const TIME_LIMIT_MS = 10_000;
 /** Short, so that a new sign-in shows up soon. */
 const KEEP_RESULT_MS = 10_000;
 
+/** Claude Code's own words name two dates this far apart, and `loginExpiresAt` is the later one (DESIGN section 11). */
+const END_RANGE_MS = 3 * 24 * 60 * 60 * 1000;
+
 /** The only fields taken from Claude's answer. It also holds the account's email, organisation and folders. */
 const SignInSchema = z.object({
   loggedIn: z.boolean(),
   authMethod: z.string(),
   subscriptionType: z.string().nullish(),
+  // Not in Claude Code's documentation, so it may change or go. A date without a time would be guessed at, so it doesn't count.
+  loginExpiresAt: z.iso.datetime({ offset: true }).optional().catch(undefined),
 });
 
 /** Finds out whether Claude is ready to work, without sending it a message. */
@@ -69,7 +74,14 @@ function describe(versionOutput: string, signInOutput: string): ClaudeStatus {
   const signIn = SignInSchema.safeParse(parseJson(signInOutput));
   if (!signIn.success) return { state: 'unknown', version };
   if (!signIn.data.loggedIn) return { state: 'signedOut', version };
-  return { state: 'signedIn', version, billing: billingOf(signIn.data) };
+  const ends = endsOf(signIn.data.loginExpiresAt);
+  return { state: 'signedIn', version, billing: billingOf(signIn.data), ...(ends && { signInEnds: ends }) };
+}
+
+function endsOf(loginExpiresAt: string | undefined): SignInEnds | undefined {
+  if (loginExpiresAt === undefined) return undefined;
+  const latest = Date.parse(loginExpiresAt);
+  return { earliest: latest - END_RANGE_MS, latest };
 }
 
 /** Calls nothing a subscription unless it certainly is one: a wrong guess would hide what the owner pays. */

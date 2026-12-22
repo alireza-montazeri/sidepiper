@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import { ErrorAnswerSchema } from '@sidepiper/protocol';
+import { splitFirstSentence } from '../text/sentences';
 import { parseJson } from './parseJson';
 import { keyRefused, notSidePiper, ProblemError, serverFault, serverOff, uploadTooSlow, type Problem } from './problems';
 import type { ServerAddress } from './serverAddress';
@@ -59,9 +60,9 @@ export async function readJson(answer: IncomingMessage, maxLength = MAX_ANSWER_L
   return parseJson(text);
 }
 
-/** The server's words say what happened, then what to do. The first sentence is the first part. */
+/** The server's words say what happened, then what to do. */
 function inWords(text: string): Problem {
-  const end = /[.!?]\s+/.exec(text);
-  if (!end) return { summary: text, nextStep: '', field: null };
-  return { summary: text.slice(0, end.index + 1), nextStep: text.slice(end.index + end[0].length), field: null };
+  const { first, rest } = splitFirstSentence(text);
+  // The server refuses only what the user asked for, such as a message too large, or a fifth conversation at once.
+  return { summary: first, nextStep: rest, field: null, actor: 'user', kind: 'refused' };
 }

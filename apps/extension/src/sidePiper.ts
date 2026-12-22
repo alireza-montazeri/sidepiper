@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { ComputerSystem, ProjectId, SessionMode } from '@sidepiper/protocol';
+import { arch, release } from 'node:os';
+import { PROTOCOL_VERSION, type ComputerSystem, type ProjectId, type SessionMode } from '@sidepiper/protocol';
 import { AgentsControl } from './agents/agentsControl';
 import { tasksOf } from './agents/tasks';
 import { ChatControl, type ConversationKind, type ConversationMemory } from './chat/chatControl';
@@ -10,6 +11,9 @@ import type { App } from './commands/app';
 import { PanelMessageSchema, type AgentsView, type Box, type AppView, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
 import type { Changes as ProjectChanges } from './workspace/changes';
 import type { SavedRequests } from './workspace/openRequests';
+import { ProblemLog } from './support/problemLog';
+import { supportReport } from './support/report';
+import { VERSION } from './version';
 import { ToolCallControl, type ToolCallControlOptions } from './workspace/toolCallControl';
 
 /** What a tab keeps for this folder between starts of VS Code. */
@@ -29,6 +33,8 @@ export interface SidePiperOptions {
   readonly changes: ProjectChanges;
   readonly handledCalls: ToolCallControlOptions['handledCalls'];
   readonly servers: ServerStore;
+  /** The billing notice put away last. */
+  readonly billingSeen: Kept<unknown>;
   /** For the Agents tab, the conversation is the one made for a first message that the server hasn't accepted yet. */
   readonly kept: Readonly<Record<SessionMode | 'agents', KeptByTab>>;
   /** What the user has asked for in Code in this folder, and Claude hasn't finished. */
@@ -55,6 +61,9 @@ export interface SidePiperOptions {
   readonly showWaiting: (count: number) => void;
   /** A message from VS Code that a question waits in this conversation, because its card isn't on screen. */
   readonly tellWaiting: (conversation: string) => void;
+  readonly vsCodeVersion: string;
+  /** Puts the details for support on the clipboard, and nowhere else, and says what they leave out. */
+  readonly copyDetails: (report: string) => void;
 }
 
 /** The panel says within moments whether it shows a new question. Only then does VS Code tell the user about it. */
@@ -93,12 +102,14 @@ export class SidePiper {
   readonly #noticed = new Map<string, ReturnType<typeof setTimeout>>();
   #waiting = 0;
   #reveal: string | null = null;
+  readonly #problems = new ProblemLog();
 
   constructor(options: SidePiperOptions) {
     this.#options = options;
     this.#control = new ConnectionControl({
       project: options.project.id,
       store: options.servers,
+      billingSeen: options.billingSeen,
       onChange: () => {
         const { serverAddress, isConnected, models } = this.#control;
         for (const { control } of this.#allTabs) control.useServer(serverAddress, isConnected, models);
@@ -108,6 +119,7 @@ export class SidePiper {
         this.#showState();
       },
       onEvent: (event) => {
+        if (event.type === 'item' && event.item.kind === 'error') this.#problems.noteReply(event.item, Date.now());
         for (const { control } of this.#allTabs) control.onEvent(event);
         this.#tools.onEvent(event);
         this.#agents.onEvent(event);
@@ -264,6 +276,15 @@ export class SidePiper {
       case 'tryAgain':
         this.#control.tryAgain();
         break;
+      case 'checkClaude':
+        this.#control.checkClaude();
+        break;
+      case 'putAwayBilling':
+        this.#control.putAwayBilling(data.billing);
+        break;
+      case 'copyDetails':
+        this.copyDetails();
+        break;
       case 'draft':
         this.#boxOf(data.mode).type(data.key, data.text);
         break;
@@ -373,6 +394,47 @@ export class SidePiper {
     if (address?.protocol === 'http:' || address?.protocol === 'https:') this.#options.openLink(address.href);
   }
 
+  copyDetails(): void {
+    // The problems showing now count too, also if the panel hasn't been told about them yet.
+    this.#noteProblems(this.#state());
+    const conversations = (['chat', 'code'] as const).flatMap((mode) => {
+      const { control } = this.#tabs[mode];
+      const open = control.view.conversation;
+      if (!open) return [];
+      const lastRequest = control.sessions?.find(({ id }) => id === open.id)?.lastRequest ?? null;
+      return [{ tab: mode === 'chat' ? ('Chat' as const) : ('Code' as const), id: open.id, lastRequest }];
+    });
+    this.#options.copyDetails(
+      supportReport({
+        made: Date.now(),
+        extension: VERSION,
+        protocol: PROTOCOL_VERSION,
+        vsCode: this.#options.vsCodeVersion,
+        system: `${process.platform} ${release()} ${arch()}`,
+        ...this.#control.support,
+        conversations,
+        problems: this.#problems.entries,
+      }),
+    );
+  }
+
+  #noteProblems({ connection, connectForm, chat, code, agents }: PanelState): void {
+    const sent = ({ send }: Pick<PanelState['chat'], 'send'>) => (send?.status === 'failed' ? send.problem : null);
+    this.#problems.noteShown(
+      [
+        ['connection', 'problem' in connection ? connection.problem : null],
+        ['connectForm', connectForm?.problem ?? null],
+        ['chat', chat.notice],
+        ['chat', sent(chat)],
+        ['code', code.notice],
+        ['code', sent(code)],
+        ['agents', agents.problem],
+        ['agents', sent(agents.box)],
+      ],
+      Date.now(),
+    );
+  }
+
   /** For a panel that has just started. */
   showAll(): void {
     for (const tab of this.#allTabs) {
@@ -453,7 +515,9 @@ export class SidePiper {
     this.#checkWaiting();
     const agents = { draft: this.#isAgentsDraftChanged ? this.#agents.draft : null };
     this.#isAgentsDraftChanged = false;
-    this.#options.post({ type: 'state', state: this.#state(), changes: { chat: takeChanges(this.#tabs.chat), code: takeChanges(this.#tabs.code), agents } });
+    const state = this.#state();
+    this.#noteProblems(state);
+    this.#options.post({ type: 'state', state, changes: { chat: takeChanges(this.#tabs.chat), code: takeChanges(this.#tabs.code), agents } });
   }
 }
 

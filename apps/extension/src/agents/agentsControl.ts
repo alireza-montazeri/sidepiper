@@ -19,12 +19,16 @@ const NO_SERVER: Problem = {
   summary: "Your message wasn't sent, because SidePiper isn't connected to a server.",
   nextStep: 'Connect to your server, then send it again.',
   field: null,
+  actor: 'user',
+  kind: 'noServer',
 };
 
 const SENT_TO_GONE: Problem = {
   summary: "Your message wasn't sent, because the conversation for it was deleted.",
   nextStep: 'Send it again to start the task.',
   field: null,
+  actor: 'user',
+  kind: 'sentToGone',
 };
 
 export interface AgentsControlOptions {
@@ -227,7 +231,7 @@ export class AgentsControl {
     } catch (error) {
       this.#stopping.delete(id);
       const why = error instanceof ProblemError ? `${error.problem.summary} ` : '';
-      this.#problem = { summary: "SidePiper couldn't stop Claude.", nextStep: `${why}Press Stop again.`, field: null };
+      this.#problem = { summary: "SidePiper couldn't stop Claude.", nextStep: `${why}Press Stop again.`, field: null, actor: 'user', kind: 'notStopped' };
       onChange();
     }
   }
@@ -295,5 +299,5 @@ export class AgentsControl {
 
 function problemOf(error: unknown): Problem {
   if (error instanceof ProblemError) return error.problem;
-  return { summary: 'Something went wrong inside SidePiper.', nextStep: 'Try again. If it keeps happening, reload the window.', field: null };
+  return { summary: 'Something went wrong inside SidePiper.', nextStep: 'Try again. If it keeps happening, reload the window.', field: null, actor: 'user', kind: 'inside' };
 }

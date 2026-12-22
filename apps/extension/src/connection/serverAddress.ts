@@ -77,3 +77,15 @@ function whereIs(hostname: string): Place {
   if (THIS_COMPUTER.check(host, family)) return 'thisComputer';
   return PRIVATE_NETWORKS.check(host, family) ? 'privateNetwork' : 'internet';
 }
+
+/** What the details for support say of an address. The address itself can tell who and where the user is. */
+export type AddressKind = 'HTTPS' | 'this computer' | 'private network' | 'other';
+
+export function kindOfAddress(url: string): AddressKind {
+  const address = URL.parse(url);
+  if (!address) return 'other';
+  if (address.protocol === 'https:') return 'HTTPS';
+  const place = whereIs(address.hostname);
+  if (place === 'thisComputer') return 'this computer';
+  return place === 'privateNetwork' ? 'private network' : 'other';
+}

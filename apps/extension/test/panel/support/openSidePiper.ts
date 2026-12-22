@@ -30,6 +30,8 @@ export interface Kept {
   openRequests: SavedRequests | null;
   /** The model chosen last, in any folder. */
   lastModel: string | null;
+  /** The billing notice put away last. */
+  billingSeen: unknown;
   /** The folder for what Claude changed. */
   readonly storage: string;
   /** The record of calls that changed or ran something. */
@@ -61,6 +63,8 @@ export interface RunningSidePiper {
   readonly views: ShownChange[];
   /** The number on SidePiper's icon. */
   readonly waiting: number;
+  /** Every report put on the clipboard, oldest first. */
+  readonly copied: string[];
   /** Stops this one, and starts SidePiper again with what it kept, as after a restart of VS Code. */
   restart(): Promise<RunningSidePiper>;
 }
@@ -81,6 +85,7 @@ export async function openSidePiper(
     agents: { conversation: null, drafts: {} },
     openRequests: asked.length === 0 ? null : { server: server.url, conversations: [...asked] },
     lastModel,
+    billingSeen: null,
     storage: await temporaryFolder(),
     handledCalls: join(await temporaryFolder(), 'handled-calls.json'),
   };
@@ -105,6 +110,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
   const asked: Question[] = [];
   const choices: Choice[] = [];
   const views: ShownChange[] = [];
+  const copied: string[] = [];
   let waiting = 0;
   const listeners = new Set<() => void>();
   const sidePiper = new SidePiper({
@@ -145,6 +151,12 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
         kept.lastModel = model;
       },
     },
+    billingSeen: {
+      load: () => kept.billingSeen,
+      save(seen) {
+        kept.billingSeen = structuredClone(seen);
+      },
+    },
     post(message) {
       soon(() => {
         if (!isRunning) return;
@@ -180,6 +192,8 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
       waiting = count;
     },
     tellWaiting: () => undefined,
+    vsCodeVersion: '1.99.0-test',
+    copyDetails: (report) => copied.push(report),
   });
   fakeVsCode.deliver = (message) => {
     soon(() => {
@@ -206,6 +220,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     choices,
     choice: null,
     views,
+    copied,
     unsaved: [],
     asksAlways: false,
     get waiting() {

@@ -5,11 +5,22 @@ export const BillingSchema = z.enum(['subscription', 'apiKey', 'other']);
 
 const ClaudeVersionSchema = z.string().nullable();
 
+/**
+ * Between which moments, in milliseconds since 1970, a sign-in to a Claude plan ends by itself. Left out when Claude
+ * doesn't say, or says it in a way that can't be read. An older server never sends it.
+ */
+export const SignInEndsSchema = z.object({ earliest: z.int(), latest: z.int() });
+
 /** One state at a time, so an answer can't say both "not installed" and "signed in". */
 export const ClaudeStatusSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('notInstalled') }),
   z.object({ state: z.literal('signedOut'), version: ClaudeVersionSchema }),
-  z.object({ state: z.literal('signedIn'), version: ClaudeVersionSchema, billing: BillingSchema }),
+  z.object({
+    state: z.literal('signedIn'),
+    version: ClaudeVersionSchema,
+    billing: BillingSchema,
+    signInEnds: SignInEndsSchema.optional().catch(undefined),
+  }),
   // The check itself failed. That is not the same as being signed out.
   z.object({ state: z.literal('unknown'), version: ClaudeVersionSchema }),
 ]);
@@ -27,4 +38,5 @@ export const HealthSchema = z.object({
 
 export type Billing = z.infer<typeof BillingSchema>;
 export type ClaudeStatus = z.infer<typeof ClaudeStatusSchema>;
+export type SignInEnds = z.infer<typeof SignInEndsSchema>;
 export type Health = z.infer<typeof HealthSchema>;

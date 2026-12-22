@@ -58,6 +58,11 @@
         "title": "Disconnect from Server",
         "category": "SidePiper",
         "enablement": "sidepiper.hasServer"
+      },
+      {
+        "command": "sidepiper.copyDetails",
+        "title": "Copy Details for Support",
+        "category": "SidePiper"
       }
     ],
     "menus": {

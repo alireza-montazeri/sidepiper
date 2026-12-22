@@ -90,6 +90,9 @@ test('a picture that Anthropic refuses shows as an error in plain words, and the
   expect(history.at(-1)).toEqual({
     kind: 'error',
     text: expect.stringMatching(/^Claude couldn't look at a picture you sent.*Try another picture/s) as string,
+    actor: 'user',
+    cause: 'refusedPicture',
+    said: expect.stringMatching(/could not be processed/) as string,
   });
   await imitate({});
   await client.say(id, 'Never mind');

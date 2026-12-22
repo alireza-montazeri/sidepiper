@@ -2,6 +2,7 @@ import type { HistoryItem, SessionMode } from '@sidepiper/protocol';
 import { useEffect, useSyncExternalStore } from 'react';
 import * as z from 'zod';
 import { plainText } from './chat/readMarkdown';
+import { resetWords } from './chat/resetWords';
 import {
   ExtensionMessageSchema,
   type Changes,
@@ -173,7 +174,8 @@ function spoken(item: HistoryItem): Announcement[] {
     case 'note':
       return announce(`Note: ${item.text}`);
     case 'error':
-      return announce(`Problem: ${item.text}`);
+      // Claude Code's own words only under Details, as on the screen.
+      return announce(`Problem: ${item.text}${item.resetsAt === undefined ? '' : ` ${resetWords(item.resetsAt)}`}`);
   }
 }
 

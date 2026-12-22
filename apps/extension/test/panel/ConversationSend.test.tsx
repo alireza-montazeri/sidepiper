@@ -7,6 +7,7 @@ import { afterEach, expect, test } from 'vitest';
 import { startChat } from '../../../server/test/support/startChat';
 import { controlClock, settle, until } from '../../../../test/support/clock';
 import { Conversation } from '../../panel/chat/Conversation';
+import { StatusNotice } from '../../panel/status/StatusNotice';
 import { openRemembered, reconnect, serverShows, shownEntries, untilSame } from './support/onScreen';
 import { openSidePiper } from './support/openSidePiper';
 import { startScriptedServer, type ScriptedConversation, type ScriptedServer } from './support/scriptedServer';
@@ -63,6 +64,30 @@ test('Enter sends, Shift+Enter adds a line, and the box empties only once the se
   await until(() => messageBox().value === '');
   await untilSame(conversation);
   expect(shownEntries()).toEqual([{ label: 'You', text: 'Hello\nworld' }]);
+});
+
+test.each([
+  ['the notice about an API key', { state: 'signedIn', version: '2.1.351', billing: 'apiKey' }, /uses an API key/],
+  ['the notice that Claude is not signed in', { state: 'signedOut', version: '2.1.351' }, /isn't signed in/],
+] as const)('a message is sent while %s shows, because the notice only informs', async (_case, claude, notice) => {
+  const user = userEvent.setup();
+  const server = await startScriptedServer();
+  server.claude = claude;
+  await openSidePiper(server);
+  render(
+    <>
+      <StatusNotice />
+      <Conversation />
+    </>,
+  );
+  await until(() => screen.queryByRole('textbox') !== null);
+  await until(() => notice.test(screen.getByRole('status', { name: 'Notice' }).textContent));
+
+  await user.click(messageBox());
+  await typeReady(user, 'Hello');
+  await user.keyboard('{Enter}');
+  const conversation = await acceptStart(server);
+  expect((await server.next('POST', `/v1/sessions/${conversation.id}/messages`)).body).toEqual({ text: 'Hello' });
 });
 
 test("a failed send keeps the text and says what to do in the server's words, and trying again uses the same conversation", async () => {

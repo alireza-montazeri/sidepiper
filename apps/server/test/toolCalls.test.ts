@@ -257,3 +257,22 @@ test('Claude uses the tools for apps and commands, and after a no it asks the us
     { kind: 'assistant', text: 'You said no to installing packages. What would you like me to do instead?' },
   ]);
 });
+
+test("a command whose program isn't installed keeps the program in its step, also after a restart, and an unknown one is refused", async () => {
+  const reply = [{ call: { tool: 'run_command', args: { command: 'npm test' } } }, { write: 'Please install Node.js.' }];
+  const chat = await startChat({ reply });
+  const { client } = chat;
+  const id = await client.start(CODE);
+
+  await client.say(id, 'Run the tests.');
+  const call = (await client.calls(1)).at(-1) ?? never();
+  const result = { sessionId: call.sessionId, callId: call.callId, text: "npm isn't installed on the user's computer.", isError: true };
+  expect((await client.ask('POST', '/v1/tool-results', { ...result, missingProgram: 'cargo' })).status).toBe(400);
+  expect((await client.ask('POST', '/v1/tool-results', { ...result, missingProgram: 'npm' })).status).toBe(200);
+  await client.ended(id);
+
+  const step = { kind: 'step', tool: 'run_command', target: 'npm test', status: 'failed', missingProgram: 'npm' };
+  expect((await client.load(id)).history[1]).toEqual(step);
+  const again = await chat.restart();
+  expect((await again.client.load(id)).history[1]).toEqual(step);
+});

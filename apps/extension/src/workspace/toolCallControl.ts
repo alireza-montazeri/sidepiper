@@ -360,13 +360,13 @@ export class ToolCallControl {
     const { project, request } = this.#options;
     const { sessionId, callId, stop } = handled;
     // Asked once more as the result leaves the computer, because the user may have stopped Claude since.
-    const { text, isError, outcome: became, interrupted } = this.requests.has(sessionId) ? outcome : NOT_ASKED;
+    const { text, isError, outcome: became, interrupted, missingProgram } = this.requests.has(sessionId) ? outcome : NOT_ASKED;
     this.#sending += 1;
     try {
       await request({
         method: 'POST',
         path: `/v1/tool-results?project=${project}`,
-        body: { sessionId, callId, text, isError, outcome: became, interrupted },
+        body: { sessionId, callId, text, isError, outcome: became, interrupted, missingProgram },
         answer: z.object({}),
       });
     } catch (error) {
@@ -385,6 +385,11 @@ export class ToolCallControl {
 
   #onUndelivered(handled: Handled, outcome: ToolOutcome, error: unknown): void {
     if (isRefusedForGood(error)) {
+      // A server from before Task 13 refuses a result that names a missing program. Claude's text says it all the same.
+      if (outcome.missingProgram !== undefined) {
+        void this.#deliver(handled, { ...outcome, missingProgram: undefined });
+        return;
+      }
       if (outcome !== NOT_ACCEPTED) {
         void this.#deliver(handled, NOT_ACCEPTED);
         return;

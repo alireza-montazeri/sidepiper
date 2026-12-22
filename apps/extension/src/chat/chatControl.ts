@@ -10,6 +10,7 @@ import {
   type HistoryItem,
   type ProjectEnvironment,
   type ProjectId,
+  type Retry,
   type ServerEvent,
   type SessionSummary,
 } from '@sidepiper/protocol';
@@ -70,12 +71,16 @@ const LOAD_FAILED: Problem = {
   summary: "SidePiper couldn't load all of this conversation.",
   nextStep: 'It tries again by itself. Until then, some of the newest text may be missing.',
   field: null,
+  actor: 'nobody',
+  kind: 'loadFailed',
 };
 
 const GONE: Problem = {
   summary: 'This conversation is no longer on the server. It may have been deleted in another window.',
   nextStep: 'Write a message to start a new one.',
   field: null,
+  actor: 'user',
+  kind: 'gone',
 };
 
 /** Next to GONE, which says why. */
@@ -83,12 +88,16 @@ const SENT_TO_GONE: Problem = {
   summary: "Your message wasn't sent.",
   nextStep: 'Send it again to start a new conversation.',
   field: null,
+  actor: 'user',
+  kind: 'sentToGone',
 };
 
 const NOT_SENT: Problem = {
   summary: "Your message didn't reach the server.",
   nextStep: 'Send it again.',
   field: null,
+  actor: 'user',
+  kind: 'notSent',
 };
 
 interface Shown {
@@ -96,6 +105,8 @@ interface Shown {
   /** Opened by itself as VS Code started. It isn't loaded until the server has said that it still has it. */
   isRestoring: boolean;
   status: SessionSummary['status'];
+  /** While Claude tries to reach Anthropic again. */
+  retry: Retry | null;
   entries: HistoryItem[];
   partial: string;
   /** The last event that is part of what is shown. Null until the first load. */
@@ -149,7 +160,7 @@ export class ChatControl {
   get view(): ChatView {
     const shown = this.#shown;
     return {
-      conversation: shown && { id: shown.id, status: shown.status, partial: shown.partial, isLoaded: shown.rev !== null },
+      conversation: shown && { id: shown.id, status: shown.status, retry: shown.retry, partial: shown.partial, isLoaded: shown.rev !== null },
       notice: this.#notice,
       send: this.#sending && sendView(this.#sending),
       isStopping: this.#isStopping,
@@ -382,7 +393,7 @@ export class ChatControl {
     } catch (error) {
       if (shown !== this.#shown) return;
       this.#isStopping = false;
-      this.#notice = { summary: "SidePiper couldn't stop Claude.", nextStep: `${problemOf(error).summary} Press Stop again.`, field: null };
+      this.#notice = { summary: "SidePiper couldn't stop Claude.", nextStep: `${problemOf(error).summary} Press Stop again.`, field: null, actor: 'user', kind: 'notStopped' };
       this.#options.onChange();
     }
   }
@@ -422,7 +433,7 @@ export class ChatControl {
         return true;
       }
       const title = listed.title === '' ? 'this conversation' : `"${listed.title}"`;
-      this.#notice = { summary: `SidePiper couldn't delete ${title}.`, nextStep: `${problemOf(error).summary} Try again.`, field: null };
+      this.#notice = { summary: `SidePiper couldn't delete ${title}.`, nextStep: `${problemOf(error).summary} Try again.`, field: null, actor: 'user', kind: 'notDeleted' };
       this.#options.onChange();
       return false;
     } finally {
@@ -504,7 +515,8 @@ export class ChatControl {
       });
       if (shown !== this.#shown || attempt !== shown.latestLoad) return;
       const { waiting } = shown;
-      Object.assign(shown, { entries: history.history, partial: history.partial, rev: history.rev, status: history.session.status, waiting: null });
+      const { status, retry = null } = history.session;
+      Object.assign(shown, { entries: history.history, partial: history.partial, rev: history.rev, status, retry, waiting: null });
       this.#retryWait = FIRST_RETRY_MS;
       if (this.#notice === LOAD_FAILED) this.#notice = null;
       this.#options.onEntries(0);
@@ -553,6 +565,7 @@ export class ChatControl {
         break;
       case 'session':
         shown.status = change.session.status;
+        shown.retry = change.session.retry ?? null;
         if (shown.status === 'idle') this.#isStopping = false;
         break;
     }
@@ -615,7 +628,7 @@ export class ChatControl {
 }
 
 function unloaded(id: string): Shown {
-  return { id, isRestoring: false, status: 'idle', entries: [], partial: '', rev: null, waiting: null, latestLoad: 0 };
+  return { id, isRestoring: false, status: 'idle', retry: null, entries: [], partial: '', rev: null, waiting: null, latestLoad: 0 };
 }
 
 /** Those in which nothing was sent are left out: they have nothing to show. */
@@ -633,7 +646,7 @@ function sendView({ id, status, problem }: Sending): SendView {
 
 function problemOf(error: unknown): Problem {
   if (error instanceof ProblemError) return error.problem;
-  return { summary: 'Something went wrong inside SidePiper.', nextStep: 'Try again. If it keeps happening, reload the window.', field: null };
+  return { summary: 'Something went wrong inside SidePiper.', nextStep: 'Try again. If it keeps happening, reload the window.', field: null, actor: 'user', kind: 'inside' };
 }
 
 function findPicture(entries: readonly HistoryItem[], id: string): Extract<Attached, { kind: 'picture' }> | undefined {

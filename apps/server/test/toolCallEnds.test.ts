@@ -44,7 +44,7 @@ test('a crash of Claude during a call ends the call, and the user reads what to 
   expect((await client.load(id)).history).toEqual([
     { kind: 'user', text: 'Hello' },
     { kind: 'step', tool: 'read_file', target: 'index.html', status: 'stopped' },
-    { kind: 'error', text: expect.stringMatching(/stopped unexpectedly.*again/i) as string },
+    { kind: 'error', text: expect.stringMatching(/stopped unexpectedly.*again/i) as string, actor: 'user', cause: 'claudeEnded' },
   ]);
   expect(await client.answerCall(call, 'too late')).toBe(404);
 });

@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeF
 import { join } from 'node:path';
 import { describePicture } from './describePicture.ts';
 import { isRunning } from './isRunning.ts';
-import type { Asked, Received, Scenario, Step, ToolCall } from './scenario';
+import type { Asked, Failure, Received, Scenario, Step, ToolCall } from './scenario';
 import { connectToolServers, type ToolResult, type ToolServer } from './toolServers.ts';
 
 /** Long enough for any test. It only makes sure that a failed test leaves nothing running. */
@@ -26,6 +26,89 @@ const INTERRUPTED_CALL = '[Request interrupted by user for tool use]';
 /** What Claude Code 2.1.351 told Claude, when resumed, about each call that was open when its process ended. */
 const CUT_OFF_CALL =
   "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]";
+
+/** How many times Claude Code 2.1.351 tried again before it gave up, and how long it waited before the first. */
+const MAX_RETRIES = 10;
+const FIRST_RETRY_DELAY_MS = 500;
+const LONGEST_RETRY_DELAY_MS = 32_000;
+
+/** What Claude Code 2.1.351 says, and marks, at the end of a request that failed. */
+interface FailureLines {
+  /** The tries before it gives up, each with the status Anthropic answered and Claude Code's mark for it. */
+  readonly retries?: { readonly status: number; readonly error: string };
+  readonly text: string;
+  readonly mark: string;
+  readonly status: number | null;
+  readonly type?: string;
+  readonly apiError?: string;
+  /** Why the request ended. "api_error" unless there is another. */
+  readonly reason?: string;
+}
+
+/**
+ * As seen against a stand-in for Anthropic's service on 22 December 2026, apart from the two that need a real sign-in or
+ * plan. Their words are copied from the program's own text, and their marks are those of the same kind of failure.
+ */
+const FAILURES: Readonly<Record<Failure, FailureLines>> = {
+  notSignedIn: { text: 'Not logged in · Please run /login', mark: 'authentication_failed', status: null, apiError: 'no_credential' },
+  // Copied, not seen.
+  signInEnded: { text: 'Login expired · Please run /login', mark: 'authentication_failed', status: 401, type: 'authentication_error' },
+  keyRefused: {
+    retries: { status: 401, error: 'authentication_failed' },
+    text: 'Invalid API key · Fix external API key',
+    mark: 'authentication_failed',
+    status: 401,
+    type: 'authentication_error',
+  },
+  noCredit: { text: 'Credit balance is too low', mark: 'billing_error', status: 400, type: 'invalid_request_error' },
+  // Copied, not seen: with an API key, Claude Code reports no usage limit, and tries again as for rateLimit.
+  usageLimit: { text: "You've hit your session limit · resets 3pm", mark: 'rate_limit', status: 429, type: 'rate_limit_error' },
+  rateLimit: {
+    retries: { status: 429, error: 'rate_limit' },
+    text: "API Error: Request rejected (429) · This request would exceed your account's rate limit. Please try again later.",
+    mark: 'rate_limit',
+    status: 429,
+    type: 'rate_limit_error',
+  },
+  // The stand-in's address followed, because Claude Code was told to use it instead of Anthropic's.
+  busy: {
+    retries: { status: 529, error: 'overloaded' },
+    text: 'API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment.',
+    mark: 'server_error',
+    status: 529,
+    type: 'overloaded_error',
+  },
+  tooLong: {
+    text: 'Prompt is too long · the request is ~210000 tokens (limit 200000) but this conversation is only ~292 tokens — the rest is system prompt, tool definitions, and attachment content. A single-exchange conversation cannot be compacted; reduce attached files/tools or start with less context.',
+    mark: 'invalid_request',
+    status: 400,
+    type: 'invalid_request_error',
+    reason: 'prompt_too_long',
+  },
+  cutOff: {
+    text: "API Error: Claude's response exceeded the 128000 output token maximum. To configure this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable.",
+    mark: 'max_output_tokens',
+    status: null,
+    apiError: 'max_output_tokens',
+  },
+};
+
+/** What Claude Code tells Claude, as if the user said it, each time a reply was cut at its length limit. */
+const GO_ON_AFTER_CUT =
+  'Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.';
+
+/** Claude Code carried on by itself this many times before it gave up. */
+const CUT_OFF_ROUNDS = 3;
+
+/** How Claude Code named the key it was given, in the line that says it is ready. A subscription has none. */
+const KEY_SOURCES: Readonly<Record<Scenario['signIn'], string>> = {
+  none: 'none',
+  subscription: 'none',
+  apiKey: 'ANTHROPIC_API_KEY',
+  apiKeyHelper: 'apiKeyHelper',
+  cloudProvider: 'none',
+  somethingNew: 'none',
+};
 
 /** A call that waits for its tool server. */
 interface OpenCall {
@@ -127,7 +210,8 @@ export function holdConversation(folder: string, given: readonly string[]): void
     const builtIn = valueOf('--tools')?.split(',') ?? [];
     const tools = scenario.tools ?? [...builtIn, ...(await toolServers).flatMap((server) => server.tools)];
     isReady = true;
-    print({ type: 'system', subtype: 'init', session_id: id, tools, mcp_servers: [], model: valueOf('--model'), slash_commands: [], skills: [] });
+    const apiKeySource = KEY_SOURCES[scenario.signIn];
+    print({ type: 'system', subtype: 'init', session_id: id, apiKeySource, tools, mcp_servers: [], model: valueOf('--model'), slash_commands: [], skills: [] });
     print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
     // With a picture, the real program took "/clear" for a command again. Which part it looks at isn't known, so here any does.
     const commands = (hasPicture ? texts : texts.slice(-1)).map((text) => /^\/(clear|compact|cost|init|model)\b/.exec(text)?.[0]);
@@ -173,12 +257,41 @@ export function holdConversation(folder: string, given: readonly string[]): void
     };
 
     let text = '';
+    const write = (piece: string) => {
+      if (text === '') {
+        printStream({ type: 'message_start', message: { type: 'message', role: 'assistant', content: [] } });
+        printStream({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+      }
+      text += piece;
+      printStream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: piece } });
+    };
     const finishText = (details = {}) => {
       if (text === '') return;
       printAssistant([{ type: 'text', text }], details);
       printStream({ type: 'content_block_stop', index: 0 });
       remember(`assistant: ${text}`);
       text = '';
+    };
+
+    let retries = 0;
+    /** Anthropic didn't answer as it should, so Claude Code waits a little, and asks again from the start. */
+    const retry = ({ status, error }: { readonly status: number; readonly error: string }) => {
+      if (text !== '') {
+        printStream({ type: 'content_block_stop', index: 0 });
+        printStream({ type: 'message_stop' });
+      }
+      text = '';
+      retries += 1;
+      const delay = Math.min(FIRST_RETRY_DELAY_MS * 2 ** (retries - 1), LONGEST_RETRY_DELAY_MS);
+      print({ type: 'system', subtype: 'api_retry', attempt: retries, max_retries: MAX_RETRIES, retry_delay_ms: delay, error_status: status, error, session_id: id });
+    };
+
+    /** Claude Code gives up. Its words also come as a reply of Claude's, but marked as an error, and the end is "success". */
+    const fail = ({ text: said, mark, status, type, apiError, reason = 'api_error' }: FailureLines) => {
+      save();
+      const api = { api_error_status: status, ...(type !== undefined && { api_error_type: type }), ...(apiError !== undefined && { api_error: apiError }) };
+      printAssistant([{ type: 'text', text: said }], { error: mark, is_api_error_message: true, ...api });
+      print({ type: 'result', subtype: 'success', is_error: true, stop_reason: 'stop_sequence', terminal_reason: reason, result: said, ...api, session_id: id });
     };
 
     for (const step of steps) {
@@ -192,19 +305,9 @@ export function holdConversation(folder: string, given: readonly string[]): void
         await new Promise((written) => process.stdout.write('', written));
         process.exit(3);
       } else if (step === 'retry') {
-        if (text !== '') {
-          printStream({ type: 'content_block_stop', index: 0 });
-          printStream({ type: 'message_stop' });
-        }
-        text = '';
-        print({ type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, retry_delay_ms: 500, error_status: 529, error: 'overloaded', session_id: id });
+        retry({ status: 529, error: 'overloaded' });
       } else if ('write' in step) {
-        if (text === '') {
-          printStream({ type: 'message_start', message: { type: 'message', role: 'assistant', content: [] } });
-          printStream({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
-        }
-        text += step.write;
-        printStream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: step.write } });
+        write(step.write);
       } else if ('search' in step) {
         finishText();
         search(step.search);
@@ -212,19 +315,36 @@ export function holdConversation(folder: string, given: readonly string[]): void
         finishText();
         const [result] = await callTools('call' in step ? [step.call] : step.calls);
         if ('call' in step && step.whenRefused !== undefined && result?.isError === true && result.text.startsWith('The user said no')) {
-          printStream({ type: 'message_start', message: { type: 'message', role: 'assistant', content: [] } });
-          printStream({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
-          text = step.whenRefused;
-          printStream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } });
+          write(step.whenRefused);
           break;
         }
       } else if ('print' in step) {
         process.stdout.write(step.isUnended === true ? step.print : `${step.print}\n`);
+      } else if ('error' in step) {
+        fail({ text: step.error, mark: step.mark ?? 'unknown', status: null });
+        return;
       } else {
-        save();
-        printAssistant([{ type: 'text', text: step.error }], { error: 'unknown', is_api_error_message: true });
-        // Really labelled "success".
-        print({ type: 'result', subtype: 'success', is_error: true, result: step.error, terminal_reason: 'api_error', session_id: id });
+        const lines = FAILURES[step.fail];
+        if (lines.retries) while (retries < MAX_RETRIES) retry(lines.retries);
+        if (step.fail === 'usageLimit') {
+          const resetsAt = step.resetsAt ?? Math.floor(Date.now() / 1000) + 3600;
+          const info = { status: 'rejected', resetsAt, rateLimitType: 'five_hour', utilization: 1 };
+          print({ type: 'rate_limit_event', rate_limit_info: info, uuid: randomUUID(), session_id: id });
+        }
+        if (step.fail === 'cutOff') {
+          // Each time, Claude goes on where it was cut off, and is cut off again.
+          for (let round = 0; round <= CUT_OFF_ROUNDS; round++) {
+            if (round > 0) {
+              print({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: GO_ON_AFTER_CUT }] }, isSynthetic: true, session_id: id });
+              remember(`user: ${GO_ON_AFTER_CUT}`);
+              print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
+            }
+            write(round === 0 ? 'A very long answer' : ' and on');
+            finishText();
+            finishMessage('max_tokens');
+          }
+        }
+        fail(lines);
         return;
       }
     }

@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { StepOutcomeSchema } from './session';
+import { MissingProgramSchema, StepOutcomeSchema } from './session';
 
 /**
  * The name Claude Code knows SidePiper's tools by, so they are called "mcp__sidepiper__read_file" and so on. Not
@@ -203,6 +203,8 @@ export const ToolResultSchema = z.strictObject({
   outcome: StepOutcomeSchema.optional(),
   /** Carried out or not, nobody knows what came of the call, because VS Code closed meanwhile. The step then says so. */
   interrupted: z.literal(true).optional(),
+  /** A command failed because this program isn't installed. A server from before refuses it, so then it goes without. */
+  missingProgram: MissingProgramSchema.optional(),
 });
 
 export type ToolResult = z.infer<typeof ToolResultSchema>;

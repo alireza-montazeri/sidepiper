@@ -19,9 +19,13 @@ export function shownEntries(): ShownEntry[] {
   return screen.queryAllByRole('article').map((entry) => {
     const labelledBy = entry.getAttribute('aria-labelledby');
     const label = entry.getAttribute('aria-label') ?? (labelledBy && document.getElementById(labelledBy)?.textContent) ?? '';
-    const text = [...entry.childNodes]
+    // What it says, without the names of its buttons.
+    const text = [...entry.cloneNode(true).childNodes]
       .filter((node) => !(node instanceof Element && node.id === labelledBy))
-      .map((node) => node.textContent)
+      .map((node) => {
+        if (node instanceof Element) for (const button of node.querySelectorAll('button')) button.remove();
+        return node instanceof HTMLButtonElement ? '' : node.textContent;
+      })
       .join('');
     return { label, text };
   });

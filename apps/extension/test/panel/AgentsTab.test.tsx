@@ -54,6 +54,22 @@ test('each Code conversation of this folder is a card, newest first, with its ti
   expect(news(), 'what the tab shows when it opens is not news').toEqual([]);
 });
 
+test('a failed task says on its card what happened, in the first sentence of the problem', async () => {
+  const server = await startScriptedServer();
+  const task = server.conversation([{ kind: 'user', text: 'Fix the footer' }], { mode: 'code', status: 'working' });
+  await openAgents(server);
+
+  task.end('failed', {
+    kind: 'error',
+    text: "Claude Code on the server isn't signed in, or its sign-in has ended. Ask whoever set up the server to sign it in again, then send your message again.",
+    actor: 'owner',
+    cause: 'signedOut',
+  });
+
+  await until(() => cards()[0]?.state !== 'Working');
+  expect(cards()).toEqual([{ title: 'Fix the footer', state: "Failed: Claude Code on the server isn't signed in, or its sign-in has ended." }]);
+});
+
 const PAUSE = /^Tasks pause while this computer is off or VS Code is closed, and go on when you open this folder again\.$/;
 
 test('the line at the top counts what is working, the tab says when tasks pause, and a task that ends shows it without being opened', async () => {
@@ -354,7 +370,7 @@ test('a stop that fails says so and what to do next, and Stop can be pressed aga
 
   const problem = await screen.findByRole('alert', { name: 'Problem' });
   await until(() => problem.textContent.includes("SidePiper couldn't stop Claude."));
-  expect(problem.textContent).toMatch(/Press Stop again\.$/);
+  expect(problem.textContent).toContain('Press Stop again.');
   const again = screen.getByRole('button', { name: 'Stop "Plan the menu"' });
   expect(again.textContent).toBe('Stop');
   await user.click(again);
