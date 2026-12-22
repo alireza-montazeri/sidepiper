@@ -51,10 +51,16 @@ export class Approvals {
     }
   }
 
-  /** Does nothing if the question is no longer there. Only a command remembers an answer for the rest of the conversation. */
+  /**
+   * Does nothing if the question is no longer there. Only a command remembers an answer for the rest of the conversation,
+   * so that answer to any other question is no answer at all: the panel never offers it, and a yes must be a yes.
+   */
   answer(id: string, decision: Decision): void {
     const question = this.find(id);
-    if (question) this.#close(question.conversation, decision);
+    if (!question) return;
+    const isCommand = question.kind === 'run' || question.kind === 'start';
+    if (decision === 'forConversation' && !isCommand) return;
+    this.#close(question.conversation, decision);
   }
 
   withdraw(conversation: string): void {

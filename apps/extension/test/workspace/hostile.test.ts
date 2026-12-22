@@ -400,6 +400,24 @@ test('"for this conversation" doesn\'t carry over to another conversation, anoth
   expect(await hostile.ran()).toEqual(['allowed', 'allowed']);
 }, 60_000);
 
+test('"for this conversation" is no answer to a question about a file: the question stays, and nothing changes', async () => {
+  const hostile = await openHostile();
+  const { control, server } = hostile;
+  const call = hostile.callOf('write_file', { path: '.vscode/settings.json', content: '{ "changed": true }' });
+  server.push(call);
+  const question = await hostile.question();
+
+  control.approvals.answer(question.id, 'forConversation');
+  await settle();
+
+  expect(control.approvals.of(hostile.conversation)?.id, 'still asked').toBe(question.id);
+  expect(hostile.resultsOf(call.callId)).toEqual([]);
+  await expect(readFile(join(hostile.folder, '.vscode', 'settings.json'))).rejects.toThrow();
+  control.approvals.answer(question.id, false);
+  await until(() => hostile.resultsOf(call.callId).length > 0);
+  expect(hostile.resultsOf(call.callId)).toMatchObject([{ outcome: 'declined' }]);
+}, 30_000);
+
 test('calls whose IDs aren\'t IDs, or whose arguments carry more than they should, change nothing and leave the connection working', async () => {
   const hostile = await openHostile();
   const user = answerEverything(hostile, true);
