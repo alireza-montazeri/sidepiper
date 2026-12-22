@@ -34,6 +34,8 @@ export interface ScriptedServer {
   waitingCalls: readonly ToolCallEvent[];
   /** Sends an event on every open event stream. */
   push(event: ServerEvent): void;
+  /** Sends this text on every open event stream as it is, so that a test can send what no honest server would. */
+  pushRaw(text: string): void;
   /** Ends every event stream, as a server that restarts does. */
   dropStreams(): void;
   /** What the server sends on every event stream while nothing happens, so that the extension knows it is still there. */
@@ -101,6 +103,9 @@ export async function startScriptedServer({ models = HEALTHY.models }: { readonl
     waitingCalls: [],
     push(event) {
       for (const stream of streams) write(stream, event);
+    },
+    pushRaw(text) {
+      for (const stream of streams) stream.write(text);
     },
     dropStreams() {
       for (const stream of streams) stream.destroy();

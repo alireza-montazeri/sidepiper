@@ -60,6 +60,8 @@ export async function openCalls(files: Files) {
   return {
     server,
     folder,
+    /** The folder around the project, where a test can put files beside it. VS Code's storage for the window is in it too. */
+    around,
     /** What Claude changed, and what was there before. */
     changes,
     /** As when the user closes the folder, or takes the trust in it away. */
