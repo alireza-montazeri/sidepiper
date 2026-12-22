@@ -23,6 +23,8 @@ export interface Kept {
   server: Credentials | null;
   chat: KeptTab;
   code: KeptTab;
+  /** The conversation is the one made for a first message of the Agents tab that the server hasn't accepted yet. */
+  agents: KeptTab;
   openRequests: SavedRequests | null;
   /** The model chosen last, in any folder. */
   lastModel: string | null;
@@ -53,6 +55,8 @@ export interface RunningSidePiper {
   choice: string | null;
   /** Every change that VS Code was asked to show, oldest first. */
   readonly views: ShownChange[];
+  /** The number on SidePiper's icon. */
+  readonly waiting: number;
   /** Stops this one, and starts SidePiper again with what it kept, as after a restart of VS Code. */
   restart(): Promise<RunningSidePiper>;
 }
@@ -63,14 +67,15 @@ export interface RunningSidePiper {
  */
 export async function openSidePiper(
   server: { readonly url: string; readonly key: string },
-  { remembered, rememberedCode, lastModel = null, folder }: OpenOptions = {},
+  { remembered, rememberedCode, lastModel = null, folder, asked = [] }: OpenOptions = {},
 ) {
   const lastUsed = (id: string | undefined) => (id === undefined ? null : { server: server.url, id });
   const kept: Kept = {
     server: { address: server.url, key: server.key },
     chat: { conversation: lastUsed(remembered), drafts: {} },
     code: { conversation: lastUsed(rememberedCode), drafts: {} },
-    openRequests: null,
+    agents: { conversation: null, drafts: {} },
+    openRequests: asked.length === 0 ? null : { server: server.url, conversations: [...asked] },
     lastModel,
     storage: await temporaryFolder(),
   };
@@ -83,6 +88,8 @@ interface OpenOptions {
   readonly rememberedCode?: string;
   readonly lastModel?: string | null;
   readonly folder?: ProjectFolder;
+  /** Code conversations in which the user had asked for something before VS Code started, and Claude wasn't done. */
+  readonly asked?: readonly string[];
 }
 
 async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder' }): Promise<RunningSidePiper> {
@@ -93,6 +100,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
   const asked: Question[] = [];
   const choices: Choice[] = [];
   const views: ShownChange[] = [];
+  let waiting = 0;
   const listeners = new Set<() => void>();
   const sidePiper = new SidePiper({
     project: { id: 'project-one', name: null },
@@ -118,7 +126,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
         return { dispose: () => listeners.delete(listener) };
       },
     },
-    kept: { chat: keeping(kept.chat), code: keeping(kept.code) },
+    kept: { chat: keeping(kept.chat), code: keeping(kept.code), agents: keeping(kept.agents) },
     openRequests: {
       load: () => kept.openRequests,
       save(requests) {
@@ -162,7 +170,9 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
       });
     },
     showChange: (change) => views.push(change),
-    showWaiting: () => undefined,
+    showWaiting: (count) => {
+      waiting = count;
+    },
     tellWaiting: () => undefined,
   });
   fakeVsCode.deliver = (message) => {
@@ -192,6 +202,9 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     views,
     unsaved: [],
     asksAlways: false,
+    get waiting() {
+      return waiting;
+    },
     async restart() {
       await stop();
       return start(kept, folder);

@@ -280,6 +280,50 @@ test('undo names files that someone else changed or is typing in. What can\'t be
   expect(await readFile(join(folder, 'index.html'), 'utf8')).toBe('a\nb\nc\n');
 });
 
+test('undo names each other conversation that changed the same file, and says whether its changes are lost or stay', async () => {
+  const user = userEvent.setup();
+  const folder = await temporaryFolder();
+  await addFiles(folder, { 'index.html': 'one\n' });
+  const server = await startScriptedServer();
+  const menu = server.conversation([{ kind: 'user', text: 'Plan the menu' }], { mode: 'code', title: 'Plan the menu', status: 'working', created: 1 });
+  const footer = server.conversation([{ kind: 'user', text: 'Fix the footer' }], { mode: 'code', title: 'Fix the footer', status: 'working', created: 2 });
+  const running = await openSidePiper(server, { folder: { status: 'ready', path: folder }, rememberedCode: menu.id, asked: [menu.id, footer.id] });
+  render(<Conversation mode="code" />);
+  await server.answerLoad(menu);
+  await untilSame(menu);
+  for (const [conversation, from, to] of [[menu, 'one', 'two'], [footer, 'two', 'three']] as const) {
+    server.push({ type: 'tool_call', sessionId: conversation.id, callId: randomUUID(), tool: 'edit_file', args: { path: 'index.html', old_text: from, new_text: to } });
+    const result = await server.next('POST', '/v1/tool-results');
+    expect(result.body).toMatchObject({ outcome: 'changed' });
+    result.answer(200, {});
+  }
+  for (const conversation of [menu, footer]) conversation.end();
+  const undoReady = () => {
+    const undo = screen.queryByRole('button', { name: 'Undo all' });
+    return undo !== null && undo.getAttribute('aria-disabled') !== 'true';
+  };
+  await until(undoReady);
+
+  await user.click(button('Undo all'));
+  await until(() => running.choices.length === 1);
+  expect(running.choices[0]).toMatchObject({
+    detail: expect.stringContaining('The conversation "Fix the footer" also changed index.html after this one did. If you undo it too, those changes are lost for good.') as string,
+    actions: ['Undo everything'],
+  });
+  expect(running.choices[0]?.detail).not.toMatch(/you or another program/i);
+
+  running.sidePiper.receive({ type: 'openTask', id: footer.id });
+  await server.answerLoad(footer);
+  await untilSame(footer);
+  await until(undoReady);
+  await user.click(button('Undo all'));
+  await until(() => running.choices.length === 2);
+  expect(running.choices[1]).toMatchObject({
+    detail: expect.stringContaining('The conversation "Plan the menu" changed index.html before this one did. Those changes stay.') as string,
+    actions: ['Undo all'],
+  });
+});
+
 test('Keep all empties the list and changes no file, and the changes are still there after a restart until then', async () => {
   const { user, running, finish, folder, server, conversation, panel } = await withChanges();
   await finish();

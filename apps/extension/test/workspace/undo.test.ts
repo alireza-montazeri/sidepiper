@@ -9,6 +9,12 @@ import { isRoot, linkFolder, openProject } from './support/project';
 const PICTURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe, 0x00]);
 const saved = () => false;
 
+/** What contentsOf says of a folder with these files. */
+async function contentsOfFiles(files: Record<string, string>): Promise<Record<string, string>> {
+  const { root } = await openChanges(files);
+  return contentsOf(root);
+}
+
 test('undo brings back the exact project from before: changed, created and deleted files, and folders', async () => {
   const { changes, root, storage, conversation } = await openChanges({
     'index.html': '\uFEFFone\r\ntwo\n', 'old/notes.txt': 'notes', 'old/photo.png': PICTURE, 'kept.txt': 'kept', 'odd name é.txt': 'one',
@@ -107,6 +113,140 @@ test('a file that another conversation changed since counts as changed by someon
   await change(changes, { root, conversation: randomUUID(), path: 'a.txt', after: 'three' });
 
   expect((await changes.reviewUndo(conversation, { hasUnsavedChanges: saved })).changed).toMatchObject([{ path: 'a.txt' }]);
+});
+
+test('three conversations that change files by turns each have their own record, and undo of one takes back its own files only', async () => {
+  const { changes, root, storage } = await openChanges({ 'a.txt': 'one', 'b.txt': 'one', 'c.txt': 'one' });
+  const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
+  await change(changes, { root, conversation: first, path: 'a.txt', after: 'first' });
+  await change(changes, { root, conversation: second, path: 'b.txt', after: 'second' });
+  await change(changes, { root, conversation: third, path: 'c.txt', after: null });
+  await change(changes, { root, conversation: first, path: 'a.txt', after: 'first again' });
+  await change(changes, { root, conversation: second, path: 'new.txt', after: 'second' });
+  await change(changes, { root, conversation: third, path: 'more.txt', after: 'third' });
+
+  const again = await Changes.open(storage);
+  const listed = () => [first, second, third].map((conversation) => again.list(conversation).map(({ path }) => path).sort());
+  expect(listed()).toEqual([['a.txt'], ['b.txt', 'new.txt'], ['c.txt', 'more.txt']]);
+  await again.undo(second, { hasUnsavedChanges: saved });
+
+  expect(listed()).toEqual([['a.txt'], [], ['c.txt', 'more.txt']]);
+  expect(await contentsOf(root)).toEqual(await contentsOfFiles({ 'a.txt': 'first again', 'b.txt': 'one', 'more.txt': 'third' }));
+});
+
+/** A project with one file, which conversations change in turn. */
+async function sharedFile() {
+  const opened = await openChanges({ 'a.txt': 'original' });
+  const { changes, root } = opened;
+  const [first, second] = [randomUUID(), randomUUID()];
+  const by = (conversation: string, after: string | null, record = changes) => change(record, { root, conversation, path: 'a.txt', after });
+  const now = () => readFile(join(root, 'a.txt'), 'utf8').catch(() => null);
+  const review = (conversation: string, record = changes) => record.reviewUndo(conversation, { hasUnsavedChanges: saved });
+  return { ...opened, first, second, by, now, review };
+}
+
+test('A, then B: undoing A says that B changed the file after A did, so B\'s change would be lost', async () => {
+  const { first, second, by, review } = await sharedFile();
+  await by(first, 'by A');
+  await by(second, 'by B');
+
+  expect(await review(first)).toEqual({ changed: [expect.objectContaining({ path: 'a.txt', by: [second], bySomeoneElse: false })], unsaved: [], earlier: [] });
+});
+
+test('A, then B, then A again: undoing A says so too, also across restarts, although the file holds what A wrote last', async () => {
+  const { storage, first, second, by, review } = await sharedFile();
+  await by(first, 'by A');
+  await by(second, 'by B');
+  const restarted = await Changes.open(storage);
+  await by(first, 'by A again', restarted);
+
+  for (const record of [restarted, await Changes.open(storage)]) {
+    expect(await review(first, record)).toMatchObject({ changed: [{ path: 'a.txt', by: [second], bySomeoneElse: false }], earlier: [] });
+  }
+});
+
+test('A, then B: undoing B needs no choice, and says that A changed the file before B did, so A\'s change stays', async () => {
+  const { first, second, by, review } = await sharedFile();
+  await by(first, 'by A');
+  await by(second, 'by B');
+  await by(second, 'by B again');
+
+  expect(await review(second)).toEqual({ changed: [], unsaved: [], earlier: [{ path: 'a.txt', by: [first] }] });
+});
+
+test('a change by A after the user put back what A wrote before B still counts as later than B\'s', async () => {
+  const { root, first, second, by, review } = await sharedFile();
+  await by(first, 'by A');
+  await by(second, 'by B');
+  await writeFile(join(root, 'a.txt'), 'by A');
+  await by(first, 'by A again');
+
+  expect(await review(second)).toMatchObject({ changed: [{ by: [first], bySomeoneElse: true }], earlier: [] });
+});
+
+test('undoing A first leaves the file to B, and then undoing B brings back A\'s version, which A still lists', async () => {
+  const { changes, first, second, by, now, review } = await sharedFile();
+  await by(first, 'by A');
+  await by(second, 'by B');
+
+  await changes.undo(first, { hasUnsavedChanges: saved });
+  expect(await now()).toBe('by B');
+  expect(changes.list(first)).toEqual([expect.objectContaining({ path: 'a.txt', problem: expect.stringMatching(/also changed in another conversation.*left as it is.*Undo everything/is) as string })]);
+  expect((await review(second)).earlier).toEqual([{ path: 'a.txt', by: [first] }]);
+  await changes.undo(second, { hasUnsavedChanges: saved });
+
+  expect(await now()).toBe('by A');
+  expect(await review(first)).toEqual({ changed: [], unsaved: [], earlier: [] });
+});
+
+test('undoing B first brings back A\'s version, and then undoing A needs no warning', async () => {
+  const { changes, first, second, by, now, review } = await sharedFile();
+  await by(first, 'by A');
+  await by(second, 'by B');
+
+  await changes.undo(second, { hasUnsavedChanges: saved });
+  expect(await now()).toBe('by A');
+  expect(await review(first)).toEqual({ changed: [], unsaved: [], earlier: [] });
+  await changes.undo(first, { hasUnsavedChanges: saved });
+
+  expect(await now()).toBe('original');
+});
+
+test('a conversation whose changes were kept, which is also what deleting it does, is named no more', async () => {
+  const { changes, first, second, by, review } = await sharedFile();
+  await by(first, 'by A');
+  await by(second, 'by B');
+
+  await changes.keep(second);
+
+  expect((await review(first)).changed).toMatchObject([{ path: 'a.txt', by: [], bySomeoneElse: true }]);
+});
+
+test('a change that a command or the user made counts as someone else\'s, next to the conversations that changed the file too', async () => {
+  const { root, first, second, by, review } = await sharedFile();
+  await by(first, 'by A');
+  await writeFile(join(root, 'a.txt'), 'by a command');
+  expect((await review(first)).changed).toMatchObject([{ by: [], bySomeoneElse: true }]);
+
+  await by(second, 'by B');
+  expect((await review(first)).changed, 'before B').toMatchObject([{ by: [second], bySomeoneElse: true }]);
+  await by(first, 'by A again');
+  expect((await review(first)).changed, 'between').toMatchObject([{ by: [second], bySomeoneElse: true }]);
+});
+
+test('a record from before the order was kept names no conversation, and says that someone else changed the file, as before', async () => {
+  const { storage, first, second, by, review } = await sharedFile();
+  await by(first, 'by A');
+  const file = join(storage, first, 'record.json');
+  const written = JSON.parse(await readFile(file, 'utf8')) as { files: Record<string, unknown>[] };
+  // As Task 9 wrote it.
+  await writeFile(file, JSON.stringify({ ...written, files: written.files.map((entry) => ({ ...entry, turns: undefined })) }));
+  const again = await Changes.open(storage);
+  await by(second, 'by B', again);
+  await by(first, 'by A again', again);
+
+  expect(await review(first, again)).toMatchObject({ changed: [{ path: 'a.txt', by: [], bySomeoneElse: true }], earlier: [] });
+  expect(await review(second, again)).toMatchObject({ earlier: [] });
 });
 
 test('a folder that was swapped for a link leads undo nowhere else, and the other files are undone', async () => {

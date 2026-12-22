@@ -57,7 +57,8 @@ export function ApprovalCard({ approval, onGone }: ApprovalCardProps) {
   }, []);
 
   return (
-    <section className="approval" aria-labelledby={titleId} ref={card}>
+    // Focusable only by the panel itself, so that Review can lead to the question without leading to a button on it.
+    <section className="approval" aria-labelledby={titleId} ref={card} tabIndex={-1}>
       <h2 id={titleId}>{WANTS[approval.kind]}</h2>
       {isCommand(approval) ? <CommandQuestion approval={approval} answer={answer} /> : <FileQuestion approval={approval} answer={answer} />}
     </section>

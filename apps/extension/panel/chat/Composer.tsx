@@ -1,6 +1,6 @@
-import { MAX_TEXT_BYTES, type SessionMode } from '@sidepiper/protocol';
+import { MAX_TEXT_BYTES } from '@sidepiper/protocol';
 import { useId, useRef, useState } from 'react';
-import type { ChatView, DraftFile, DraftView, Problem } from '../../src/panel/messages';
+import type { Box, ChatView, DraftFile, DraftView, Problem } from '../../src/panel/messages';
 import { blockedReason } from '../../src/workspace/blockedFiles';
 import { tell } from '../host';
 import { ErrorIcon } from '../shared/icons';
@@ -18,9 +18,12 @@ const TOO_LONG: Problem = {
 
 const LABELS = { send: 'Send', sending: 'Sending…', stop: 'Stop', stopping: 'Stopping…' };
 
+/** What a message box needs to know of its conversation. The Agents tab's box always starts a new one. */
+export type ComposerChat = Pick<ChatView, 'conversation' | 'send' | 'isStopping' | 'models' | 'model' | 'unofferedModel'>;
+
 interface ComposerProps {
-  readonly mode: SessionMode;
-  readonly chat: ChatView;
+  readonly mode: Box;
+  readonly chat: ComposerChat;
   /** Of the open conversation. Give the Composer its key, so that another conversation gets a Composer of its own. */
   readonly draft: DraftView;
   readonly isConnected: boolean;
@@ -191,7 +194,7 @@ export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerPro
           onClick={(event) => {
             if (action === 'send') send();
             // Stop takes the place of Send at once, so the second click of a double click on Send lands here.
-            else if (action === 'stop' && event.detail < 2) tell({ type: 'stop', mode });
+            else if (action === 'stop' && event.detail < 2 && mode !== 'agents') tell({ type: 'stop', mode });
           }}
         >
           {LABELS[action]}
@@ -238,8 +241,8 @@ function SecretsWarning({ files }: { readonly files: readonly DraftFile[] }) {
 }
 
 interface ModelPickerProps {
-  readonly mode: SessionMode;
-  readonly chat: ChatView;
+  readonly mode: Box;
+  readonly chat: ComposerChat;
   readonly draftKey: string;
   readonly isSending: boolean;
 }

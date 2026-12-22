@@ -41,6 +41,17 @@ export interface ModifiedFile {
 export interface AlsoChanged extends FileInProject {
   /** A hash, or null if it was gone. */
   readonly now: string | null;
+  /** Other conversations that changed it after this one first did, oldest first. Undoing it loses their changes. */
+  readonly by: readonly string[];
+  /** The user, a program or a command changed it too. Also true when the record can't tell who did. */
+  readonly bySomeoneElse: boolean;
+}
+
+/** A file that other conversations changed before this one first did. Undoing it leaves their changes. */
+export interface ChangedEarlier {
+  readonly path: string;
+  /** Oldest first. */
+  readonly by: readonly string[];
 }
 
 /** What the user should know before an undo. */
@@ -49,6 +60,7 @@ export interface UndoReview {
   readonly changed: readonly AlsoChanged[];
   /** Open in VS Code with changes that aren't saved. They are left as they are in any case. */
   readonly unsaved: readonly string[];
+  readonly earlier: readonly ChangedEarlier[];
 }
 
 export interface ReviewOptions {
@@ -61,6 +73,15 @@ export interface UndoOptions extends ReviewOptions {
   readonly alsoChanged?: readonly AlsoChanged[];
 }
 
+/** Changes by one conversation to one file that nobody else changed in between, as hashes. Null stands for no file. */
+const TurnSchema = z.object({
+  /** Counts up with every change in this window, whichever conversation makes it. */
+  at: z.int().nonnegative(),
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+});
+type Turn = z.infer<typeof TurnSchema>;
+
 const EntrySchema = z.object({
   /** Also names the file with the original. */
   id: z.uuid(),
@@ -71,8 +92,13 @@ const EntrySchema = z.object({
   /** What Claude left, as a hash. Null if it deleted the file. */
   after: z.string().nullable(),
   lines: z.union([z.object({ added: z.int(), removed: z.int() }), z.enum(['endings', 'notText', 'tooLarge'])]),
-  /** Someone else changed it too, between two changes by Claude. */
+  /** Someone else changed it too, between two changes by Claude. Still written, for the extension before the turns. */
   isMixed: z.boolean(),
+  /**
+   * Oldest first, so that undo can name the other conversations that changed the file. Missing from a record written
+   * before, and from an entry that started there, since its earlier changes can't be placed among the others.
+   */
+  turns: z.array(TurnSchema).optional(),
 });
 type Entry = z.infer<typeof EntrySchema>;
 
@@ -125,6 +151,8 @@ export class Changes {
   readonly #undone = new Set<string>();
   /** The end of the change being made, if there is one. */
   #last: Promise<unknown> = Promise.resolve();
+  /** When the last change was made, as Turn counts. */
+  #lastAt = 0;
 
   private constructor(storage: string) {
     this.#storage = storage;
@@ -188,12 +216,17 @@ export class Changes {
     const { conversation, call, root, path, before, after, newFolders, check } = change;
     const known = this.#find(conversation, change);
     const hashBefore = before && hashOf(before.bytes);
+    const hashAfter = after && hashOf(after);
+    this.#lastAt += 1;
+    const turn = { at: this.#lastAt, before: hashBefore, after: hashAfter };
+    const isLastToChange = this.#othersOf(conversation, change).every(({ turns }) => (turns?.at(-1)?.at ?? 0) < (known?.turns?.at(-1)?.at ?? 0));
     const entry: Entry = {
-      ...(known ?? { id: randomUUID(), root, path, original: before && { hash: hashOf(before.bytes), mode: before.mode } }),
-      after: after && hashOf(after),
+      ...(known ?? { id: randomUUID(), root, path, original: before && { hash: hashOf(before.bytes), mode: before.mode }, turns: [] }),
+      after: hashAfter,
       lines: { added: 0, removed: 0 },
       isMixed: known !== undefined && (known.isMixed || known.after !== hashBefore),
     };
+    if (entry.turns) entry.turns = withTurn(entry.turns, turn, isLastToChange);
     const outcome = after === null ? 'deleted' : before === null ? 'created' : 'changed';
     const folders = newFolders.map((folder) => ({ root, path: folder }));
     const record = this.#record(conversation);
@@ -230,14 +263,42 @@ export class Changes {
   async reviewUndo(conversation: string, { hasUnsavedChanges }: ReviewOptions): Promise<UndoReview> {
     const changed: AlsoChanged[] = [];
     const unsaved: string[] = [];
+    const earlier: ChangedEarlier[] = [];
     for (const entry of inOrder(this.#record(conversation).files)) {
       const { root, path, isMixed, after } = entry;
       const file = placeOf(root, path);
       const now = await hashNow(file).catch(() => null);
-      if (hasUnsavedChanges(file)) unsaved.push(path);
-      else if (!isAsBefore(entry, now) && (isMixed || now !== after)) changed.push({ root, path, now });
+      if (hasUnsavedChanges(file)) {
+        unsaved.push(path);
+        continue;
+      }
+      if (isAsBefore(entry, now)) continue;
+      const order = this.#orderOf(conversation, entry, now);
+      if (isMixed || now !== after) changed.push({ root, path, now, by: order?.later ?? [], bySomeoneElse: order?.bySomeoneElse ?? true });
+      if (order && order.earlier.length > 0) earlier.push({ path, by: order.earlier });
     }
-    return { changed, unsaved };
+    return { changed, unsaved, earlier };
+  }
+
+  /** The other conversations that changed this file too, and whether anyone else did. Null if a record can't tell. */
+  #orderOf(conversation: string, entry: Entry, now: string | null): { later: string[]; earlier: string[]; bySomeoneElse: boolean } | null {
+    const entries = [{ conversation, turns: entry.turns }, ...this.#othersOf(conversation, entry)];
+    if (entries.some(({ turns }) => turns === undefined)) return null;
+    const all = entries.flatMap(({ conversation: by, turns = [] }) => turns.map((turn) => ({ ...turn, by }))).sort((a, b) => a.at - b.at);
+    const first = all.findIndex(({ by }) => by === conversation);
+    const since = all.slice(Math.max(first, 0));
+    const later = unique(since.flatMap(({ by }) => (by === conversation ? [] : [by])));
+    const earlier = unique(all.slice(0, Math.max(first, 0)).map(({ by }) => by)).filter((by) => !later.includes(by));
+    const isBroken = since.some((turn, index) => index > 0 && turn.before !== since[index - 1]?.after);
+    return { later, earlier, bySomeoneElse: isBroken || since.at(-1)?.after !== now };
+  }
+
+  /** What every other conversation noted about this file. */
+  #othersOf(conversation: string, file: FileInProject): { conversation: string; turns: readonly Turn[] | undefined }[] {
+    return this.conversations.flatMap((other) => {
+      const found = other === conversation ? undefined : this.#find(other, file);
+      return found ? [{ conversation: other, turns: found.turns }] : [];
+    });
   }
 
   /**
@@ -285,7 +346,9 @@ export class Changes {
     if (isAsBefore(entry, now)) return;
     const isAgreed = alsoChanged.some((other) => fileKey(other.root) === fileKey(root) && other.path === path && other.now === now);
     if ((isMixed || now !== after) && !isAgreed) {
-      throw new NotUndone('It was also changed by you or another program, so it was left as it is. To lose those changes too, undo again and choose "Undo everything".');
+      const order = this.#orderOf(conversation, entry, now);
+      const who = order && order.later.length > 0 ? (order.bySomeoneElse ? 'in another conversation, and by you or another program' : 'in another conversation') : 'by you or another program';
+      throw new NotUndone(`It was also changed ${who}, so it was left as it is. To lose those changes too, undo again and choose "Undo everything".`);
     }
     if (now !== null && !(await mayWrite(file))) throw new NotUndone(`It is read-only. Allow changes to it, ${TRY_AGAIN}.`);
     const check = async () => {
@@ -335,6 +398,9 @@ export class Changes {
     const isDamaged = names.some((name) => name.startsWith(DAMAGED));
     const { data } = RecordSchema.safeParse(names.includes(RECORD) ? parseJson(await readFile(join(folder, RECORD), 'utf8').catch(() => '')) : EMPTY);
     this.#known.set(conversation, { record: data ?? EMPTY, isDamaged: isDamaged || !data, isInTheWay: !data });
+    for (const { turns = [] } of [...(data?.files ?? []), ...(data?.pending ? [data.pending.entry] : [])]) {
+      for (const { at } of turns) this.#lastAt = Math.max(this.#lastAt, at);
+    }
     if (data) await this.#settle(conversation, data.pending ? await afterCrash(data, data.pending) : data);
   }
 
@@ -419,6 +485,17 @@ async function hashNow(file: string): Promise<string | null> {
 /** Whether nothing is left to undo, as when the user has already brought the file back. */
 function isAsBefore({ original }: Entry, now: string | null): boolean {
   return (original?.hash ?? null) === now;
+}
+
+/** A change right after this conversation's last one, of what it left, only moves where that one ended. */
+function withTurn(turns: readonly Turn[], turn: Turn, isLastToChange: boolean): Turn[] {
+  const last = turns.at(-1);
+  if (last && isLastToChange && last.after === turn.before) return [...turns.slice(0, -1), { ...last, after: turn.after }];
+  return [...turns, turn];
+}
+
+function unique(values: readonly string[]): string[] {
+  return [...new Set(values)];
 }
 
 function inOrder(files: readonly Entry[]): Entry[] {

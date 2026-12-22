@@ -29,6 +29,8 @@ export interface ChangesControlOptions {
   readonly isBusy: (conversation: string) => boolean;
   /** Whether a command or an app has run in this conversation. Undo doesn't cover what it did. */
   readonly commandsRan: (conversation: string) => boolean;
+  /** Empty if it has none yet, null if the server doesn't list it. */
+  readonly titleOf: (conversation: string) => string | null;
   /** Settles with the action the user chose, or null if they cancelled. */
   readonly choose: (question: Choice) => Promise<string | null>;
   readonly showChange: (change: ShownChange) => void;
@@ -125,13 +127,13 @@ export class ChangesControl {
 
   /** Asks first, naming the files that someone else changed too. */
   async undo(conversation: string): Promise<void> {
-    const { changes, hasUnsavedChanges, isBusy, commandsRan, choose, onChange } = this.#options;
+    const { changes, hasUnsavedChanges, isBusy, commandsRan, titleOf, choose, onChange } = this.#options;
     const count = changes.list(conversation).length;
     if (this.#isUndoing || isBusy(conversation) || count === 0) return;
     this.#isUndoing = true;
     try {
       const review = await changes.reviewUndo(conversation, { hasUnsavedChanges });
-      const choice = await choose(questionAbout(count, review, commandsRan(conversation)));
+      const choice = await choose(questionAbout(count, review, commandsRan(conversation), titleOf));
       // The user may have sent a message since, in spite of the question.
       if (choice === null || isBusy(conversation)) return;
       await changes.undo(conversation, { hasUnsavedChanges, alsoChanged: choice === UNDO_EVERYTHING ? review.changed : [] });
@@ -144,12 +146,18 @@ export class ChangesControl {
   }
 }
 
-function questionAbout(count: number, { changed, unsaved }: UndoReview, commandsRan: boolean): Choice {
+function questionAbout(count: number, { changed, unsaved, earlier }: UndoReview, commandsRan: boolean, titleOf: (conversation: string) => string | null): Choice {
   const detail = ['Files go back to exactly how they were before Claude changed them. Files that Claude created are deleted.'];
   if (commandsRan) detail.push("A command that ran in this conversation may be why a file changed afterwards. Undo doesn't cover what commands did.");
-  if (changed.length > 0) {
-    const them = changed.length === 1 ? 'it' : 'them';
-    detail.push(`You or another program also changed ${listed(changed.map(({ path }) => path))}. If you undo ${them} too, those changes are lost for good.`);
+  for (const [conversation, paths] of byConversation(changed)) {
+    detail.push(`${nameOf(titleOf(conversation))} also changed ${listed(paths)} after this one did. If you undo ${itOrThem(paths)} too, those changes are lost for good.`);
+  }
+  const bySomeoneElse = changed.filter((file) => file.bySomeoneElse).map(({ path }) => path);
+  if (bySomeoneElse.length > 0) {
+    detail.push(`You or another program also changed ${listed(bySomeoneElse)}. If you undo ${itOrThem(bySomeoneElse)} too, those changes are lost for good.`);
+  }
+  for (const [conversation, paths] of byConversation(earlier)) {
+    detail.push(`${nameOf(titleOf(conversation))} changed ${listed(paths)} before this one did. Those changes stay.`);
   }
   if (unsaved.length > 0) {
     detail.push(`${listed(unsaved)} ${unsaved.length === 1 ? 'has' : 'have'} changes that aren't saved, and will be left as ${unsaved.length === 1 ? 'it is' : 'they are'}. Save first if you want to undo that too.`);
@@ -160,6 +168,22 @@ function questionAbout(count: number, { changed, unsaved }: UndoReview, commands
     detail: detail.join('\n\n'),
     actions: changed.length === 0 ? [UNDO_ALL] : hasRest ? [UNDO_REST, UNDO_EVERYTHING] : [UNDO_EVERYTHING],
   };
+}
+
+/** Each other conversation, oldest change first, with the files it changed too. */
+function byConversation(files: readonly { readonly path: string; readonly by: readonly string[] }[]): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  for (const { path, by } of files) for (const conversation of by) found.set(conversation, [...(found.get(conversation) ?? []), path]);
+  return found;
+}
+
+function nameOf(title: string | null): string {
+  if (title === null) return 'Another conversation';
+  return title === '' ? 'An untitled conversation' : `The conversation "${visible(title)}"`;
+}
+
+function itOrThem(paths: readonly string[]): string {
+  return paths.length === 1 ? 'it' : 'them';
 }
 
 function listed(paths: readonly string[]): string {

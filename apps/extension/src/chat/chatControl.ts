@@ -195,6 +195,19 @@ export class ChatControl {
     return this.#listed?.get(id) ?? null;
   }
 
+  /** A conversation of this tab that started elsewhere in this window. News of it that came already is kept if it is newer. */
+  learn(session: SessionSummary): void {
+    const known = this.#listed?.get(session.id);
+    if (!this.#listed || !this.#isOfThisTab(session) || (known && known.updated > session.updated)) return;
+    this.#listed.set(session.id, session);
+    this.#options.onChange();
+  }
+
+  /** Every conversation of this tab, also those in which nothing was sent. Null until the server has said which there are. */
+  get sessions(): SessionSummary[] | null {
+    return this.#listed && [...this.#listed.values()];
+  }
+
   /** Null until the open conversation has been loaded. */
   get entries(): { readonly conversationId: string; readonly entries: readonly HistoryItem[] } | null {
     const shown = this.#shown;

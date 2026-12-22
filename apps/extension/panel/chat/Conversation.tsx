@@ -2,6 +2,7 @@ import type { HistoryItem, SessionMode } from '@sidepiper/protocol';
 import { useDeferredValue, useEffect, useId, useRef, useState } from 'react';
 import * as z from 'zod';
 import type { DraftView, PanelState } from '../../src/panel/messages';
+import type { OpenAt } from '../agents/AgentsTab';
 import { AppCard } from '../code/AppCard';
 import { announcementOf, ApprovalCard } from '../code/ApprovalCard';
 import { FolderNeeded } from '../code/FolderNeeded';
@@ -31,26 +32,36 @@ type Drawn = z.infer<typeof DrawnSchema>;
 /** Until the extension has said otherwise. It always does with its first message. */
 const NO_DRAFT: DraftView = { key: 'new', text: '', textRevision: 0, files: [], lostFiles: [] };
 
+/** A conversation that the user chose somewhere else, and where the keyboard goes once it shows. */
+export interface Opening {
+  readonly id: string;
+  readonly at: OpenAt;
+}
+
 interface ConversationProps {
   /** The Chat or the Code tab. Each has conversations of its own. */
   readonly mode?: SessionMode;
   /** False while another tab is in front. The conversation stays drawn then, but can't be measured or scrolled. */
   readonly isShown?: boolean;
+  readonly opening?: Opening | null;
+  /** The conversation chosen somewhere else shows now, with the keyboard where it was meant to go. */
+  readonly onOpened?: () => void;
 }
 
 /** One conversation. Everything in it comes from the extension, which keeps it while the panel is hidden. */
-export function Conversation({ mode = 'chat', isShown = true }: ConversationProps) {
+export function Conversation({ mode = 'chat', isShown = true, opening = null, onOpened }: ConversationProps) {
   const { state, [mode]: tab } = usePanel();
   if (!state) return null;
   if (mode === 'code' && state.folder !== 'ready') return <FolderNeeded why={state.folder} />;
-  return <Shown {...tab} mode={mode} state={state} isShown={isShown} />;
+  return <Shown {...tab} mode={mode} state={state} isShown={isShown} opening={opening} onOpened={onOpened} />;
 }
 
-interface ShownProps extends TabSnapshot, Required<ConversationProps> {
+interface ShownProps extends TabSnapshot, Required<Omit<ConversationProps, 'onOpened'>> {
   readonly state: PanelState;
+  readonly onOpened: (() => void) | undefined;
 }
 
-function Shown({ mode, state: { [mode]: chat, connection, work }, entries, announcements, draft, isShown }: ShownProps) {
+function Shown({ mode, state: { [mode]: chat, connection, work }, entries, announcements, draft, isShown, opening, onOpened }: ShownProps) {
   const { conversation, notice } = chat;
   const { approval, modified, apps } = mode === 'code' ? work : { approval: null, modified: null, apps: [] };
   const [isListOpen, setListOpen] = useState(() => loadDraft(`${mode}.list`) === true);
@@ -81,6 +92,21 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
 
   /** Where the user goes on, so that the keyboard isn't nowhere. */
   const goToMessageBox = () => frame.current?.querySelector<HTMLElement>('.composer textarea')?.focus();
+
+  const isOpened = opening !== null && isShown && conversation?.id === opening.id && items !== null;
+  useEffect(() => {
+    if (!isOpened) return;
+    if (isListOpen) {
+      // The conversation is hidden behind the list, and the keyboard can't go there.
+      toggleList(false);
+      return;
+    }
+    // Onto the question itself, not onto one of its buttons, so that a key pressed once more answers nothing.
+    const question = opening.at === 'question' ? frame.current?.querySelector<HTMLElement>('.work .approval') : null;
+    if (question) question.focus();
+    else goToMessageBox();
+    onOpened?.();
+  });
 
   const showEarlier = () => {
     keepPlace();
