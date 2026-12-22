@@ -62,18 +62,65 @@ verify_package() {
     fail 'This package is damaged or not complete. Copy it to the server again, unpack it, and try once more. Nothing was changed.'
 }
 
-# Succeeds once SidePiper answers with its own access key. The key goes to this server only and is never printed.
+# Succeeds once SidePiper answers with its own access key. The key is never printed, and goes only to the service itself:
+# another user of the server could take the port while SidePiper starts or stops, and answer in its place.
 ask_health() {
-  as_owner "$NODE" - "$PORT" "$(data_folder)/access-key" << 'JS'
-const [port, keyFile] = process.argv.slice(2);
-const key = require('node:fs').readFileSync(keyFile, 'utf8').trim();
-fetch(`http://127.0.0.1:${port}/v1/health`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) })
-  .then((answer) => answer.json())
-  .then(({ name, version, claude }) => {
-    if (name !== 'sidepiper') throw new Error();
-    console.log(version, claude.state, claude.billing ?? '');
-  })
-  .catch(() => process.exit(1));
+  local service
+  service=$(systemctl show sidepiper --property MainPID --value)
+  [ "${service:-0}" != 0 ] || return 1
+  as_owner "$NODE" - "$PORT" "$(data_folder)/access-key" "$service" << 'JS'
+const { readFileSync, readdirSync, readlinkSync } = require('node:fs');
+const [port, keyFile, service] = process.argv.slice(2);
+const hex = (number) => number.toString(16).toUpperCase().padStart(4, '0');
+const pause = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+// Which socket the far end of this connection is, from the system's own list. 127.0.0.1 is 0100007F there. Until the far
+// end has taken the connection, it has no number.
+function farEnd(socket) {
+  const wanted = `0100007F:${hex(Number(port))} 0100007F:${hex(socket.localPort)} 01`;
+  for (const line of readFileSync('/proc/net/tcp', 'utf8').split('\n')) {
+    const field = line.trim().split(/\s+/);
+    if (`${field[1]} ${field[2]} ${field[3]}` === wanted && field[9] !== '0') return `socket:[${field[9]}]`;
+  }
+}
+
+// Checked on this very connection, after it is made, so a program that takes the port before, between or after any
+// check never gets the key: the key is only ever written to this connection.
+async function toService() {
+  const socket = require('node:net').connect(Number(port), '127.0.0.1');
+  await new Promise((resolve, reject) => socket.once('connect', resolve).once('error', reject));
+  for (let tries = 0; tries < 500; tries++) {
+    const end = farEnd(socket);
+    if (end) {
+      if (!readdirSync(`/proc/${service}/fd`).some((fd) => readlinkSync(`/proc/${service}/fd/${fd}`) === end)) break;
+      return socket;
+    }
+    await pause();
+  }
+  socket.destroy();
+  throw new Error();
+}
+
+async function main() {
+  const key = readFileSync(keyFile, 'utf8').trim();
+  const socket = await toService();
+  const answer = await new Promise((resolve, reject) => {
+    const request = require('node:http').get(
+      { createConnection: () => socket, host: '127.0.0.1', port, path: '/v1/health', headers: { Authorization: `Bearer ${key}` }, timeout: 15_000 },
+      (response) => {
+        let body = '';
+        response.setEncoding('utf8').on('data', (part) => (body += part)).on('end', () => resolve(body)).on('error', reject);
+      },
+    );
+    request.on('timeout', () => request.destroy(new Error())).on('error', reject);
+  });
+  const { name, version, claude } = JSON.parse(answer);
+  if (name !== 'sidepiper') throw new Error();
+  console.log(version, claude.state, claude.billing ?? '');
+}
+
+// Says nothing about why, so that no message can hold the key.
+main().catch(() => process.exit(1));
 JS
 }
 

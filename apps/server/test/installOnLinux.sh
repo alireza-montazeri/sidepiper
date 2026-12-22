@@ -124,6 +124,26 @@ working_claudes() {
 
 service() { systemctl show sidepiper --property "$1" --value; }
 
+# Another user of the server who takes SidePiper's port, answers as SidePiper would, and writes down what it is sent.
+# It takes the port at once, or once the settings of SidePiper name it, so after the installer has checked it.
+impostor() { # <port> [--when-named]
+  sudo -n -u nobody "$NODE" -e '
+    const [port, when] = process.argv.slice(1);
+    const listen = () => require("node:net").createServer((socket) => socket.on("data", (data) => {
+      process.stdout.write(data);
+      socket.end("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" +
+        JSON.stringify({ name: "sidepiper", version: "0.1.0", claude: { state: "signedIn", billing: "subscription" } }));
+    })).listen(Number(port), "127.0.0.1");
+    if (!when) listen();
+    else {
+      const named = () => { try { return require("node:fs").readFileSync("/opt/sidepiper/settings", "utf8").includes(`PORT=${port}\n`); } catch { return false; } };
+      const wait = setInterval(() => { if (named()) { clearInterval(wait); listen(); } }, 2);
+    }' "$@" > "$WORK/caught" &
+  IMPOSTOR=$!
+}
+stop_impostor() { kill "$IMPOSTOR" && wait "$IMPOSTOR" 2> /dev/null; }
+caught_no_key() { not grep -q -F -f "$KEY_FILE" "$WORK/caught"; }
+
 unpack() { # <package> <folder>
   mkdir -p "$WORK/$2" && tar -xzf "$1" -C "$WORK/$2" --strip-components=1
 }
@@ -278,11 +298,12 @@ also 'and how to get a new key' 'sidepiper key --new'
 cp "$WORK/key" "$KEY_FILE"
 says 'with the right key again, restart helps' 0 'is running' sidepiper restart
 sudo systemctl stop sidepiper
-node -e 'require("node:net").createServer().listen(8765, "127.0.0.1")' &
+impostor 8765
 sleep 0.5
-says 'with its port taken, it says how to find the other program' 1 "sudo ss -ltnp 'sport = :8765'" sidepiper restart
+says 'with its port taken by another user, it says how to find the other program' 1 "sudo ss -ltnp 'sport = :8765'" sidepiper restart
 check '... and is not started again either' [ "$(service ActiveState) $(service ExecMainStatus)" = 'failed 78' ]
-kill %1; wait %1 2> /dev/null
+check '... and the other program never got the access key' caught_no_key
+stop_impostor
 check '... until the owner does' sidepiper restart
 
 # --- Other settings ---
@@ -307,6 +328,11 @@ check '... which were replaced as a whole too' grep -q "$WORK/broken" /opt/setti
 sudo rm /opt/settings-*
 check '... also in the service file' diff /etc/systemd/system/sidepiper.service "$WORK/unit"
 check '... and answers' is_up
+impostor 8767 --when-named
+says 'a port that another user takes after the check is noticed' 1 'is running again, as before' bash install.sh --port 8767
+check '... and that user never got the access key' caught_no_key
+stop_impostor
+check '... and SidePiper answers where it did' is_up
 says 'the installer keeps the port' 0 'Nothing was changed' bash install.sh
 for damage in 'cp /dev/null' 'cp VERSION' rm; do
   sudo sh -c "$damage /opt/sidepiper/settings"
