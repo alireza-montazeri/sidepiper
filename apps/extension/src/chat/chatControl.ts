@@ -10,6 +10,7 @@ import {
   type HistoryItem,
   type ProjectEnvironment,
   type ProjectId,
+  type Retry,
   type ServerEvent,
   type SessionSummary,
 } from '@sidepiper/protocol';
@@ -96,6 +97,8 @@ interface Shown {
   /** Opened by itself as VS Code started. It isn't loaded until the server has said that it still has it. */
   isRestoring: boolean;
   status: SessionSummary['status'];
+  /** While Claude tries to reach Anthropic again. */
+  retry: Retry | null;
   entries: HistoryItem[];
   partial: string;
   /** The last event that is part of what is shown. Null until the first load. */
@@ -149,7 +152,7 @@ export class ChatControl {
   get view(): ChatView {
     const shown = this.#shown;
     return {
-      conversation: shown && { id: shown.id, status: shown.status, partial: shown.partial, isLoaded: shown.rev !== null },
+      conversation: shown && { id: shown.id, status: shown.status, retry: shown.retry, partial: shown.partial, isLoaded: shown.rev !== null },
       notice: this.#notice,
       send: this.#sending && sendView(this.#sending),
       isStopping: this.#isStopping,
@@ -504,7 +507,8 @@ export class ChatControl {
       });
       if (shown !== this.#shown || attempt !== shown.latestLoad) return;
       const { waiting } = shown;
-      Object.assign(shown, { entries: history.history, partial: history.partial, rev: history.rev, status: history.session.status, waiting: null });
+      const { status, retry = null } = history.session;
+      Object.assign(shown, { entries: history.history, partial: history.partial, rev: history.rev, status, retry, waiting: null });
       this.#retryWait = FIRST_RETRY_MS;
       if (this.#notice === LOAD_FAILED) this.#notice = null;
       this.#options.onEntries(0);
@@ -553,6 +557,7 @@ export class ChatControl {
         break;
       case 'session':
         shown.status = change.session.status;
+        shown.retry = change.session.retry ?? null;
         if (shown.status === 'idle') this.#isStopping = false;
         break;
     }
@@ -615,7 +620,7 @@ export class ChatControl {
 }
 
 function unloaded(id: string): Shown {
-  return { id, isRestoring: false, status: 'idle', entries: [], partial: '', rev: null, waiting: null, latestLoad: 0 };
+  return { id, isRestoring: false, status: 'idle', retry: null, entries: [], partial: '', rev: null, waiting: null, latestLoad: 0 };
 }
 
 /** Those in which nothing was sent are left out: they have nothing to show. */

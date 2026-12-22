@@ -45,6 +45,8 @@ const ConnectFormSchema = z.object({
 const OpenConversationSchema = z.object({
   id: z.string(),
   status: z.enum(['idle', 'working']),
+  /** While Claude tries to reach Anthropic again: which try this is, of how many at most. */
+  retry: z.object({ attempt: z.int(), of: z.int() }).nullable(),
   /** What Claude has written so far of the entry it is working on. */
   partial: z.string(),
   /** False until it has been loaded once. Until then there are no entries to show. */

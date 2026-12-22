@@ -29,6 +29,9 @@ const STEP_LENGTH = 100;
 const DrawnSchema = z.object({ conversationId: z.string(), from: z.number().int().nonnegative(), length: z.number().int().nonnegative() });
 type Drawn = z.infer<typeof DrawnSchema>;
 
+/** Claude Code tries up to 10 times, for about 3 minutes, before it gives up. */
+const RETRYING = "Claude can't reach Anthropic right now, so it tries again";
+
 /** Until the extension has said otherwise. It always does with its first message. */
 const NO_DRAFT: DraftView = { key: 'new', text: '', textRevision: 0, files: [], lostFiles: [] };
 
@@ -83,10 +86,12 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
   const partial = writing === '' ? '' : deferredWriting;
   // A reply can take minutes to start, and the user must see that something is happening.
   const isThinking = items !== null && conversation?.status === 'working' && partial === '';
+  // Shown also below text that will start over, because Claude can retry for minutes.
+  const retry = items !== null && conversation?.status === 'working' ? conversation.retry : null;
   const { scroller, isBehind, onScroll, follow, keepPlace } = useFollowing(
     `${mode}.scroll`,
     items && conversation ? conversation.id : null,
-    `${from}:${items?.length}:${partial.length}:${isThinking}`,
+    `${from}:${items?.length}:${partial.length}:${isThinking}:${retry?.attempt}`,
     isShown && !isListOpen,
   );
 
@@ -176,7 +181,11 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
             <p className="loading">Loading the conversation…</p>
           )}
           {partial && <Writing text={partial} />}
-          {isThinking && <p className="thinking">{approval ? 'Claude waits for your answer.' : 'Claude is working…'}</p>}
+          {retry ? (
+            <p className="thinking">{`${RETRYING}: ${String(retry.attempt)} of ${String(retry.of)}.`}</p>
+          ) : (
+            isThinking && <p className="thinking">{approval ? 'Claude waits for your answer.' : 'Claude is working…'}</p>
+          )}
         </div>
         {isBehind && (
           <button
@@ -191,6 +200,10 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
             Go to newest
           </button>
         )}
+      </div>
+      {/* Without the count, so that it is said once, not at every try. */}
+      <div className="visually-hidden" role="status" aria-label="Reply">
+        {retry && `${RETRYING}.`}
       </div>
       {/* Finished entries only, said once. The text being written would be read out word by word. */}
       <div className="visually-hidden" role="log" aria-label="New messages">

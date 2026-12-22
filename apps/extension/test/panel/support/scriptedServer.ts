@@ -175,7 +175,21 @@ export class ScriptedConversation {
 
   write(text: string, { startsOver = false } = {}): void {
     this.partial = startsOver ? text : this.partial + text;
+    this.#stopRetrying();
     this.#tell({ type: 'delta', text, startsOver });
+  }
+
+  /** As the server does while Claude tries to reach Anthropic again, until text comes or the request ends. */
+  retrying(attempt: number, of = 10): void {
+    this.#change({ retry: { attempt, of } });
+  }
+
+  #stopRetrying(): void {
+    if (!this.summary.retry) return;
+    const summary = { ...this.summary };
+    delete summary.retry;
+    this.summary = summary;
+    this.#change({});
   }
 
   /** As the server does when a message arrives. */
@@ -188,9 +202,10 @@ export class ScriptedConversation {
   end(lastRequest: SessionSummary['lastRequest'] = 'completed', last?: HistoryItem): void {
     if (this.partial !== '') this.add({ kind: 'assistant', text: this.partial });
     if (last) this.add(last);
-    // As the server does, only a request that failed says how.
+    // As the server does, only a request that failed says how, and the retries are over.
     const summary = { ...this.summary };
     delete summary.problem;
+    delete summary.retry;
     this.summary = summary;
     this.#change({ status: 'idle', lastRequest, ...(lastRequest === 'failed' && last?.kind === 'error' && { problem: last.text }) });
   }
