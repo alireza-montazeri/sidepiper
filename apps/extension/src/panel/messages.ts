@@ -23,6 +23,7 @@ const ProblemSchema = z.object({
   /** The field of the Connect form to correct, when that could solve it. */
   field: z.enum(['address', 'key']).nullable(),
   actor: ActorSchema,
+  kind: z.string().max(40),
 });
 
 /** What the server said of Claude Code at the last check. "unknown" also when that check failed. */
@@ -336,6 +337,8 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('tryAgain') }),
   /** Asks the server about Claude on it again. */
   z.object({ type: z.literal('checkClaude') }),
+  /** Puts the details for support on the clipboard. */
+  z.object({ type: z.literal('copyDetails') }),
   /** OK on the notice about how Claude is billed. */
   z.object({ type: z.literal('putAwayBilling'), billing: BillingSchema }),
   /** What is typed now, in the message box of this conversation. */

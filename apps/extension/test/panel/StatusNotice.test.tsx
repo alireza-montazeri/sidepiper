@@ -43,6 +43,7 @@ test.each(everyProblem)('the connection problem %s says what happened, who acts 
   expect(summary).toBe(problem.summary);
   expect(who).toMatch(WHO);
   expect(next).not.toBe('');
+  expect(screen.getByRole('button', { name: 'Copy details for support' })).toBeDefined();
 });
 
 test.each<[string, ClaudeView, RegExp, RegExp]>([
@@ -57,6 +58,7 @@ test.each<[string, ClaudeView, RegExp, RegExp]>([
   expect(whoActs).toMatch(who);
   expect(next).toMatch(/\.$/);
   expect(screen.getByRole('button', { name: 'Check again' })).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Copy details for support' })).toBeDefined();
 });
 
 test('only the most important problem shows: the connection, then Claude, then the key that VS Code could not save', () => {
@@ -120,7 +122,7 @@ test('the end of the sign-in is warned of a week before the earlier date, which 
   rerender(<StatusNotice connection={connected(endingIn(-0.1))} />);
   expect(noticeLines()[0]).toBe("Claude Code's sign-in on the server can end any day now.");
   expect(noticeLines()[2]).toMatch(/^Ask whoever set up the server to sign Claude Code in again/);
-  expect(screen.queryByRole('button'), 'nothing to press: it goes once Claude is signed in again').toBeNull();
+  expect(screen.queryByRole('button', { name: /Check again|OK/ }), 'nothing to press: it goes once Claude is signed in again').toBeNull();
 });
 
 test('an older server, which says nothing of the end, is connected to and warns of nothing', async () => {

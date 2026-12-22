@@ -76,6 +76,7 @@ test("a failed reply says what happened, who acts and what to do next, and keeps
     'Only whoever set up the server can fix this.',
     'Ask whoever set up the server to sign it in again, then send your message again.',
     'Details',
+    'Copy details for support',
   ]);
   const details = within(screen.getByRole('article', { name: 'Problem' })).getByRole('button', { name: 'Details' });
   expect(details.getAttribute('aria-expanded')).toBe('false');
@@ -84,7 +85,7 @@ test("a failed reply says what happened, who acts and what to do next, and keeps
   details.focus();
   await user.keyboard('{Enter}');
   expect(details.getAttribute('aria-expanded')).toBe('true');
-  expect(lastProblem().at(-1)).toBe('Not logged in · Please run /login');
+  expect(lastProblem().at(-2)).toBe('Not logged in · Please run /login');
   await user.keyboard(' ');
   expect(screen.queryByText(/Please run \/login/)).toBeNull();
 });

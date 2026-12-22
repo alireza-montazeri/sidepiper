@@ -86,6 +86,7 @@ export class Connection {
   readonly #closing = new AbortController();
   #retry: NodeJS.Timeout | undefined;
   #models: readonly string[] = [];
+  #serverVersion: string | null = null;
   #claude: ClaudeState | null = null;
   #nextClaudeCheck: NodeJS.Timeout | undefined;
   /** Only while the event stream is open. */
@@ -114,6 +115,11 @@ export class Connection {
   /** Offered by the server when it was last connected, the first being its default. Empty until then. */
   get models(): readonly string[] {
     return this.#models;
+  }
+
+  /** As the server said when it was last connected. Null until then. */
+  get serverVersion(): string | null {
+    return this.#serverVersion;
   }
 
   /** As the server said at the last check. Null until it has connected once. */
@@ -228,7 +234,7 @@ export class Connection {
     let isConnected = false;
     try {
       limit.restart(ANSWER_LIMIT_MS);
-      const { models, claude } = await checkHealth(login, signal);
+      const { models, claude, version } = await checkHealth(login, signal);
 
       tooSlow = noLiveEvents(login.server);
       limit.restart(ANSWER_LIMIT_MS);
@@ -240,6 +246,7 @@ export class Connection {
           if (!isConnected) {
             isConnected = true;
             this.#models = models;
+            this.#serverVersion = version;
             this.#connected = login;
             limit.restart(SILENCE_LIMIT_MS);
             onConnected();

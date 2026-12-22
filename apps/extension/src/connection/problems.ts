@@ -11,6 +11,8 @@ export interface Problem {
   readonly field: 'address' | 'key' | null;
   /** Who has to do something about it. */
   readonly actor: Actor;
+  /** Names it in the details for support, which leave out the words because they can name the server. */
+  readonly kind: string;
   /** Set when trying again can't help until somebody changes something. */
   readonly final?: true;
 }
@@ -29,6 +31,7 @@ export const addressMissing = (): Problem => ({
   nextStep: `It looks like ${EXAMPLES}.`,
   field: 'address',
   actor: 'user',
+  kind: 'addressMissing',
 });
 
 export const addressUnusable = (): Problem => ({
@@ -36,6 +39,7 @@ export const addressUnusable = (): Problem => ({
   nextStep: `Type it like ${EXAMPLES}.`,
   field: 'address',
   actor: 'user',
+  kind: 'addressUnusable',
 });
 
 export const addressOfAnotherKind = (): Problem => ({
@@ -43,6 +47,7 @@ export const addressOfAnotherKind = (): Problem => ({
   nextStep: 'Type one that starts with https://.',
   field: 'address',
   actor: 'user',
+  kind: 'addressOfAnotherKind',
 });
 
 export const addressMissesSlash = (): Problem => ({
@@ -50,6 +55,7 @@ export const addressMissesSlash = (): Problem => ({
   nextStep: 'Type https:// with two slashes, then the rest.',
   field: 'address',
   actor: 'user',
+  kind: 'addressMissesSlash',
 });
 
 export const addressWithSignIn = (): Problem => ({
@@ -57,6 +63,7 @@ export const addressWithSignIn = (): Problem => ({
   nextStep: 'Leave out everything up to the @. SidePiper only needs the address and the access key.',
   field: 'address',
   actor: 'user',
+  kind: 'addressWithSignIn',
 });
 
 export const addressNotEncrypted = (url: URL): Problem => ({
@@ -64,6 +71,7 @@ export const addressNotEncrypted = (url: URL): Problem => ({
   nextStep: `Use https://${url.host} instead.`,
   field: 'address',
   actor: 'user',
+  kind: 'addressNotEncrypted',
 });
 
 export const addressMaybeLocal = (url: URL): Problem => ({
@@ -71,6 +79,7 @@ export const addressMaybeLocal = (url: URL): Problem => ({
   nextStep: 'Type its IP address instead, such as 192.168.1.20:8765. If the server has a certificate, put https:// in front of the name.',
   field: 'address',
   actor: 'user',
+  kind: 'addressMaybeLocal',
 });
 
 export const keyMissing = (): Problem => ({
@@ -78,6 +87,7 @@ export const keyMissing = (): Problem => ({
   nextStep: 'You get it from whoever set up the server.',
   field: 'key',
   actor: 'user',
+  kind: 'keyMissing',
 });
 
 export const keyMalformed = (): Problem => ({
@@ -85,6 +95,7 @@ export const keyMalformed = (): Problem => ({
   nextStep: 'Copy the whole key again. It has 43 letters, digits, dashes and underscores, without spaces.',
   field: 'key',
   actor: 'user',
+  kind: 'keyMalformed',
 });
 
 export const keyRefused = (): Problem => ({
@@ -92,6 +103,7 @@ export const keyRefused = (): Problem => ({
   nextStep: 'Check the key and enter it again. If it was changed on the server, ask for the new one.',
   field: 'key',
   actor: 'user',
+  kind: 'keyRefused',
   final: true,
 });
 
@@ -100,6 +112,7 @@ export const serverNotFound = ({ name }: ServerAddress): Problem => ({
   nextStep: 'Check the spelling of the address, and your internet connection.',
   field: 'address',
   actor: 'user',
+  kind: 'serverNotFound',
 });
 
 export const nothingListening = ({ url, name }: ServerAddress): Problem => ({
@@ -110,6 +123,7 @@ export const nothingListening = ({ url, name }: ServerAddress): Problem => ({
       : 'Check that the server is started, and that the address is right.',
   field: 'address',
   actor: 'user',
+  kind: 'nothingListening',
 });
 
 export const noAnswer = ({ name }: ServerAddress): Problem => ({
@@ -117,6 +131,7 @@ export const noAnswer = ({ name }: ServerAddress): Problem => ({
   nextStep: 'The server may be switched off, or a firewall may be blocking it. Check that it is on, and that the address is right.',
   field: 'address',
   actor: 'owner',
+  kind: 'noAnswer',
 });
 
 export const unreachable = ({ name }: ServerAddress): Problem => ({
@@ -124,6 +139,7 @@ export const unreachable = ({ name }: ServerAddress): Problem => ({
   nextStep: 'Check the address and your internet connection, then try again.',
   field: 'address',
   actor: 'user',
+  kind: 'unreachable',
 });
 
 export const notSecure = ({ name }: ServerAddress): Problem => ({
@@ -131,6 +147,7 @@ export const notSecure = ({ name }: ServerAddress): Problem => ({
   nextStep: "Ask whoever set up the server to fix it. Your access key wasn't sent.",
   field: null,
   actor: 'owner',
+  kind: 'notSecure',
 });
 
 export const notEncrypted = ({ name }: ServerAddress): Problem => ({
@@ -138,6 +155,7 @@ export const notEncrypted = ({ name }: ServerAddress): Problem => ({
   nextStep: 'Check the address. If the server is on your own network, type its IP address and port without https://.',
   field: 'address',
   actor: 'user',
+  kind: 'notEncrypted',
 });
 
 export const serverOff = ({ name }: ServerAddress): Problem => ({
@@ -145,6 +163,7 @@ export const serverOff = ({ name }: ServerAddress): Problem => ({
   nextStep: 'Check that it is started, and that its computer is on and has internet.',
   field: null,
   actor: 'owner',
+  kind: 'serverOff',
 });
 
 export const notSidePiper = ({ name }: ServerAddress): Problem => ({
@@ -152,6 +171,7 @@ export const notSidePiper = ({ name }: ServerAddress): Problem => ({
   nextStep: 'Check the address. If it is right, a sign-in page or firewall in front of the server may be blocking SidePiper.',
   field: 'address',
   actor: 'user',
+  kind: 'notSidePiper',
 });
 
 export const serverOutdated = (): Problem => ({
@@ -159,6 +179,7 @@ export const serverOutdated = (): Problem => ({
   nextStep: 'Update the server, then connect again.',
   field: null,
   actor: 'owner',
+  kind: 'serverOutdated',
   final: true,
 });
 
@@ -166,6 +187,7 @@ export const extensionOutdated = (): Problem => ({
   ...serverOutdated(),
   nextStep: 'Update the SidePiper extension in VS Code, then connect again.',
   actor: 'user',
+  kind: 'extensionOutdated',
 });
 
 export const noLiveEvents = ({ name }: ServerAddress): Problem => ({
@@ -173,6 +195,7 @@ export const noLiveEvents = ({ name }: ServerAddress): Problem => ({
   nextStep: 'Something in between holds them back. A Cloudflare quick tunnel does this, so use a named tunnel or Caddy for the server.',
   field: null,
   actor: 'owner',
+  kind: 'noLiveEvents',
 });
 
 export const notConnected = (): Problem => ({
@@ -180,6 +203,7 @@ export const notConnected = (): Problem => ({
   nextStep: 'Connect to your server, then try again.',
   field: null,
   actor: 'user',
+  kind: 'notConnected',
 });
 
 /** Node.js gives a whole request five minutes to arrive, and then answers 408 by itself. */
@@ -188,6 +212,7 @@ export const uploadTooSlow = (): Problem => ({
   nextStep: 'Remove some pictures, or send them in another message, then send it again.',
   field: null,
   actor: 'user',
+  kind: 'uploadTooSlow',
 });
 
 export const serverFault = ({ name }: ServerAddress): Problem => ({
@@ -195,4 +220,5 @@ export const serverFault = ({ name }: ServerAddress): Problem => ({
   nextStep: 'Try again. If it keeps happening, restart the server and look at what it prints.',
   field: null,
   actor: 'user',
+  kind: 'serverFault',
 });

@@ -3,6 +3,8 @@ import * as z from 'zod';
 import type { Kept } from './chat/drafts';
 import { Connection, type ClaudeState, type ConnectionState, type Request } from './connection/connection';
 import { notConnected, ProblemError, type Problem } from './connection/problems';
+import { kindOfAddress } from './connection/serverAddress';
+import type { SupportDetails } from './support/report';
 import type { ClaudeView, ConnectionView, PanelState } from './panel/messages';
 
 /** An address with the key that was entered for it. They stay together, so a key never goes to another server. */
@@ -146,6 +148,14 @@ export class ConnectionControl {
 
   checkClaude(): void {
     void this.#current?.connection.checkClaude();
+  }
+
+  /** What the details for support say about the server. Never its address. */
+  get support(): Pick<SupportDetails, 'connection' | 'address' | 'server' | 'claude'> {
+    const connection = this.view.connection.status;
+    if (!this.#current) return { connection, address: null, server: null, claude: null };
+    const { credentials, connection: link } = this.#current;
+    return { connection, address: kindOfAddress(credentials.address), server: link.serverVersion, claude: link.claude };
   }
 
   /** Only if it is still the billing that the user saw. */

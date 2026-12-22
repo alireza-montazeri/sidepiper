@@ -85,7 +85,7 @@ test('each failure keeps the text and says what to do next, and every try after 
   const task = server.conversation([], { mode: 'code', created: 5 });
   (await server.next('POST', '/v1/sessions')).answer(200, { session: task.summary });
   (await server.next('POST', `/v1/sessions/${task.id}/messages`)).answer(400, { error: 'This message is too long. Shorten it, or send it in parts.' });
-  await until(() => problem() === 'This message is too long.You can fix this yourself.Shorten it, or send it in parts.');
+  await until(() => problem() === 'This message is too long.You can fix this yourself.Shorten it, or send it in parts.Copy details for support');
   expect(messageBox().value).toBe('Add a footer');
   expect(cards()).toEqual([]);
 

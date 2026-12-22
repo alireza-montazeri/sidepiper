@@ -72,6 +72,7 @@ const LOAD_FAILED: Problem = {
   nextStep: 'It tries again by itself. Until then, some of the newest text may be missing.',
   field: null,
   actor: 'nobody',
+  kind: 'loadFailed',
 };
 
 const GONE: Problem = {
@@ -79,6 +80,7 @@ const GONE: Problem = {
   nextStep: 'Write a message to start a new one.',
   field: null,
   actor: 'user',
+  kind: 'gone',
 };
 
 /** Next to GONE, which says why. */
@@ -87,6 +89,7 @@ const SENT_TO_GONE: Problem = {
   nextStep: 'Send it again to start a new conversation.',
   field: null,
   actor: 'user',
+  kind: 'sentToGone',
 };
 
 const NOT_SENT: Problem = {
@@ -94,6 +97,7 @@ const NOT_SENT: Problem = {
   nextStep: 'Send it again.',
   field: null,
   actor: 'user',
+  kind: 'notSent',
 };
 
 interface Shown {
@@ -389,7 +393,7 @@ export class ChatControl {
     } catch (error) {
       if (shown !== this.#shown) return;
       this.#isStopping = false;
-      this.#notice = { summary: "SidePiper couldn't stop Claude.", nextStep: `${problemOf(error).summary} Press Stop again.`, field: null, actor: 'user' };
+      this.#notice = { summary: "SidePiper couldn't stop Claude.", nextStep: `${problemOf(error).summary} Press Stop again.`, field: null, actor: 'user', kind: 'notStopped' };
       this.#options.onChange();
     }
   }
@@ -429,7 +433,7 @@ export class ChatControl {
         return true;
       }
       const title = listed.title === '' ? 'this conversation' : `"${listed.title}"`;
-      this.#notice = { summary: `SidePiper couldn't delete ${title}.`, nextStep: `${problemOf(error).summary} Try again.`, field: null, actor: 'user' };
+      this.#notice = { summary: `SidePiper couldn't delete ${title}.`, nextStep: `${problemOf(error).summary} Try again.`, field: null, actor: 'user', kind: 'notDeleted' };
       this.#options.onChange();
       return false;
     } finally {
@@ -642,7 +646,7 @@ function sendView({ id, status, problem }: Sending): SendView {
 
 function problemOf(error: unknown): Problem {
   if (error instanceof ProblemError) return error.problem;
-  return { summary: 'Something went wrong inside SidePiper.', nextStep: 'Try again. If it keeps happening, reload the window.', field: null, actor: 'user' };
+  return { summary: 'Something went wrong inside SidePiper.', nextStep: 'Try again. If it keeps happening, reload the window.', field: null, actor: 'user', kind: 'inside' };
 }
 
 function findPicture(entries: readonly HistoryItem[], id: string): Extract<Attached, { kind: 'picture' }> | undefined {

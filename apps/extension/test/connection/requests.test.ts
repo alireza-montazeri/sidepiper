@@ -26,6 +26,7 @@ test.each([400, 404, 409, 413, 429])("a refusal (%i) reaches the user in the ser
     nextStep: 'Wait for the reply, or stop it, then send this message again.',
     field: null,
     actor: 'user',
+    kind: 'refused',
   });
 });
 

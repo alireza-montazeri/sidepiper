@@ -63,6 +63,8 @@ export interface RunningSidePiper {
   readonly views: ShownChange[];
   /** The number on SidePiper's icon. */
   readonly waiting: number;
+  /** Every report put on the clipboard, oldest first. */
+  readonly copied: string[];
   /** Stops this one, and starts SidePiper again with what it kept, as after a restart of VS Code. */
   restart(): Promise<RunningSidePiper>;
 }
@@ -108,6 +110,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
   const asked: Question[] = [];
   const choices: Choice[] = [];
   const views: ShownChange[] = [];
+  const copied: string[] = [];
   let waiting = 0;
   const listeners = new Set<() => void>();
   const sidePiper = new SidePiper({
@@ -189,6 +192,8 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
       waiting = count;
     },
     tellWaiting: () => undefined,
+    vsCodeVersion: '1.99.0-test',
+    copyDetails: (report) => copied.push(report),
   });
   fakeVsCode.deliver = (message) => {
     soon(() => {
@@ -215,6 +220,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     choices,
     choice: null,
     views,
+    copied,
     unsaved: [],
     asksAlways: false,
     get waiting() {

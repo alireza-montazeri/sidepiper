@@ -1,6 +1,7 @@
 import type { ErrorItem } from '@sidepiper/protocol';
 import { useId, useState } from 'react';
 import { splitFirstSentence } from '../../src/text/sentences';
+import { CopyDetails } from '../shared/CopyDetails';
 import { ErrorIcon } from '../shared/icons';
 import { WHO_ACTS } from '../shared/whoActs';
 import { resetWords } from './resetWords';
@@ -18,7 +19,10 @@ export function ProblemEntry({ item }: { readonly item: ErrorItem }) {
     return (
       <article className="entry error" aria-label="Problem">
         <ErrorIcon />
-        <p>{text}</p>
+        <div className="problem">
+          <p>{text}</p>
+          <CopyDetails />
+        </div>
       </article>
     );
   }
@@ -49,6 +53,7 @@ export function ProblemEntry({ item }: { readonly item: ErrorItem }) {
             </div>
           </>
         )}
+        <CopyDetails />
       </div>
     </article>
   );

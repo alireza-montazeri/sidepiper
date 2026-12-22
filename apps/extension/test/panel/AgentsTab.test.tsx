@@ -370,7 +370,7 @@ test('a stop that fails says so and what to do next, and Stop can be pressed aga
 
   const problem = await screen.findByRole('alert', { name: 'Problem' });
   await until(() => problem.textContent.includes("SidePiper couldn't stop Claude."));
-  expect(problem.textContent).toMatch(/Press Stop again\.$/);
+  expect(problem.textContent).toContain('Press Stop again.');
   const again = screen.getByRole('button', { name: 'Stop "Plan the menu"' });
   expect(again.textContent).toBe('Stop');
   await user.click(again);

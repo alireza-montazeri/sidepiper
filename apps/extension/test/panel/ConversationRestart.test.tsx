@@ -17,7 +17,13 @@ const RESTARTED = 'The server restarted. Send your message again.';
 const cutOff = (tool: string, target: string): HistoryItem => ({ kind: 'step', tool, target, status: 'stopped', interrupted: true });
 
 /** Each entry of the conversation as words, in order. */
-const words = () => [...screen.getByRole('region', { name: 'Conversation' }).children].map((entry) => entry.textContent);
+/** What each entry says, without the names of its buttons. */
+const words = () =>
+  [...screen.getByRole('region', { name: 'Conversation' }).children].map((entry) => {
+    const copy = entry.cloneNode(true) as Element;
+    for (const button of copy.querySelectorAll('button')) button.remove();
+    return copy.textContent;
+  });
 
 /** What a screen reader has been given to say, oldest first. */
 const announced = () => [...screen.getByRole('log', { name: 'New messages' }).children].map(({ textContent }) => textContent);

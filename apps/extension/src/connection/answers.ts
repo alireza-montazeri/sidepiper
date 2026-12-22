@@ -64,5 +64,5 @@ export async function readJson(answer: IncomingMessage, maxLength = MAX_ANSWER_L
 function inWords(text: string): Problem {
   const { first, rest } = splitFirstSentence(text);
   // The server refuses only what the user asked for, such as a message too large, or a fifth conversation at once.
-  return { summary: first, nextStep: rest, field: null, actor: 'user' };
+  return { summary: first, nextStep: rest, field: null, actor: 'user', kind: 'refused' };
 }

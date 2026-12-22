@@ -133,6 +133,6 @@ test('a delete that fails keeps the conversation in the list and says why', asyn
   (await server.next('DELETE', `/v1/sessions/${failed.id}`)).drop();
 
   await until(() => screen.getByRole('status').textContent.includes('couldn\'t delete "Fix my code"'));
-  expect(screen.getByRole('status').textContent).toMatch(/Try again\.$/);
+  expect(screen.getByRole('status').textContent).toContain('Try again.');
   expect(listed()).toHaveLength(3);
 });
