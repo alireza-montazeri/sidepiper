@@ -57,7 +57,7 @@ function main([folder = '.', ...given]: string[]): void {
   }
 }
 
-function answerSignIn({ signIn, apiKeyInUserSettings = false, fault }: Scenario, leavesSettingsOut: boolean): void {
+function answerSignIn({ signIn, apiKeyInUserSettings = false, fault, loginExpiresAt }: Scenario, leavesSettingsOut: boolean): void {
   if (fault === 'notJson') {
     console.log('You are signed in as owner@fake-account.example');
     return;
@@ -68,7 +68,8 @@ function answerSignIn({ signIn, apiKeyInUserSettings = false, fault }: Scenario,
   }
   const answer = SIGN_INS[apiKeyInUserSettings && !leavesSettingsOut ? 'apiKey' : signIn];
   const folders = { projectsDirectory: '/home/fake-owner/projects', configDirectory: '/home/fake-owner/.claude' };
-  console.log(JSON.stringify({ ...answer, ...folders }, null, 2));
+  const ends = answer.loggedIn && loginExpiresAt !== undefined ? { loginExpiresAt } : {};
+  console.log(JSON.stringify({ ...answer, ...ends, ...folders }, null, 2));
   // Claude calls "signed out" a failure, although it answers in full.
   if (!answer.loggedIn) process.exitCode = 1;
 }

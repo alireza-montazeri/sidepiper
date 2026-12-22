@@ -31,14 +31,42 @@ export interface Scenario {
   readonly refusedModels?: readonly string[];
   /** One of the two things that keep Claude from reading a file named in a message, switched off. */
   readonly brokenFileBlock?: 'setting' | 'rule';
+  /**
+   * When the sign-in ends, as Claude Code gives it in its status. Any text, so that a test can give one that can't be read.
+   * Claude Code 2.1.351 gave a date and time in ISO form for a Pro sign-in, and none for an API key.
+   */
+  readonly loginExpiresAt?: unknown;
 }
+
+/**
+ * How Claude Code 2.1.351 failed, seen on 22 December 2026 against a stand-in for Anthropic's service, with a key that
+ * works nowhere. Two could only be copied from the program's own text, because they need a real plan or sign-in:
+ * signInEnded and usageLimit.
+ *
+ * notSignedIn: no sign-in at all. keyRefused: Anthropic refused the API key, after 10 tries. noCredit: the account has no
+ * credit left. usageLimit: a subscription's plan is used up until its reset time. rateLimit: too many requests for an
+ * API key, after 10 tries. busy: Anthropic stayed overloaded, after 10 tries. tooLong: the conversation doesn't fit any
+ * more. cutOff: every reply was cut at its length limit, after Claude Code carried on by itself 3 times.
+ */
+export type Failure =
+  | 'notSignedIn'
+  | 'signInEnded'
+  | 'keyRefused'
+  | 'noCredit'
+  | 'usageLimit'
+  | 'rateLimit'
+  | 'busy'
+  | 'tooLong'
+  | 'cutOff';
 
 /**
  * One thing that happens during a reply. A text that is still open at the end, or before a search, is finished first.
  *
  * write: the next piece of text. search: one web search. hold: waits for `goOn`, or for an interrupt.
- * retry: the connection to Anthropic failed, so an open text starts over. error: Claude gives up with this message.
- * print: a line as it is, or the start of one that never ends. crash: the program ends in the middle.
+ * retry: Claude Code tries to reach Anthropic again, counted from 1 in each reply. An open text starts over.
+ * error: Claude gives up with this message, and this mark, "unknown" if there is none. fail: Claude fails as the real
+ * program does in that case, with its own words, marks and tries. A usage limit can say when it resets, in seconds since
+ * 1970. print: a line as it is, or the start of one that never ends. crash: the program ends in the middle.
  * call: one call of a tool from a tool server, such as "read_file", and a wait for its result. If the user said no to it
  * and there is `whenRefused`, Claude writes that and the reply ends there, as Claude is told to. calls: several at once.
  */
@@ -47,7 +75,8 @@ export type Step =
   | { readonly search: string }
   | { readonly call: ToolCall; readonly whenRefused?: string }
   | { readonly calls: readonly ToolCall[] }
-  | { readonly error: string }
+  | { readonly error: string; readonly mark?: string }
+  | { readonly fail: Failure; readonly resetsAt?: number }
   | { readonly print: string; readonly isUnended?: boolean }
   | 'hold'
   | 'retry'
