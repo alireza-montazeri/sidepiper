@@ -6,6 +6,8 @@ export interface ToolOutcome {
   readonly isError: boolean;
   /** Only for the history: what became of the file. */
   readonly outcome?: StepOutcome | undefined;
+  /** Only for the history: nobody knows what came of the call. */
+  readonly interrupted?: true | undefined;
 }
 
 /** One call from Claude that waits for the user's computer. */
@@ -68,8 +70,10 @@ export function targetOf(args: Readonly<Record<string, unknown>>): string {
 export interface StepEnd {
   readonly status: Exclude<StepStatus, 'running'>;
   readonly outcome?: StepOutcome;
+  readonly interrupted?: true;
 }
 
-export function stepEndOf({ isError, outcome }: ToolOutcome): StepEnd {
+export function stepEndOf({ isError, outcome, interrupted }: ToolOutcome): StepEnd {
+  if (interrupted) return { status: 'stopped', interrupted };
   return { status: isError ? 'failed' : 'done', ...(outcome && { outcome }) };
 }
