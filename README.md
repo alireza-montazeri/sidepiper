@@ -10,6 +10,8 @@ The Agents tab shows every Code conversation of the folder as a task, with its s
 
 A dropped connection, a computer waking from sleep, a restart of VS Code or of the server never makes a change or a command happen twice. SidePiper notes each one on your computer before it happens. A command that a restart cut off is not run again, and Claude is told that its result is unknown. A question can't be answered while SidePiper reconnects, and goes if Claude no longer waits for it. A reply that a server restart cut off says so, and you send your message again.
 
+When something goes wrong, SidePiper says in plain words what happened, who has to act (you, whoever set up the server, or nobody because it passes by itself) and what to do next. That covers a failed reply, such as a usage limit with the time it resets, and Claude Code's own words are under Details. A notice says when Claude on the server isn't installed or signed in, a week before its sign-in ends, and once when it is billed through an API key. While Claude tries to reach Anthropic again, the conversation says which try it is. A command that needs Node.js or Python, which your computer doesn't have, says which to install. Every problem has **Copy details for support**, also a command, which copies a short report without your key, the server's address, your folder or anything that was said.
+
 ## Build it
 
 You need Node.js 24 and VS Code 1.101 or newer.

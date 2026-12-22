@@ -322,7 +322,7 @@ A sign-in ends after some time. To see when, look at `loginExpiresAt` in:
 claude auth status
 ```
 
-Sign in again before that day, or afterwards, with `claude auth login`. SidePiper doesn't need a restart.
+Sign in again before that day, or afterwards, with `claude auth login`. SidePiper doesn't need a restart. A week before the sign-in can end, VS Code warns whoever uses SidePiper to ask you for this.
 
 ### Conversations and disk space
 
@@ -350,7 +350,8 @@ sidepiper status
 |---|---|
 | `sidepiper status`: the access key is damaged | Make a new one with `sidepiper key --new`. SidePiper then starts by itself |
 | `sidepiper status`: the port is already in use | See which program uses it with `sudo ss -ltnp 'sport = :8765'`. Stop that program, then `sidepiper restart` |
-| `sidepiper status`: Claude Code is not signed in. Or a reply in VS Code says "Not logged in" | `claude auth login` |
+| `sidepiper status`: Claude Code is not signed in. Or VS Code says "Claude Code isn't signed in on the server", or that its sign-in ends soon | `claude auth login`. Then the user presses Check again in VS Code |
+| VS Code: Anthropic refused the API key, or the account has no credit | Check the key that Claude Code uses on the server, or add credit to the account it belongs to |
 | VS Code: the key is wrong or has changed | Show it with `sidepiper key`, and enter it again |
 | VS Code: the server is off or can't be reached. Or the check of the address gives 502 or 530 | If `sidepiper status` is fine, look at Caddy with `sudo systemctl status caddy --no-pager`, or at the tunnel with `sudo systemctl status cloudflared --no-pager` |
 | VS Code: the certificate is missing or not valid | See what Caddy says with `sudo journalctl -u caddy -n 50 --no-pager`. Usually the domain doesn't point to this server yet, or port 80 or 443 is closed |
