@@ -132,8 +132,10 @@ test('the end of the sign-in is warned of a week before the earlier date, which 
   const [summary, who, next] = noticeLines();
   const earliest = soon.state === 'signedIn' && soon.signInEnds ? new Date(soon.signInEnds.earliest) : new Date(Number.NaN);
   expect(summary).toMatch(/^Claude Code's sign-in on the server ends soon, on /);
-  expect(summary, 'the day of the earlier date, in the format of this computer').toContain(String(earliest.getDate()));
-  expect(summary).not.toContain(String(new Date(earliest.getTime() + 3 * DAY).getDate()));
+  // In this computer's own language, digits and calendar.
+  const dayOf = (date: Date) => new Intl.DateTimeFormat(undefined, { day: 'numeric' }).format(date);
+  expect(summary, 'the day of the earlier date, in the format of this computer').toContain(dayOf(earliest));
+  expect(summary).not.toContain(dayOf(new Date(earliest.getTime() + 3 * DAY)));
   expect(who).toBe('Only whoever set up the server can fix this.');
   expect(next).toMatch(/^Ask whoever set up the server to sign Claude Code in again/);
 
