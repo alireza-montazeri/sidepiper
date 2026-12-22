@@ -20,6 +20,7 @@ import {
 import * as z from 'zod';
 import { CantStart } from '../commands/processTree';
 import type { App } from '../commands/app';
+import { loadPage, MAX_PAGE_TEXT, NoPage, statusOf, type Page } from '../commands/checkUrl';
 import { TOO_MANY_APPS, type CommandResult, type Commands } from '../commands/commands';
 import { MAX_OUTPUT, type OutputText } from '../commands/output';
 import { whyNotShown } from '../commands/shownExactly';
@@ -188,8 +189,7 @@ export class WorkspaceTools {
         return `Stopped ${app.id}, with everything it started.`;
       }
       case 'check_url':
-        parse(tool, CheckUrlSchema, args);
-        throw new Refusal(NOT_YET);
+        return this.#checkUrl(call, parse(tool, CheckUrlSchema, args).url, signal);
     }
   }
 
@@ -282,6 +282,26 @@ export class WorkspaceTools {
     return describeStart(await refusingIfCantStart(this.#commands.startApp({ conversation: sessionId, command, folder: this.#root }, signal)));
   }
 
+  /** Only an app of this conversation, at exactly the address its program listens on now, and nothing of the user's goes with it. */
+  async #checkUrl({ sessionId }: ToolCall, url: string, signal: AbortSignal | undefined): Promise<ToolOutcome> {
+    const address = URL.parse(url);
+    const isLocal = address?.hostname === 'localhost' || address?.hostname === '127.0.0.1';
+    if (address?.protocol !== 'http:' || !isLocal || address.username !== '' || address.password !== '') throw new Refusal(ONLY_LOCAL);
+    const port = Number(address.port === '' ? 80 : address.port);
+    const listening = await this.#commands.listenerFor(sessionId, port, address.hostname === '127.0.0.1');
+    if (listening === null) {
+      const where = address.hostname === '127.0.0.1' ? `127.0.0.1 port ${String(port)}` : `port ${String(port)}`;
+      throw new Refusal(`No app that start_app started in this conversation listens on ${where} now. Use read_app_output to see an app's address, or start it with start_app.`);
+    }
+    try {
+      return describePage(await loadPage({ listening, path: `${address.pathname}${address.search}`, hostHeader: address.host, waitMs: this.#commands.pageWaitMs, signal }));
+    } catch (error) {
+      if (signal?.aborted === true) throw new Stopped();
+      if (error instanceof NoPage) throw new Refusal(error.message);
+      throw error;
+    }
+  }
+
   #app({ sessionId }: ToolCall, id: string): App {
     const app = this.#commands.findApp(sessionId, id);
     if (app) return app;
@@ -344,7 +364,23 @@ const COMMAND_DECLINED: ToolOutcome = {
   outcome: 'declined',
 };
 
-const NOT_YET = "This version of SidePiper on the user's computer can't do this yet. Tell the user what to run, step by step, instead.";
+const ONLY_LOCAL =
+  "check_url only loads pages from apps that start_app started, at http://localhost or http://127.0.0.1 with the app's port, such as http://localhost:5173/. It can't load other addresses.";
+
+function describePage({ status, type, location, text, isCut }: Page): ToolOutcome {
+  const heading = `${statusOf(status)}${type === '' ? '' : `, ${type}`}`;
+  if (location !== null && status >= 300 && status < 400) {
+    return {
+      text: `${statusOf(status)}. It leads to ${location}, which SidePiper didn't follow. To check that page too, call check_url with it, if it belongs to an app that start_app started.`,
+      isError: false,
+    };
+  }
+  const isError = status >= 400;
+  if (text === null) return { text: `${heading}. It isn't text, so it isn't shown.`, isError };
+  if (text === '') return { text: `${heading}. The page sent nothing.`, isError };
+  const notes = isCut ? [`(Only the beginning is shown, because the page is longer than ${MAX_PAGE_TEXT.toLocaleString('en')} characters.)`] : [];
+  return { text: withNotes(`${heading}. What the page sent, as text. Pictures, styles and scripts that it loads were not loaded:\n\n${text}`, notes), isError };
+}
 
 async function refusingIfCantStart<T>(starting: Promise<T>): Promise<T> {
   try {

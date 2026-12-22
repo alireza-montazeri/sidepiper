@@ -1,6 +1,7 @@
 import { Stopped } from '../workspace/searchText';
 import { App } from './app';
 import { commandEnvironment } from './environment';
+import type { Listening } from './listeningPorts';
 import { Output, type OutputText } from './output';
 import { CantStart, startTree, type ProcessTree } from './processTree';
 
@@ -27,11 +28,16 @@ const MAX_ENDED_APPS = 20;
 /** How long start_app waits for an address before it answers without one. */
 const ADDRESS_WAIT_MS = 20_000;
 
+/** How long check_url waits for a page. */
+const PAGE_WAIT_MS = 10_000;
+
 export const TOO_MANY_APPS = `SidePiper already runs ${String(MAX_APPS)} apps in this window, which is the most it allows. Stop one that is no longer needed with stop_app, or ask the user to stop one, then try again.`;
 
 export interface CommandsOptions {
   /** How long start_app waits for an address. */
   readonly addressWaitMs?: number;
+  /** How long check_url waits for a page. */
+  readonly pageWaitMs?: number;
   /** Told whenever an app starts, changes or ends. */
   readonly onChange?: () => void;
 }
@@ -58,11 +64,13 @@ export class Commands {
   #appsStarting = 0;
   #appsEver = 0;
   readonly #addressWaitMs: number;
+  readonly pageWaitMs: number;
   readonly #onChange: () => void;
   #isClosed = false;
 
   constructor(options: CommandsOptions = {}) {
     this.#addressWaitMs = options.addressWaitMs ?? ADDRESS_WAIT_MS;
+    this.pageWaitMs = options.pageWaitMs ?? PAGE_WAIT_MS;
     this.#onChange = options.onChange ?? (() => undefined);
   }
 
@@ -99,6 +107,17 @@ export class Commands {
   /** The app of this conversation that already runs exactly this command. */
   runningApp(conversation: string, command: string): App | null {
     return this.apps(conversation).find((app) => app.isRunning && app.command === command) ?? null;
+  }
+
+  /**
+   * Where a program of a running app of this conversation listens on this port now, if one does. Asked again each time,
+   * because an app that ended leaves its port to any other program.
+   */
+  async listenerFor(conversation: string, port: number, onlyIpv4: boolean): Promise<Listening | null> {
+    const found: Listening[] = [];
+    for (const app of this.apps(conversation)) found.push(...(await app.listening()));
+    const usable = found.filter((listening) => listening.port === port && (!onlyIpv4 || listening.host === '127.0.0.1'));
+    return usable.find(({ host }) => host === '127.0.0.1') ?? usable[0] ?? null;
   }
 
   canStartApp(): boolean {
