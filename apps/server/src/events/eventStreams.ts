@@ -1,11 +1,13 @@
 import type { ServerResponse } from 'node:http';
 import { finished } from 'node:stream';
 import { KEEP_ALIVE_MS, MAX_REQUEST_BYTES, MAX_WORKING_SESSIONS, type ProjectId, type ServerEvent } from '@sidepiper/protocol';
+import { PRIVATE_ANSWER } from '../http/sendJson';
 
 const HEADERS = {
+  ...PRIVATE_ANSWER,
   'Content-Type': 'text/event-stream',
   // Proxies may otherwise collect the events and pass them on late.
-  'Cache-Control': 'no-cache, no-transform',
+  'Cache-Control': 'no-store, no-transform',
   'X-Accel-Buffering': 'no',
 };
 

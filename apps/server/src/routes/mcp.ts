@@ -3,7 +3,7 @@ import { isToolName, MAX_CLAUDE_MESSAGE_BYTES, TOOL_NAMES, TOOL_SERVER, TOOLS } 
 import * as z from 'zod';
 import { HttpError } from '../http/httpError';
 import type { Exchange, Guard, Route } from '../http/route';
-import { sendJson } from '../http/sendJson';
+import { PRIVATE_ANSWER, sendJson } from '../http/sendJson';
 import { parseJson } from '../parseJson';
 import type { Session } from '../sessions/session';
 import type { Sessions } from '../sessions/sessions';
@@ -96,7 +96,7 @@ function answerMessage(session: Session, { body, response }: Exchange, version: 
     // A notification. None needs an answer.
     const cancelled = method === 'notifications/cancelled' ? CancelledSchema.safeParse(params).data : undefined;
     if (cancelled) session.cancelCall(cancelled.requestId);
-    response.writeHead(202).end();
+    response.writeHead(202, PRIVATE_ANSWER).end();
     return;
   }
   const reply = (result: object) => {
