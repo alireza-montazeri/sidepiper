@@ -30,6 +30,8 @@ SidePiper runs as the account that Claude Code is signed in with. That must not 
 
 **Use a server that holds nothing else that matters, and an account whose `sudo` asks for a password.** Whoever breaks into SidePiper can do what this account can. Without a password for `sudo`, that is everything on the server. With one it is harder, but not impossible.
 
+SidePiper itself runs with only the account's own group. Other groups of the account, such as `docker`, `lxd` or `adm`, which can lead to administrator rights, don't count for SidePiper. They still count for what you start yourself.
+
 If you already sign in with an account of your own, see whether `sudo` asks:
 
 ```bash
@@ -128,8 +130,10 @@ It changes only these places:
 |---|---|
 | `/opt/sidepiper` | The program: the version that runs, and the one before it |
 | `/etc/systemd/system/sidepiper.service` | Starts SidePiper with the server, and again after a crash |
+| `/etc/systemd/system/sidepiper.socket` | Holds the port of SidePiper from the start of the server, also while SidePiper restarts or is updated, so that no other program can take it |
 | `/usr/local/bin/sidepiper` | The command `sidepiper`, for everything in [Looking after it](#looking-after-it) |
 | `~/.sidepiper` | Your access key and the conversations. SidePiper makes it when it starts |
+| `~/.ssh` | Only if you have none: an empty folder that only you can open. SidePiper keeps it out of its own reach, but only if it is there when SidePiper starts. It stays when you remove SidePiper |
 | `/run/sidepiper.lock` | Keeps two installers from running at once. It is empty, and gone after a restart |
 
 See whether everything is right:
@@ -345,6 +349,12 @@ rm -rf ~/.claude/projects/*--sidepiper-sessions-*
 
 Conversations that are still in VS Code stay readable there, but Claude no longer remembers them.
 
+When less than 500 MB is free on the drive with `~/.sidepiper` or with your home folder, SidePiper takes no new messages, and VS Code says that the disk is almost full. Reading, stopping and deleting conversations still work. To see the free space:
+
+```bash
+df -h ~ ~/.sidepiper
+```
+
 ---
 
 ## When something is wrong
@@ -357,8 +367,8 @@ sidepiper status
 
 | What you see | What to do |
 |---|---|
-| `sidepiper status`: the access key is damaged | Make a new one with `sidepiper key --new`. SidePiper then starts by itself |
-| `sidepiper status`: the port is already in use | See which program uses it with `sudo ss -ltnp 'sport = :8765'`. Stop that program, then `sidepiper restart` |
+| `sidepiper status`: the access key is damaged | Make a new one with `sidepiper key --new`. SidePiper then starts at once. Until then it tries again every minute |
+| `sidepiper status`: another program uses the port | See which program uses it with `sudo ss -ltnp 'sport = :8765'`. `systemd` and `node` there are SidePiper. Stop the other program, then `sidepiper restart` |
 | `sidepiper status`: Claude Code is not signed in. Or VS Code says "Claude Code isn't signed in on the server", or that its sign-in ends soon | `claude auth login`. Then the user presses Check again in VS Code |
 | VS Code: Anthropic refused the API key, or the account has no credit | Check the key that Claude Code uses on the server, or add credit to the account it belongs to |
 | VS Code: the key is wrong or has changed | Show it with `sidepiper key`, and enter it again |
@@ -366,6 +376,8 @@ sidepiper status
 | VS Code: the certificate is missing or not valid | See what Caddy says with `sudo journalctl -u caddy -n 50 --no-pager`. Usually the domain doesn't point to this server yet, or port 80 or 443 is closed |
 | VS Code: something else answers at this address | Check the address with the command in [part 5](#check-the-address). With Cloudflare, switch off "Browser Integrity Check" for this address in its dashboard |
 | Replies stop in the middle, and the server is slow | It may have too little memory. Look at it with `free -h` |
+| VS Code: the server's disk is almost full | Make room as in [Conversations and disk space](#conversations-and-disk-space). The next message then goes |
+| VS Code: the server is receiving too much at once | Many large messages arrive at the same time. Wait a minute. If it keeps happening and nobody you know sends them, change the access key |
 | Nothing here helps | `sidepiper log` shows the last messages |
 
 To use another port than 8765, unpack the package and run `bash sidepiper-server-0.1.0/install.sh --port 8766`. Then change the port in the file of Caddy or Cloudflare too.
@@ -376,7 +388,7 @@ To use another port than 8765, unpack the package and run `bash sidepiper-server
 sidepiper uninstall
 ```
 
-This removes SidePiper from the first three places in the table of [part 4](#4-install-sidepiper). Claude Code, its sign-in, Node.js, and Caddy or Cloudflare's program stay. So do the access key and the conversations in `~/.sidepiper`, in case you install SidePiper again.
+This removes SidePiper from the first four places in the table of [part 4](#4-install-sidepiper). Claude Code, its sign-in, Node.js, and Caddy or Cloudflare's program stay. So do the access key and the conversations in `~/.sidepiper`, in case you install SidePiper again.
 
 To delete those as well, use this instead. It asks twice, because nobody can get them back.
 
