@@ -1,13 +1,14 @@
 import type { EventStreams } from '../events/eventStreams';
 import { waitWithoutLimit } from '../http/connections';
 import { requireProject } from '../http/requireProject';
-import type { Route } from '../http/route';
+import { SMALL_BODY_BYTES, type Route } from '../http/route';
 import type { Sessions } from '../sessions/sessions';
 
 export function eventsRoute(events: EventStreams, sessions: Sessions): Route {
   return {
     method: 'GET',
     path: '/v1/events',
+    maxBytes: SMALL_BODY_BYTES,
     handle({ url, request, response }) {
       const project = requireProject(url);
       waitWithoutLimit(request);

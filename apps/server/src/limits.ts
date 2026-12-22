@@ -1,12 +1,13 @@
 import type { StreamLimits } from './events/eventStreams';
 import type { ConnectionLimits } from './http/connections';
+import type { HeldLimits } from './http/heldBytes';
 import { MAX_PROJECT_SESSIONS, MAX_SESSIONS, MAX_STORED_BYTES } from '@sidepiper/protocol';
 
 /**
  * What one server allows, so that someone with the access key can't fill its memory or disk. The owner can't change
  * these: only the tests set smaller ones, to reach a limit that is too large to reach in a test.
  */
-export interface ServerLimits extends StreamLimits, ConnectionLimits {
+export interface ServerLimits extends StreamLimits, ConnectionLimits, HeldLimits {
   /** Conversations in one project, and on the whole server. */
   readonly projectSessions: number;
   readonly sessions: number;
@@ -35,4 +36,6 @@ export const SERVER_LIMITS: ServerLimits = {
   idleMs: 60_000,
   checkEveryMs: 1_000,
   connections: 200,
+  heldBytes: 100 * 1024 * 1024,
+  heldForSmallBytes: 10 * 1024 * 1024,
 };

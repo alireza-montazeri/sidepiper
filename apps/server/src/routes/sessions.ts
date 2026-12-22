@@ -1,4 +1,5 @@
 import {
+  MAX_REQUEST_BYTES,
   MAX_SESSION_BYTES,
   MAX_WORKING_SESSIONS,
   SendMessageSchema,
@@ -11,7 +12,7 @@ import { isOffered, MODELS } from '../claude/models';
 import { HttpError } from '../http/httpError';
 import { parseBody } from '../http/parseBody';
 import { requireProject } from '../http/requireProject';
-import type { Exchange, Route } from '../http/route';
+import { SMALL_BODY_BYTES, type Exchange, type Route } from '../http/route';
 import type { ServerLimits } from '../limits';
 import { sendJson } from '../http/sendJson';
 import { checkMessage, type Message } from '../sessions/message';
@@ -84,6 +85,7 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits): Route[]
     {
       method: 'POST',
       path: '/v1/sessions',
+      maxBytes: SMALL_BODY_BYTES,
       handle(exchange) {
         const start = parseBody(StartSessionSchema, exchange.body);
         requireRoomForSession(start.project);
@@ -94,6 +96,7 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits): Route[]
     {
       method: 'GET',
       path: '/v1/sessions/:id',
+      maxBytes: SMALL_BODY_BYTES,
       handle(exchange) {
         sendJson(exchange.response, 200, requireSession(exchange).record.contents);
       },
@@ -101,6 +104,7 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits): Route[]
     {
       method: 'POST',
       path: '/v1/sessions/:id/messages',
+      maxBytes: MAX_REQUEST_BYTES,
       handle(exchange) {
         const session = requireSession(exchange);
         const { text, attachments, model } = parseBody(SendMessageSchema, exchange.body);
@@ -116,6 +120,7 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits): Route[]
     {
       method: 'GET',
       path: '/v1/sessions/:id/pictures/:picture',
+      maxBytes: SMALL_BODY_BYTES,
       async handle(exchange) {
         const picture = await requireSession(exchange).picture(exchange.parts.picture ?? '');
         if (!picture) throw new HttpError(404, "This picture isn't on the server any more. Its name still shows where it was.");
@@ -125,6 +130,7 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits): Route[]
     {
       method: 'POST',
       path: '/v1/sessions/:id/stop',
+      maxBytes: SMALL_BODY_BYTES,
       async handle(exchange) {
         await requireSession(exchange).stop();
         // Looked up again, because it may have been deleted in the meantime.
@@ -134,6 +140,7 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits): Route[]
     {
       method: 'DELETE',
       path: '/v1/sessions/:id',
+      maxBytes: SMALL_BODY_BYTES,
       async handle(exchange) {
         await sessions.delete(requireSession(exchange));
         sendJson(exchange.response, 200, {});

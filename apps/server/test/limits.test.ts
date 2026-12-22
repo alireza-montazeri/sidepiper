@@ -23,6 +23,8 @@ test('the owner gets the limits that DESIGN names', () => {
     idleMs: 60_000,
     checkEveryMs: 1_000,
     connections: 200,
+    heldBytes: 100 * 1024 * 1024,
+    heldForSmallBytes: 10 * 1024 * 1024,
   });
 });
 

@@ -5,6 +5,7 @@ import { closeDataFolder } from './dataFolder';
 import { EventStreams } from './events/eventStreams';
 import { answerRequest } from './http/answerRequest';
 import { limitConnections, serverOptions } from './http/connections';
+import { HeldBytes } from './http/heldBytes';
 import { listen, type ListeningAddress } from './http/listen';
 import { SERVER_LIMITS } from './limits';
 import type { ServerOptions } from './options';
@@ -45,8 +46,9 @@ export async function startServer({ host, port, dataDir, claude, ...options }: S
     maxSteps: limits.steps,
   });
   const routes = [healthRoute(claudeStatus), eventsRoute(events, sessions), ...sessionRoutes(sessions, limits), toolResultsRoute(sessions), ...mcpRoutes(sessions, VERSION)];
-  const http = createServer(serverOptions(limits), (request, response) => void answerRequest({ accessKey, routes, isOverLimit }, request, response));
+  const http = createServer(serverOptions(limits), (request, response) => void answerRequest({ accessKey, routes, isOverLimit, held }, request, response));
   const isOverLimit = limitConnections(http, limits);
+  const held = new HeldBytes(limits);
   const address = await listen(http, host, port);
   toolAddress = onThisMachine(address.url);
 

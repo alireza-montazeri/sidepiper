@@ -1,7 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { request, type IncomingMessage } from 'node:http';
-import { text } from 'node:stream/consumers';
 import { MAX_FILE_BYTES } from '@sidepiper/protocol';
 import { expect, test } from 'vitest';
 import { memoryInUse } from '../../../test/support/memory';
@@ -9,6 +6,7 @@ import { Client } from './support/client';
 import { startChat } from './support/startChat';
 import { bearer } from './support/send';
 import { callDirectly, never, toolAccessOf } from './support/toolServer';
+import { startUpload } from './support/upload';
 
 const CODE = { mode: 'code', env: { system: 'linux' } };
 const MB = 1024 * 1024;
@@ -28,7 +26,7 @@ test.each(['POST', 'GET', 'DELETE'])('%s without the right token gets the same a
   const size = 20 * MB;
   const before = await memoryInUse();
 
-  const uploads = await Promise.all([path, path, path, unknown, unknown].map((to) => startUpload(`${server.url}${to}`, method, 'not-the-token', size)));
+  const uploads = await Promise.all([path, path, path, unknown, unknown].map((to) => startUpload(`${server.url}${to}`, method, bearer('not-the-token'), size)));
   const kept = (await memoryInUse()) - before;
 
   expect(kept, `${String(uploads.length)} requests of ${String(size)} bytes have arrived but for their last byte`).toBeLessThan(size);
@@ -67,30 +65,3 @@ test('with the right token, a message of up to 11 MB is answered and a larger on
   expect(await callDirectly(server, path, token, ping(11 * MB))).toMatchObject({ status: 200, answer: { id: 1, result: {} } });
   expect(await callDirectly(server, path, token, ping(11 * MB + 1))).toEqual({ status: 413, answer: { error: expect.stringMatching(/too much text for one tool call.*5 MB, counted in bytes/is) as string } });
 });
-
-interface Upload {
-  readonly isAnswered: () => boolean;
-  /** Sends the last byte, and waits for the answer. */
-  readonly finish: () => Promise<{ status: number | undefined; body: string }>;
-}
-
-/** Sends all of a request but its last byte, and waits until the network has taken it. */
-async function startUpload(url: string, method: string, token: string, size: number): Promise<Upload> {
-  const outgoing = request(url, { method, headers: { ...bearer(token), 'Content-Length': size }, agent: false });
-  const answered = once(outgoing, 'response') as Promise<[IncomingMessage]>;
-  // Only so that a test that fails before it finishes the request says why, and nothing else.
-  answered.catch(() => undefined);
-  let hasAnswer = false;
-  outgoing.on('response', () => (hasAnswer = true));
-  // The same megabyte each time, so that the sending side needs no memory of its own.
-  const piece = Buffer.alloc(MB, ' ');
-  for (let left = size - 1; left > 0; left -= piece.length) await new Promise((resolve) => outgoing.write(piece.subarray(0, left), resolve));
-  return {
-    isAnswered: () => hasAnswer,
-    finish: async () => {
-      outgoing.end(' ');
-      const [answer] = await answered;
-      return { status: answer.statusCode, body: await text(answer) };
-    },
-  };
-}

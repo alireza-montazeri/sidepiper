@@ -3,7 +3,7 @@ import { isToolName, MAX_CLAUDE_MESSAGE_BYTES, MAX_FILE_BYTES, TOOL_NAMES, TOOL_
 import * as z from 'zod';
 import { waitWithoutLimit } from '../http/connections';
 import { HttpError } from '../http/httpError';
-import type { Exchange, Guard, Route } from '../http/route';
+import { SMALL_BODY_BYTES, type Exchange, type Guard, type Route } from '../http/route';
 import { PRIVATE_ANSWER, sendJson } from '../http/sendJson';
 import { parseJson } from '../parseJson';
 import type { Session } from '../sessions/session';
@@ -60,12 +60,13 @@ export function mcpRoutes(sessions: Sessions, version: string): Route[] {
     return session;
   };
   // Each route asks for the session once more as it answers, because Claude may have ended while its message arrived.
-  const guard: Guard = { admit: requireSession, maxBytes: MAX_CLAUDE_MESSAGE_BYTES, tooLarge: TOO_LARGE_FOR_CLAUDE };
+  const guard: Guard = { admit: requireSession, tooLarge: TOO_LARGE_FOR_CLAUDE };
   return [
     {
       method: 'POST',
       path: '/mcp/:id',
       guard,
+      maxBytes: MAX_CLAUDE_MESSAGE_BYTES,
       handle(exchange) {
         answerMessage(requireSession(exchange), exchange, version);
       },
@@ -75,6 +76,7 @@ export function mcpRoutes(sessions: Sessions, version: string): Route[] {
       method: 'GET',
       path: '/mcp/:id',
       guard,
+      maxBytes: SMALL_BODY_BYTES,
       handle(exchange) {
         requireSession(exchange);
         sendJson(exchange.response, 405, { error: 'This tool server sends nothing by itself.' });
@@ -84,6 +86,7 @@ export function mcpRoutes(sessions: Sessions, version: string): Route[] {
       method: 'DELETE',
       path: '/mcp/:id',
       guard,
+      maxBytes: SMALL_BODY_BYTES,
       handle(exchange) {
         requireSession(exchange);
         sendJson(exchange.response, 200, {});
