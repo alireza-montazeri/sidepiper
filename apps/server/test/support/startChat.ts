@@ -1,9 +1,7 @@
 import { cp } from 'node:fs/promises';
 import { createFakeClaude, type FakeClaude } from '../../../../test/fake-claude/createFakeClaude';
-import { isRunning } from '../../../../test/fake-claude/isRunning';
 import type { Scenario } from '../../../../test/fake-claude/scenario';
 import type { ServerLimits } from '../../src/limits';
-import { until } from '../../../../test/support/clock';
 import { Client } from './client';
 import { startTestServer, temporaryFolder, type TestServer } from './testServer';
 
@@ -44,8 +42,7 @@ export async function openChat(dataDir: string, claude: FakeClaude, limits?: Par
     async restartAfterCrash() {
       const copy = await temporaryFolder();
       await cp(dataDir, copy, { recursive: true });
-      for (const { pid } of await claude.calls()) if (isRunning(pid)) process.kill(pid);
-      await until(async () => (await runningClaudes(claude)) === 0);
+      await claude.crash();
       return openChat(copy, claude, limits);
     },
   };
@@ -53,5 +50,5 @@ export async function openChat(dataDir: string, claude: FakeClaude, limits?: Par
 
 /** How many of its processes are running now. */
 export async function runningClaudes(claude: FakeClaude): Promise<number> {
-  return (await claude.calls()).filter(({ pid }) => isRunning(pid)).length;
+  return (await claude.running()).length;
 }

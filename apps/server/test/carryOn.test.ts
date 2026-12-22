@@ -1,6 +1,5 @@
 import { expect, test, vi } from 'vitest';
 import type { FakeClaude } from '../../../test/fake-claude/createFakeClaude';
-import { isRunning } from '../../../test/fake-claude/isRunning';
 import { controlClock, settle, until } from '../../../test/support/clock';
 import { runningClaudes, startChat } from './support/startChat';
 
@@ -116,8 +115,8 @@ test('a Claude that works, or that a message has just taken up, is never ended f
 
 /** Whether a Claude runs for each of these conversations. */
 async function runningFor(claude: FakeClaude, ids: readonly string[]): Promise<boolean[]> {
-  const calls = await claude.calls();
-  return ids.map((id) => calls.some(({ pid, args }) => args.includes(id) && isRunning(pid)));
+  const running = await claude.running();
+  return ids.map((id) => running.some(({ args }) => args.includes(id)));
 }
 
 test('a message can change the model, and the conversation goes on with that one', async () => {

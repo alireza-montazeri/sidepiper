@@ -212,7 +212,7 @@ odd() { # <name> <commands, run in its folder>
   (cd "$folder" && find . ! -type d ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum > "$WORK/sums" && mv "$WORK/sums" SHA256SUMS && eval "$2")
 }
 
-mkdir -p "$WORK/bin" "$WORK/empty" "$FAKE"/{memory,holding,running}
+mkdir -p "$WORK/bin" "$WORK/empty" "$FAKE"/{memory,holding,running,alive}
 touch "$FAKE"/{calls,asked,received}.jsonl
 echo '{"signIn":"subscription","reply":[{"write":"One "},"hold",{"write":"two"}]}' > "$FAKE/scenario.json"
 cat > "$WORK/bin/claude" << CLAUDE

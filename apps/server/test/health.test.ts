@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { HealthSchema, PROTOCOL_VERSION, type Health } from '@sidepiper/protocol';
 import { expect, test, vi } from 'vitest';
 import { createFakeClaude, type FakeClaude } from '../../../test/fake-claude/createFakeClaude';
-import { isRunning } from '../../../test/fake-claude/isRunning';
 import { controlClock, until } from '../../../test/support/clock';
 import extensionManifest from '../../extension/package.json';
 import { bearer, send } from './support/send';
@@ -129,7 +128,7 @@ test('stopping the server also ends a Claude that has not answered yet', async (
 });
 
 async function hasEnded(claude: FakeClaude): Promise<boolean> {
-  return !(await claude.calls()).some(({ pid }) => isRunning(pid));
+  return (await claude.running()).length === 0;
 }
 
 test.each([

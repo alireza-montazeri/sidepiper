@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isAlive, type Mark } from './alive.ts';
 import { describePicture } from './describePicture.ts';
-import { isRunning } from './isRunning.ts';
 import type { Asked, Failure, Received, Scenario, Step, ToolCall } from './scenario';
 import { connectToolServers, RefusedMessage, type ToolResult, type ToolServer } from './toolServers.ts';
 
@@ -122,7 +122,7 @@ interface OpenCall {
  * still knows afterwards copy what the real program was seen to do on 18 December 2026, when Anthropic was a stand-in.
  * Fields that say nothing about a conversation, such as costs, are left out.
  */
-export function holdConversation(folder: string, given: readonly string[]): void {
+export async function holdConversation(folder: string, mark: Mark, given: readonly string[]): Promise<void> {
   const valueOf = (option: string): string | undefined => (given.includes(option) ? given[given.indexOf(option) + 1] : undefined);
   const id = valueOf('--resume') ?? valueOf('--session-id') ?? '';
   const memoryFile = join(folder, 'memory', `${id}.json`);
@@ -146,9 +146,12 @@ export function holdConversation(folder: string, given: readonly string[]): void
   const openCalls = new Set<OpenCall>();
 
   // The real program doesn't notice a second one, and both would write to the same conversation.
-  const runningFile = join(folder, 'running', id);
-  if (existsSync(runningFile) && isRunning(Number(readFileSync(runningFile, 'utf8')))) throw new Error('Two Claudes for one conversation.');
-  writeFileSync(runningFile, String(process.pid));
+  // Each adds itself before it looks, so that of two that start together at least one finds the other.
+  const startsFile = join(folder, 'running', id);
+  appendFileSync(startsFile, `${mark}\n`);
+  for (const other of readFileSync(startsFile, 'utf8').split('\n')) {
+    if (other !== '' && other !== mark && (await isAlive(folder, other))) throw new Error('Two Claudes for one conversation.');
+  }
 
   const known = isKnown ? (JSON.parse(readFileSync(memoryFile, 'utf8')) as string[]) : [];
   // Seen on 22 December 2026, both after the server stopped properly and after it was ended at once.
@@ -464,7 +467,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
 
   async function hold(): Promise<void> {
     const file = join(folder, 'holding', String(process.pid));
-    writeFileSync(file, '');
+    writeFileSync(file, mark);
     const giveUpAt = Date.now() + LONGEST_HOLD_MS;
     while (existsSync(file) && !interrupted) {
       if (Date.now() > giveUpAt) process.exit(3);

@@ -36,7 +36,7 @@ test('a crash of Claude during a call ends the call, and the user reads what to 
   const [call = never()] = await client.calls(1);
   captureOutput();
 
-  for (const { pid } of await claude.calls()) process.kill(pid);
+  await claude.crash();
   await client.ended(id);
   await settle();
 

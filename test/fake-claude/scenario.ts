@@ -1,3 +1,5 @@
+import type { Mark } from './alive';
+
 /** What the fake Claude should imitate. */
 export interface Scenario {
   /** What Claude finds when it leaves the owner's own settings out. */
@@ -102,7 +104,7 @@ export interface Received {
 
 /** One start of the fake Claude. */
 export interface Call {
-  readonly pid: number;
+  readonly mark: Mark;
   readonly args: readonly string[];
 }
 
