@@ -1,6 +1,15 @@
 import * as z from 'zod';
 import { MAX_SESSIONS, MAX_WAITING_CALLS } from './limits';
 import { HistoryItemSchema, SessionSummarySchema } from './session';
+import { MAX_CLAUDE_MESSAGE_BYTES } from './tools';
+
+/**
+ * One event on the stream, in characters. The largest an honest server sends is a call to write a file, whose arguments
+ * came in one message from Claude: JSON written again is never longer than it came, and a character takes at least a
+ * byte. The rest is room for what the event adds. Everything else is far smaller: a hello that lists every conversation
+ * the server keeps is under 1 MB.
+ */
+export const MAX_EVENT_LENGTH = MAX_CLAUDE_MESSAGE_BYTES + 1024 * 1024;
 
 /** Sent first on every connection, so the extension can catch up on whatever it missed. */
 export const HelloEventSchema = z.object({

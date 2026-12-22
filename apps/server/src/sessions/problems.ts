@@ -1,6 +1,6 @@
 /** What the user reads when a request fails. Each one says what happened, who has to act, and what to do next. */
 
-import type { ErrorItem } from '@sidepiper/protocol';
+import { MAX_SAID_LENGTH, type ErrorItem } from '@sidepiper/protocol';
 import type { ClaudeEnding } from '../claude/claudeProcess';
 
 export const LOST_CLAUDE: Record<ClaudeEnding['how'], ErrorItem> = {
@@ -91,9 +91,6 @@ const REFUSED_MODEL = /issue with the selected model/i;
 
 /** Claude Code takes the picture out and says so as if Claude had written it, with a code. */
 const REFUSED_PICTURE = /image .*could not be processed/i;
-
-/** Claude's own words can be long, and only help whoever looks into the problem. */
-const MAX_SAID_LENGTH = 2000;
 
 /**
  * SidePiper's words for a failure of Claude's. The kind comes from Claude Code's marks, because its wording changes with

@@ -120,3 +120,23 @@ test('the largest event an honest server sends arrives whole: a file of 5 MB to 
 
   expect(events).toEqual([FIRST, call, LAST]);
 }, 30_000);
+
+test('words that an honest server keeps short arrive cut when they are far longer, and the event still arrives', async () => {
+  const long = 'w'.repeat(1024 * 1024);
+  const sessionId = '66666666-6666-4666-8666-666666666666';
+  const listed = { type: 'session', sessionId, rev: 1, session: { ...SUMMARY, title: long, model: long, problem: long } };
+  const failed = { type: 'item', sessionId, rev: 2, index: 1, item: { kind: 'error', text: 'Claude Code stopped.', said: long } };
+  const step = { type: 'item', sessionId, rev: 3, index: 2, item: { kind: 'step', tool: long, target: long, status: 'done' } };
+  const files = Array.from({ length: 12 }, (_, at) => ({ kind: 'text', name: `${String(at)}${long.slice(0, 5_000)}`, size: 1 }));
+  const sent = { type: 'item', sessionId, rev: 4, index: 0, item: { kind: 'user', text: long, attachments: files } };
+
+  const { events } = await receive([listed, failed, step, sent].map(asData).join(''), 4);
+
+  const lengths = JSON.parse(JSON.stringify(events, (_key, value: unknown) => (typeof value === 'string' && value.length > 50 ? value.length : value))) as unknown;
+  expect(lengths).toMatchObject([
+    { session: { title: 1_001, model: 201, problem: 2_001 } },
+    { item: { said: 2_001 } },
+    { item: { tool: 101, target: 1_001 } },
+    { item: { text: long.length, attachments: Array.from({ length: 10 }, () => ({ name: 101 })) } },
+  ]);
+}, 30_000);
