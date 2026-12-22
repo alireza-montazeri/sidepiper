@@ -140,6 +140,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
       });
     },
     openLink: (url) => opened.push(url),
+    openAddress: (url) => opened.push(url),
     openFolder: () => helped.push('openFolder'),
     manageTrust: () => helped.push('manageTrust'),
     onServerChange: () => undefined,

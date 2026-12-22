@@ -16,7 +16,7 @@ interface ModifiedFilesProps {
 }
 
 /** What Claude changed in one conversation, for as long as it can be undone. */
-export function ModifiedFiles({ modified: { conversationId, isGone, files, isDamaged, result, isBusy }, onGone }: ModifiedFilesProps) {
+export function ModifiedFiles({ modified: { conversationId, isGone, files, isDamaged, result, isBusy, commandsRan }, onGone }: ModifiedFilesProps) {
   const [isFolded, setFolded] = useState(() => loadDraft(FOLDED) === true);
   const listId = useId();
   const noteId = useId();
@@ -49,6 +49,7 @@ export function ModifiedFiles({ modified: { conversationId, isGone, files, isDam
             </p>
           </Warning>
         )}
+        {commandsRan && <p className="modified-note">Commands ran in this conversation. Undo doesn't cover what they did.</p>}
         {files.length > 0 && (
           <ul>
             {files.map((file) => (

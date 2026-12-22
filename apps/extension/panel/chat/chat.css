@@ -145,6 +145,48 @@
   word-break: break-all;
 }
 
+/* An app that Claude started. The command is styled as on the question card. */
+.app {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, var(--vscode-focusBorder)));
+  border-radius: var(--radius);
+}
+
+.app > * {
+  min-width: 0;
+  margin: 0;
+}
+
+.app .command,
+.app .app-output {
+  padding: 4px 6px;
+  border-radius: var(--radius);
+  background: var(--vscode-textCodeBlock-background);
+  font-family: var(--vscode-editor-font-family);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.app .app-output {
+  max-height: 12em;
+  overflow-y: auto;
+  font-size: var(--small-text);
+}
+
+.app-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.app-actions button {
+  width: auto;
+}
+
 /* Spaces that wouldn't show. The outline tells them from the same character typed in the command, also in high contrast. */
 .approval .spaces {
   outline: 1px dotted currentColor;

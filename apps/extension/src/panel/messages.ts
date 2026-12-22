@@ -172,6 +172,22 @@ const ModifiedSchema = z.object({
   result: z.string().nullable(),
   /** Claude may still change something, so nothing can be undone yet. */
   isBusy: z.boolean(),
+  /** A command or an app has run in this conversation, and Undo doesn't cover what it did. */
+  commandsRan: z.boolean(),
+});
+
+/** Something that start_app started in the open conversation. */
+const AppViewSchema = z.object({
+  id: z.string(),
+  /** Claude's, exactly as it runs. */
+  command: z.string(),
+  status: z.enum(['starting', 'running', 'stopping', 'stopped', 'ended']),
+  /** On this computer, built by SidePiper from the port its program listens on. */
+  address: z.string().nullable(),
+  /** The end of what it printed, once it has ended by itself. */
+  output: z.string().nullable(),
+  /** How it ended by itself. */
+  code: z.int().nullable(),
 });
 
 /** What Claude does to the files of the project. Only in Code. */
@@ -179,6 +195,8 @@ const WorkSchema = z.object({
   /** In the open conversation. */
   approval: ApprovalSchema.nullable(),
   modified: ModifiedSchema.nullable(),
+  /** In the open conversation, oldest first. */
+  apps: z.array(AppViewSchema),
   /** All conversations that wait for an answer of the user. */
   asking: z.array(z.string()),
 });
@@ -269,6 +287,11 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   }),
   /** Opens VS Code's before-and-after view of what a question is about. */
   z.object({ type: z.literal('viewApproval'), id: z.string().max(100) }),
+  /** Of an app in the open conversation. The extension opens only the address it found itself. */
+  z.object({ type: z.literal('openApp'), id: z.string().max(100) }),
+  z.object({ type: z.literal('stopApp'), id: z.string().max(100) }),
+  /** The card of an app that has ended. */
+  z.object({ type: z.literal('removeApp'), id: z.string().max(100) }),
   /** The question whose card is on screen now, if one is. VS Code tells the user about any other. */
   z.object({ type: z.literal('seeing'), approvalId: z.string().max(100).nullable() }),
   /** The same for a file that Claude changed. A conversation's ID names its folder of originals, so nothing else may pass. */
@@ -297,6 +320,7 @@ export type LineCounts = z.infer<typeof LineCountsSchema>;
 export type Approval = z.infer<typeof ApprovalSchema>;
 export type FileApproval = z.infer<typeof FileApprovalSchema>;
 export type CommandApproval = z.infer<typeof CommandApprovalSchema>;
+export type AppView = z.infer<typeof AppViewSchema>;
 export type ModifiedFile = z.infer<typeof ModifiedFileSchema>;
 export type Modified = z.infer<typeof ModifiedSchema>;
 export type Work = z.infer<typeof WorkSchema>;

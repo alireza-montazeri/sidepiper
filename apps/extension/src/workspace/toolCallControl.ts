@@ -115,8 +115,14 @@ export class ToolCallControl {
   /** What the user has to decide. */
   readonly approvals: Approvals;
   readonly #options: ToolCallControlOptions;
+
+  /** What runs in this window, and what the user allowed. */
+  get commands(): Commands {
+    return this.#commands;
+  }
+
   readonly #seen = new SeenFiles();
-  readonly #commands = new Commands();
+  readonly #commands: Commands;
   /** Oldest first. */
   readonly #undelivered = new Map<string, Handled>();
   /** Those of them that wait their turn, oldest first. */
@@ -131,6 +137,11 @@ export class ToolCallControl {
   constructor(options: ToolCallControlOptions) {
     this.#options = options;
     this.approvals = new Approvals(options.onChange);
+    this.#commands = new Commands({
+      onChange: () => {
+        options.onChange();
+      },
+    });
     this.requests = new OpenRequests(options.openRequests, (id) => {
       this.approvals.withdraw(id);
       // A command that runs for a conversation nobody waits for any more ends at once, whatever the server says.

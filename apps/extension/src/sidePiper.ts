@@ -4,7 +4,8 @@ import { ChatControl, type ConversationKind, type ConversationMemory } from './c
 import type { Kept, SavedDrafts } from './chat/drafts';
 import { ChangesControl, type ChangesControlOptions } from './changesControl';
 import { ConnectionControl, type ServerStore } from './connectionControl';
-import { PanelMessageSchema, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
+import type { App } from './commands/app';
+import { PanelMessageSchema, type AppView, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
 import type { Changes as ProjectChanges } from './workspace/changes';
 import type { SavedRequests } from './workspace/openRequests';
 import { ToolCallControl, type ToolCallControlOptions } from './workspace/toolCallControl';
@@ -34,6 +35,8 @@ export interface SidePiperOptions {
   readonly post: (message: ExtensionMessage) => void;
   /** Only ever gets an http or https address. VS Code shows it, and asks, before it opens a browser. */
   readonly openLink: (url: string) => void;
+  /** Only ever gets an address on this computer that SidePiper found for an app it started, so nobody needs to be asked. */
+  readonly openAddress: (url: string) => void;
   /** Lets the user choose a folder. VS Code then starts SidePiper again. */
   readonly openFolder: () => void;
   /** Shows the user where to trust the folder. */
@@ -124,6 +127,7 @@ export class SidePiper {
       hasUnsavedChanges: options.hasUnsavedChanges,
       // Once the user has stopped Claude, it can't change anything more, whatever the server says.
       isBusy: (conversation) => this.#tools.requests.has(conversation),
+      commandsRan: (conversation) => this.#tools.commands.hasRun(conversation),
       choose: options.choose,
       showChange: options.showChange,
       onChange: () => {
@@ -262,6 +266,17 @@ export class SidePiper {
       case 'answerApproval':
         this.#changes.answer(data.id, data.isAllowed, data.forConversation === true);
         break;
+      case 'openApp': {
+        const address = this.#tools.commands.app(data.id)?.address;
+        if (address?.startsWith('http://localhost:') === true) this.#options.openAddress(address);
+        break;
+      }
+      case 'stopApp':
+        void this.#tools.commands.app(data.id)?.stop();
+        break;
+      case 'removeApp':
+        this.#tools.commands.removeApp(data.id);
+        break;
       case 'seeing':
         this.#seeing = data.approvalId;
         break;
@@ -296,7 +311,9 @@ export class SidePiper {
     const files = this.#options.changes.conversations.includes(id)
       ? 'The files of your project stay as they are now, but you can no longer undo what Claude changed in this conversation.'
       : 'The files of your project are not affected.';
-    const stops = conversation.status === 'working' ? ' Claude is still working on it, and stops.' : '';
+    const stops =
+      (conversation.status === 'working' ? ' Claude is still working on it, and stops.' : '') +
+      (this.#tools.commands.apps(id).some((app) => app.isRunning) ? ' Its apps stop.' : '');
     const isSure = await this.#options.confirm({
       message: conversation.title === '' ? 'Delete this conversation?' : `Delete "${conversation.title}"?`,
       detail:
@@ -340,7 +357,7 @@ export class SidePiper {
       folder: folder().status,
       chat: this.#tabs.chat.control.view,
       code: code.view,
-      work: this.#changes.view(conversation?.id ?? null, gone),
+      work: { ...this.#changes.view(conversation?.id ?? null, gone), apps: conversation ? this.#tools.commands.apps(conversation.id).map(viewOf) : [] },
       reveal: this.#reveal,
     };
   }
@@ -393,4 +410,11 @@ function takeChanges(tab: Tab): Changes {
     entries: from !== null && loaded ? { conversationId: loaded.conversationId, from, entries: loaded.entries.slice(from) } : null,
     draft: isDraftChanged ? control.draft : null,
   };
+}
+
+/** Lines of an app that ended by itself, for its card. */
+const LAST_OUTPUT = 2_000;
+
+function viewOf({ id, command, status, address, code, output }: App): AppView {
+  return { id, command, status, address, code, output: status === 'ended' ? output.read(LAST_OUTPUT).text : null };
 }

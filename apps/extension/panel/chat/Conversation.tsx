@@ -2,6 +2,7 @@ import type { HistoryItem, SessionMode } from '@sidepiper/protocol';
 import { useDeferredValue, useEffect, useId, useRef, useState } from 'react';
 import * as z from 'zod';
 import type { DraftView, PanelState } from '../../src/panel/messages';
+import { AppCard } from '../code/AppCard';
 import { announcementOf, ApprovalCard } from '../code/ApprovalCard';
 import { FolderNeeded } from '../code/FolderNeeded';
 import { ModifiedFiles } from '../code/ModifiedFiles';
@@ -51,7 +52,7 @@ interface ShownProps extends TabSnapshot, Required<ConversationProps> {
 
 function Shown({ mode, state: { [mode]: chat, connection, work }, entries, announcements, draft, isShown }: ShownProps) {
   const { conversation, notice } = chat;
-  const { approval, modified } = mode === 'code' ? work : { approval: null, modified: null };
+  const { approval, modified, apps } = mode === 'code' ? work : { approval: null, modified: null, apps: [] };
   const [isListOpen, setListOpen] = useState(() => loadDraft(`${mode}.list`) === true);
   // Both tabs are in the page at once, so their entries can't share IDs.
   const entryId = useId();
@@ -178,6 +179,9 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
           </div>
           <div className="work" hidden={isListOpen}>
             {modified && <ModifiedFiles key={modified.conversationId} modified={modified} onGone={goToMessageBox} />}
+            {apps.map((app) => (
+              <AppCard key={app.id} app={app} onGone={goToMessageBox} />
+            ))}
             {approval && <ApprovalCard key={approval.id} approval={approval} onGone={goToMessageBox} />}
           </div>
         </>

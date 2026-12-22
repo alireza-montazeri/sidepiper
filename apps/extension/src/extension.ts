@@ -65,6 +65,9 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     openLink: (url) => {
       void openLink(url);
     },
+    openAddress: (url) => {
+      void vscode.env.openExternal(vscode.Uri.parse(url, true));
+    },
     openFolder: () => {
       void vscode.commands.executeCommand('vscode.openFolder');
     },

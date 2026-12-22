@@ -98,6 +98,18 @@ export class Commands {
     return [...this.#apps.values()].filter((app) => app.conversation === conversation);
   }
 
+  /** In any conversation of this window. For the user, who sees the app's card. */
+  app(id: string): App | null {
+    return this.#apps.get(id) ?? null;
+  }
+
+  /** The card of an app that has ended goes. */
+  removeApp(id: string): void {
+    const app = this.#apps.get(id);
+    if (app && (app.status === 'stopped' || app.status === 'ended')) this.#apps.delete(id);
+    this.#onChange();
+  }
+
   /** Only in the conversation that started it. */
   findApp(conversation: string, id: string): App | null {
     const app = this.#apps.get(id);
@@ -195,7 +207,11 @@ export class Commands {
   async #start(conversation: string, command: string, folder: string, onOutput: (chunk: Buffer) => void): Promise<ProcessTree> {
     if (this.#isClosed) throw new CantStart("VS Code is closing on the user's computer, so nothing ran.");
     const tree = await startTree({ command, folder, environment: commandEnvironment(process.env), onOutput });
-    this.#ran.add(conversation);
+    if (!this.#ran.has(conversation)) {
+      this.#ran.add(conversation);
+      // Undo now says that it doesn't cover what commands did.
+      this.#onChange();
+    }
     this.#running.add(tree);
     void tree.ended.finally(() => this.#running.delete(tree));
     // VS Code may have started to close while it started.

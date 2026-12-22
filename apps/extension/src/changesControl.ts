@@ -27,6 +27,8 @@ export interface ChangesControlOptions {
   readonly hasUnsavedChanges: (file: string) => boolean;
   /** Whether Claude may still change something in this conversation. */
   readonly isBusy: (conversation: string) => boolean;
+  /** Whether a command or an app has run in this conversation. Undo doesn't cover what it did. */
+  readonly commandsRan: (conversation: string) => boolean;
   /** Settles with the action the user chose, or null if they cancelled. */
   readonly choose: (question: Choice) => Promise<string | null>;
   readonly showChange: (change: ShownChange) => void;
@@ -60,8 +62,8 @@ export class ChangesControl {
    * @param gone Those with changes that the server doesn't have. Only the user lets go of originals, never a server, so
    * they show while no conversation is open.
    */
-  view(conversation: string | null, gone: readonly string[]): Work {
-    const { approvals, changes, isBusy } = this.#options;
+  view(conversation: string | null, gone: readonly string[]): Omit<Work, 'apps'> {
+    const { approvals, changes, isBusy, commandsRan } = this.#options;
     const question = conversation === null ? null : approvals.of(conversation);
     // After the last file is undone, nothing but the words about it is left.
     const shown = conversation ?? gone[0] ?? this.#result?.conversation;
@@ -71,7 +73,10 @@ export class ChangesControl {
     const isEmpty = files.length === 0 && !isDamaged && result === null;
     return {
       approval: question && approvalOf(question),
-      modified: shown === undefined || isEmpty ? null : { conversationId: shown, isGone: conversation === null, files, isDamaged, result, isBusy: this.#isUndoing || isBusy(shown) },
+      modified:
+        shown === undefined || isEmpty
+          ? null
+          : { conversationId: shown, isGone: conversation === null, files, isDamaged, result, isBusy: this.#isUndoing || isBusy(shown), commandsRan: commandsRan(shown) },
       asking: approvals.conversations,
     };
   }
@@ -120,13 +125,13 @@ export class ChangesControl {
 
   /** Asks first, naming the files that someone else changed too. */
   async undo(conversation: string): Promise<void> {
-    const { changes, hasUnsavedChanges, isBusy, choose, onChange } = this.#options;
+    const { changes, hasUnsavedChanges, isBusy, commandsRan, choose, onChange } = this.#options;
     const count = changes.list(conversation).length;
     if (this.#isUndoing || isBusy(conversation) || count === 0) return;
     this.#isUndoing = true;
     try {
       const review = await changes.reviewUndo(conversation, { hasUnsavedChanges });
-      const choice = await choose(questionAbout(count, review));
+      const choice = await choose(questionAbout(count, review, commandsRan(conversation)));
       // The user may have sent a message since, in spite of the question.
       if (choice === null || isBusy(conversation)) return;
       await changes.undo(conversation, { hasUnsavedChanges, alsoChanged: choice === UNDO_EVERYTHING ? review.changed : [] });
@@ -139,8 +144,9 @@ export class ChangesControl {
   }
 }
 
-function questionAbout(count: number, { changed, unsaved }: UndoReview): Choice {
+function questionAbout(count: number, { changed, unsaved }: UndoReview, commandsRan: boolean): Choice {
   const detail = ['Files go back to exactly how they were before Claude changed them. Files that Claude created are deleted.'];
+  if (commandsRan) detail.push("A command that ran in this conversation may be why a file changed afterwards. Undo doesn't cover what commands did.");
   if (changed.length > 0) {
     const them = changed.length === 1 ? 'it' : 'them';
     detail.push(`You or another program also changed ${listed(changed.map(({ path }) => path))}. If you undo ${them} too, those changes are lost for good.`);
