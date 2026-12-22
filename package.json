@@ -15,7 +15,8 @@
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "build": "npm run build --workspace @sidepiper/server --workspace sidepiper",
-    "package": "npm run build && npm run package --workspace @sidepiper/server --workspace sidepiper"
+    "package": "npm run build && npm run package --workspace @sidepiper/server --workspace sidepiper",
+    "audit:dependencies": "npm audit --omit=dev --audit-level=info && npm audit --audit-level=high"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

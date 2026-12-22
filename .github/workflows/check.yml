@@ -36,6 +36,22 @@ jobs:
           cd "$RUNNER_TEMP/server-alone"
           node sidepiper-server.mjs --version
 
+  # Known problems in the packages, as npm's registry lists them today. Any problem in a package that ships inside the
+  # extension or the server fails, and in a build tool only "high" or worse (DESIGN D-110). It needs the network and can
+  # fail on any day a new problem is found, so it is not part of "npm run check" or "npm test".
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run audit:dependencies
+
   # The server's installer, for real. This machine is thrown away afterwards, which the script wants to be told.
   install-on-linux:
     runs-on: ubuntu-latest
