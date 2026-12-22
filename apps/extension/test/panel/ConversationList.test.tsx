@@ -2,7 +2,7 @@
 import { fakeVsCode } from './support/fakeVsCode';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { settle, until } from '../../../../test/support/clock';
 import { ConversationList } from '../../panel/chat/ConversationList';
 import { openSidePiper } from './support/openSidePiper';
@@ -36,7 +36,15 @@ async function openList(server: ScriptedServer) {
   return running;
 }
 
-test('the list shows conversations in which something was sent, newest first, with when and how they went', async () => {
+// The oldest was used three hours before. The order of a date and the 12 or 24 hours are the computer's own.
+test.each<[string, Date, RegExp]>([
+  ['the time of one used today', new Date(2026, 11, 23, 12), /^Plan a trip0?9[:.]00/],
+  ['the day of one used before today', new Date(2026, 11, 23, 1), /^Plan a trip(?=.*22)(?!.*[:.]\d)/],
+])('the list shows conversations in which something was sent, newest first, with how they went and %s', async (_case, now, oldest) => {
+  vi.useFakeTimers({ toFake: ['Date'], now });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const server = await startScriptedServer();
   fourConversations(server);
 
@@ -45,7 +53,7 @@ test('the list shows conversations in which something was sent, newest first, wi
   expect(listed()).toEqual([
     [expect.stringMatching(/^Write a poem.+Claude is working$/), 'Delete'],
     [expect.stringMatching(/^Fix my code.+The last request failed$/), 'Delete'],
-    [expect.stringMatching(/^Plan a trip\d[^A-Za-z]*(am|pm|AM|PM)?$|^Plan a trip\d+ \w+$/), 'Delete'],
+    [expect.stringMatching(oldest), 'Delete'],
   ]);
   expect(screen.getAllByRole('button', { name: /^Delete/ }).map((button) => button.getAttribute('aria-label'))).toEqual([
     'Delete "Write a poem"',
