@@ -26,9 +26,12 @@ GROUP=sidepiper-check
 ! getent group "$GROUP" > /dev/null || refuse "the group $GROUP is there already."
 # The installer makes ~/.ssh if it is missing, and leaves it. This script takes it away again if it was missing.
 [ -e ~/.ssh ] && SSH_WAS_THERE=yes || SSH_WAS_THERE=no
-# Homebrew's folder, and the home folder of another account. Both are made here, and removed at the end.
-HOMEBREW=/home/linuxbrew OTHER_HOME=/home/sidepiper-check
-for place in "$HOMEBREW" "$OTHER_HOME"; do [ ! -e "$place" ] || refuse "$place is there already."; done
+# Homebrew's folder, the home folder of another account, one that is a link and where it leads, and something that runs for
+# the owner. All of them are made here, and removed at the end.
+HOMEBREW=/home/linuxbrew OTHER_HOME=/home/sidepiper-check LINKED_HOME=/home/sidepiper-link REAL_HOME=/srv/sidepiper-check
+RUNS_FOR_OWNER=/run/user/sidepiper-check
+MADE_HERE=("$HOMEBREW" "$OTHER_HOME" "$LINKED_HOME" "$REAL_HOME" "$RUNS_FOR_OWNER")
+for place in "${MADE_HERE[@]}"; do [ ! -e "$place" ] && [ ! -L "$place" ] || refuse "$place is there already."; done
 
 # --- Helpers ---
 
@@ -42,7 +45,7 @@ leave() {
   jobs -p | xargs --no-run-if-empty kill 2> /dev/null
   rm -rf "$WORK"
   ! getent group "$GROUP" > /dev/null || sudo groupdel "$GROUP"
-  sudo rm -rf "$HOMEBREW" "$OTHER_HOME"
+  sudo rm -rf "${MADE_HERE[@]}"
   if [ "$SSH_WAS_THERE" = no ]; then rmdir ~/.ssh 2> /dev/null; fi
 }
 trap leave EXIT
@@ -220,18 +223,19 @@ odd() { # <name> <commands, run in its folder>
 mkdir -p "$WORK/bin" "$WORK/empty" "$FAKE"/{memory,holding,running,alive}
 touch "$FAKE"/{calls,asked,received}.jsonl
 echo '{"signIn":"subscription","reply":[{"write":"One "},"hold",{"write":"two"}]}' > "$FAKE/scenario.json"
+# Says what it can do of all that the stricter settings of the service forbid.
+cat > "$WORK/could-do" << 'COULD'
+[ ! -e /proc/1 ] || echo 'see the processes of others'
+[ ! -e /proc/meminfo ] || echo 'see the memory of the system'
+! unshare --user true || echo 'make namespaces'
+! setarch "$(uname -m)" -R true || echo 'change its personality'
+[ "$(ulimit -Hc)" = 0 ] || echo 'leave a core file'
+COULD
 cat > "$WORK/bin/claude" << CLAUDE
 #!/bin/sh
 # Leaves a mark if it can read a file that only another group of the owner's may read.
 ! cat $WORK/group-only > /dev/null 2>&1 || touch $FAKE/read-group-only
-# Writes down what it could do of what the stricter settings of the service forbid. Empty if nothing.
-{
-  [ ! -e /proc/1 ] || echo 'sees the processes of others'
-  [ ! -e /proc/meminfo ] || echo 'sees the memory of the system'
-  ! unshare --user true 2> /dev/null || echo 'makes namespaces'
-  ! setarch "\$(uname -m)" -R true 2> /dev/null || echo 'changes its personality'
-  [ "\$(ulimit -Hc)" = 0 ] || echo 'may leave a core file'
-} > $FAKE/could-do 2>&1
+sh $WORK/could-do > $FAKE/could-do 2> /dev/null
 # While the file "hungry" is there, a conversation does nothing but use up the memory.
 case "$FAKE/hungry \$*" in
   *stream-json*) [ ! -e $FAKE/hungry ] || exec $NODE -e 'const all = []; setInterval(() => all.push(Buffer.alloc(2e7, 1)), 20)' ;;
@@ -372,7 +376,8 @@ for attempt in 'cat ~/.ssh/install-check' 'echo key >> ~/.ssh/authorized_keys' '
 done
 # There the owner's own systemd listens while the owner is signed in, and would start anything outside the service, and
 # there may be the owner's agents for SSH keys.
-check "it can't reach what runs for the owner in /run/user" [ -z "$(inside 'ls -A /run/user')" ]
+sudo mkdir -p "$RUNS_FOR_OWNER"
+check "it can't reach what runs for the owner in /run/user" [ "$(ls -d "$RUNS_FOR_OWNER") $(inside 'ls -A /run/user && echo and nothing')" = "$RUNS_FOR_OWNER and nothing" ]
 start_chat
 sudo cat "/proc/$(service MainPID)/environ" "/proc/$(ls "$FAKE/holding")/environ" | tr '\0' '\n' > "$WORK/environment"
 check "neither it nor Claude sees the API key of the owner's shell" not grep ANTHROPIC "$WORK/environment"
@@ -380,9 +385,16 @@ check "Claude Code doesn't update itself" [ "$(grep -c '^DISABLE_AUTOUPDATER=1$'
 claude=$(ls "$FAKE/holding")
 check "Claude has only the owner's own group too" own_group "$claude"
 check '... and could not read the file of that group' not test -e "$FAKE/read-group-only"
-cp "$FAKE/could-do" "$WORK/output"
-[ -f "$FAKE/could-do" ] && [ ! -s "$FAKE/could-do" ]
-result $? "Claude can't see other processes or the memory of the system, make namespaces, change its personality or leave a core file"
+# Only what this script can do itself shows anything: some systems forbid namespaces to every program.
+sh "$WORK/could-do" > "$WORK/could-do-here" 2> /dev/null
+check 'Claude tried what the stricter settings forbid' test -f "$FAKE/could-do"
+while read -r act; do
+  if grep -qxF "$act" "$WORK/could-do-here"; then
+    check "... and can't $act" not grep -xF "$act" "$FAKE/could-do"
+  else
+    echo "skipped ... and can't $act: on this system no program can, or the command to try it is missing"
+  fi
+done < <(sed -n "s/.* || echo '\(.*\)'/\1/p" "$WORK/could-do")
 port_socket=$(listening_socket 8765)
 check 'SidePiper has the socket of its port' has_socket "$(service MainPID)" "$port_socket"
 check "Claude doesn't get SidePiper's port" not has_socket "$claude" "$port_socket"
@@ -727,6 +739,17 @@ rm ~/.ssh/install-check && rmdir ~/.ssh
 ln -s nowhere ~/.ssh
 says 'a ~/.ssh that is a link is reported, because the service could replace it' 0 '\.ssh is a link' bash "$WORK/a/install.sh" --check
 rm ~/.ssh
+# As if the owner's home folder were a link that leads out of /home. The system's own list of accounts stays as it is.
+sudo install -d -o "$USER" "$REAL_HOME" "$REAL_HOME/.ssh" "$REAL_HOME/bin" && sudo ln -s "$REAL_HOME" "$LINKED_HOME"
+cp "$NODE" "$WORK/bin/claude" "$REAL_HOME/bin" && echo 'An invented key' > "$REAL_HOME/.ssh/install-check"
+awk -F : -v OFS=: -v name="$USER" -v home="$LINKED_HOME" '$1 == name { $6 = home } 1' /etc/passwd > "$WORK/passwd"
+linked_home() { sudo unshare --mount bash -c "mount --bind $WORK/passwd /etc/passwd && exec runuser -u $USER -- env HOME=$LINKED_HOME PATH='$LINKED_HOME/bin:$PATH' bash $WORK/a/install.sh"; }
+says 'with a home folder that is a link, SidePiper is installed and running' 0 'is installed and running' linked_home
+check '... and can write there' inside "touch $LINKED_HOME/.sidepiper/install-check"
+check '... and by the name of where the link leads' inside "touch $REAL_HOME/.sidepiper/install-check"
+check "... but can't read ~/.ssh by the name of the link" not inside "cat $LINKED_HOME/.ssh/install-check"
+check '... nor where it leads' not inside "cat $REAL_HOME/.ssh/install-check"
+ANSWERS=$WORK/yes says '... and it is removed again' 0 'SidePiper is removed' sidepiper uninstall
 # Homebrew puts every program there, and its folder belongs to whoever installed it, which is often the owner.
 sudo cp "$NODE" "$HOMEBREW/.linuxbrew/bin/node" && sudo chown -R "$USER" "$HOMEBREW"
 says "installed again, with Homebrew's Node.js, it goes on with them" 0 'is installed and running' env PATH="$HOMEBREW/.linuxbrew/bin:$PATH" bash "$WORK/a/install.sh"

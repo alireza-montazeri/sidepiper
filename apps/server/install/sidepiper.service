@@ -50,15 +50,16 @@ NoNewPrivileges=yes
 # Only what setpriv needs to become the owner. It drops them before SidePiper starts.
 CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SETPCAP
 ProtectSystem=strict
-ReadWritePaths=@HOME@
+# Both names of the home folder, here and below, because it may be a link. Usually they are the same.
+ReadWritePaths=@HOME@ @REAL_HOME@
 # A key added here would let someone sign in to the server. This helps only if the folder is there when SidePiper starts.
-InaccessiblePaths=-@HOME@/.ssh
+InaccessiblePaths=-@HOME@/.ssh -@REAL_HOME@/.ssh
 # Only the owner's home folder, no other. This also hides /run/user, where the owner's own systemd listens while the owner
 # is signed in, and would start anything outside the service, and where the owner's agents for SSH keys may be.
 ProtectHome=tmpfs
-BindPaths=@HOME@
+BindPaths=@HOME@ @REAL_HOME@
 # Homebrew keeps the programs it installs there, which may be Node.js or Claude Code. Its folder often belongs to the owner.
-BindReadOnlyPaths=-/home/linuxbrew
+BindReadOnlyPaths=-/home/linuxbrew/.linuxbrew
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes

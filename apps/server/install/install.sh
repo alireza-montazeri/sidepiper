@@ -92,7 +92,7 @@ is_hidden() { # <program>
   local place
   for place in "$1" "$(readlink -f -- "$1")"; do
     case $place in
-      "$(owner_home)"/* | /home/linuxbrew/*) ;;
+      "$(owner_home)"/* | "$(real_home)"/* | /home/linuxbrew/.linuxbrew/*) ;;
       /home/* | /root/*) return 0 ;;
     esac
   done
@@ -131,7 +131,8 @@ $(guide_commands node)")
 
   for value in "$NODE" "$CLAUDE"; do
     if is_hidden "$value"; then
-      PROBLEMS+=("SidePiper can't start $value, because it is in another account's home folder, and SidePiper may only open yours. Install that program for your own account, or for everyone on this server.")
+      PROBLEMS+=("SidePiper can't start $value, because it is in another account's home folder, and SidePiper may only open yours. Install that program for your own account, or for everyone, for example in /usr/local.
+   Then unpack the package and run: bash install.sh")
     fi
   done
 
@@ -147,7 +148,7 @@ $(guide_commands node)")
     PROBLEMS+=("SidePiper is already installed here for $installed_owner. Sign in with that account, or remove it first with: sidepiper uninstall")
   fi
   # They become part of the service file.
-  for value in "$OWNER" "$(owner_home)" "$NODE" "$CLAUDE"; do
+  for value in "$OWNER" "$(owner_home)" "$(real_home)" "$NODE" "$CLAUDE"; do
     [[ $value =~ ^[A-Za-z0-9/._+@-]*$ ]] ||
       PROBLEMS+=("SidePiper can't work with the name \"$value\". Use an account and folders with only letters, digits and the characters / . _ + @ -")
   done
