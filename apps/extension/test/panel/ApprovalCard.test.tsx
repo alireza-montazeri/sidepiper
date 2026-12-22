@@ -88,6 +88,8 @@ test.each([
   ['a soft hyphen', 'pass\u00ADwords.txt', 'pass\\u{ad}words.txt'],
   ['a letter that only fills space', '\u3164notes.txt', '\\u{3164}notes.txt'],
   ['a Braille blank', 'my\u2800notes.txt', 'my\\u{2800}notes.txt'],
+  ['tags after a letter, which can spell a hidden message', 'photo\u{e0068}\u{e0069}.png', 'photo\\u{e0068}\\u{e0069}.png'],
+  ['tags after a flag that spell no flag', '\u{1f3f4}\u{e0068}\u{e0069}\u{e007f}.png', '\u{1f3f4}\\u{e0068}\\u{e0069}\\u{e007f}.png'],
   ['the joiners and selectors that emojis need, which stay', '👩‍👩‍👧 ❤️ 🏴󠁧󠁢󠁳󠁣󠁴󠁿.txt', '👩‍👩‍👧 ❤️ 🏴󠁧󠁢󠁳󠁣󠁴󠁿.txt'],
 ])('a path with %s shows as it is, with a code for each character that shows as nothing', (_, path, shown) => {
   const approval = { ...DELETE, path };
