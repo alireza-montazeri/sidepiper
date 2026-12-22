@@ -200,10 +200,18 @@ SidePiper itself can only be reached from the server. Caddy or Cloudflare Tunnel
    sudo mkdir -p /etc/cloudflared
    sudo cp /opt/sidepiper/current/https/cloudflare-tunnel.yml /etc/cloudflared/config.yml
    sudo sed -i "s/TUNNEL-ID/$id/; s/sidepiper.example.com/$address/" /etc/cloudflared/config.yml
-   sudo cp ~/.cloudflared/$id.json /etc/cloudflared/
+   sudo install -m 600 ~/.cloudflared/$id.json /etc/cloudflared/
    sudo cloudflared tunnel --config /etc/cloudflared/config.yml ingress validate
    sudo cloudflared service install
    ```
+
+4. Delete Cloudflare's files from your home folder:
+
+   ```bash
+   rm ~/.cloudflared/cert.pem ~/.cloudflared/*.json
+   ```
+
+   `cert.pem` is your sign-in to Cloudflare. With it, someone could change your tunnels and where your domain points. The `.json` file lets a program act as your tunnel, and read what goes through it, the access key included. SidePiper and Claude run as your account, so whoever breaks into them can read your home folder. Cloudflare's program keeps its own copy in `/etc/cloudflared`, which only root can read. To change the tunnel later, sign in again with `cloudflared tunnel login`.
 
 ### Check the address
 
