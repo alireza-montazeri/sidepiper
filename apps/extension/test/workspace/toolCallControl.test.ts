@@ -7,8 +7,8 @@ import { memoryInUse } from '../../../../test/support/memory';
 import type { ProjectFolder } from '../../src/workspace/toolCallControl';
 import type { HeldRequest } from '../panel/support/scriptedServer';
 import { aboutCode, openCalls, read, remove, SLOW_TO_SEARCH, slowSearch } from './support/calls';
-import type { Files } from './support/project';
-import { nodeRuns, PROGRAMS, stillRunning, untilStarted } from './support/programs';
+import { temporaryFolder, type Files } from './support/project';
+import { nodeRuns, PROGRAMS, setForTest, stillRunning, untilStarted } from './support/programs';
 
 const NOBODY_ASKED = { text: expect.stringMatching(/user isn't waiting.*ask the user/is) as string, isError: true };
 
@@ -322,6 +322,26 @@ async function askAbout(files: Files = {}) {
   if (!question) throw new Error('Nobody was asked.');
   return { ...window, conversation, message, call, question, files: () => readdir(window.folder) };
 }
+
+test("a command whose program isn't installed sends the program with its result, and once more without it to a server from before, which refuses it", async () => {
+  const { server, control, conversation } = await askAbout();
+  control.approvals.answer(control.approvals.of(conversation)?.id ?? '', false);
+  await server.next('POST', '/v1/tool-results');
+  setForTest({ PATH: await temporaryFolder() });
+  server.push({ type: 'tool_call', sessionId: conversation, callId: randomUUID(), tool: 'run_command', args: { command: 'npm test' } });
+  await until(() => control.approvals.of(conversation) !== null);
+  control.approvals.answer(control.approvals.of(conversation)?.id ?? '', true);
+
+  const result = await server.next('POST', '/v1/tool-results');
+  const { missingProgram, ...withoutIt } = result.body as ToolResult;
+  expect(missingProgram).toBe('npm');
+  expect(withoutIt.text).toMatch(/^npm isn't installed on the user's computer\./);
+  result.answer(400, { error: 'This request arrived damaged. Try again.' });
+
+  const again = await server.next('POST', '/v1/tool-results');
+  expect(again.body).toEqual(withoutIt);
+  again.answer(200, {});
+}, 20_000);
 
 test('questions that wait for the user take no place of other calls, however many there are', async () => {
   const { server, control, answerTo } = await openCalls({ 'a.txt': 'one', 'notes.txt': 'albatross' });

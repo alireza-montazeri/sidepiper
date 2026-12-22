@@ -1,4 +1,5 @@
 import type { HistoryItem, StepOutcome, StepStatus } from '@sidepiper/protocol';
+import { INSTALLS } from '../../src/text/installs';
 import { visible } from '../../src/text/visible';
 import { DoneIcon, ErrorIcon, RunningIcon, StoppedIcon, WarningIcon } from '../shared/icons';
 
@@ -19,7 +20,11 @@ export function Step({ step }: { readonly step: StepItem }) {
   );
 }
 
-function describe({ tool, target, status, outcome, interrupted }: StepItem): string {
+function describe({ tool, target, status, outcome, interrupted, missingProgram }: StepItem): string {
+  // Only the user can install it. Claude is told the same, so that it doesn't keep trying.
+  if (status === 'failed' && missingProgram !== undefined) {
+    return `${missingProgram} isn't installed on this computer, so ${visible(target)} couldn't run. Install ${INSTALLS[missingProgram]}, then ask Claude to try again.`;
+  }
   const { doing, did, tried, failed } = wordsFor(tool, target, outcome);
   if (outcome === 'declined') return `You didn't allow ${doing}`;
   if (interrupted === true) return `${capitalized(doing)} was cut off. It may or may not have finished, and Claude is told so.`;

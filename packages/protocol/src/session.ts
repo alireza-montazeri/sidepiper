@@ -47,6 +47,9 @@ export const StepStatusSchema = z.enum(['running', 'done', 'failed', 'stopped'])
 /** What a step did to a file, or that the user said no to it. */
 export const StepOutcomeSchema = z.enum(['created', 'changed', 'deleted', 'declined']);
 
+/** A program that a command needed and the user's computer doesn't have, of those SidePiper can say what to install for. */
+export const MissingProgramSchema = z.enum(['node', 'npm', 'npx', 'python', 'python3', 'py', 'pip', 'pip3']);
+
 /** Who has to do something about a problem: the user, whoever set up the server, or nobody, because it passes by itself. */
 export const ActorSchema = z.enum(['user', 'owner', 'nobody']);
 
@@ -114,6 +117,8 @@ export const HistoryItemSchema = z.discriminatedUnion('kind', [
      * carried out. Always with "stopped", which a server or extension from before shows instead.
      */
     interrupted: z.literal(true).optional(),
+    /** The command failed because this program isn't installed. Another one, from a newer server, is left out. */
+    missingProgram: MissingProgramSchema.optional().catch(undefined),
   }),
 ]);
 
@@ -171,6 +176,7 @@ export type ComputerSystem = z.infer<typeof ComputerSystemSchema>;
 export type ProjectEnvironment = z.infer<typeof ProjectEnvironmentSchema>;
 export type StepStatus = z.infer<typeof StepStatusSchema>;
 export type StepOutcome = z.infer<typeof StepOutcomeSchema>;
+export type MissingProgram = z.infer<typeof MissingProgramSchema>;
 export type LastRequest = z.infer<typeof LastRequestSchema>;
 export type SessionSummary = z.infer<typeof SessionSummarySchema>;
 export type Retry = NonNullable<SessionSummary['retry']>;

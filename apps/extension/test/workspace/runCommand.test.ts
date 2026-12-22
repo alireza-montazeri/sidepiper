@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { chmod, readFile } from 'node:fs/promises';
+import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { Commands } from '../../src/commands/commands';
 import type { Approve, Decision } from '../../src/workspace/workspaceTools';
-import { openProject, openTools, type Files } from './support/project';
+import { openProject, openTools, temporaryFolder, type Files } from './support/project';
 import { nodeRuns, setForTest } from './support/programs';
 
 const isWindows = process.platform === 'win32';
@@ -228,6 +228,52 @@ test('a command that fails says so, with its exit code and what it printed', asy
     text: expect.stringMatching(/^It ended with exit code 3, which usually means that it failed\.\n\nWhat it printed:\nSomething is missing\.$/) as string,
     isError: true,
   });
+});
+
+/** A folder for PATH with this one program in it, which ends with the given code. */
+async function programThatEnds(name: string, code: number): Promise<string> {
+  const folder = await temporaryFolder();
+  if (isWindows) await writeFile(join(folder, `${name}.cmd`), `@exit /b ${String(code)}\r\n`);
+  else {
+    await writeFile(join(folder, name), `#!/bin/sh\nexit ${String(code)}\n`);
+    await chmod(join(folder, name), 0o755);
+  }
+  return folder;
+}
+
+// The shell of each system says so in its own way: cmd.exe ends with 1 or 9009, and /bin/sh with 127. Each runs on both.
+test.each([
+  ['npm test', 'npm', 'Node.js'],
+  ['npx vite', 'npx', 'Node.js'],
+  ['node --version', 'node', 'Node.js'],
+  ['python -m pytest', 'python', 'Python'],
+  ['pip install -r requirements.txt', 'pip', 'Python'],
+])("a command whose program isn't installed (%s) tells Claude which one, that the user has to install it, and not to keep trying", async (command, program, install) => {
+  const { tools } = await openWithUser(answering(true));
+  setForTest({ PATH: await temporaryFolder() });
+
+  const outcome = await tools.run(run(command));
+
+  expect(outcome).toMatchObject({ isError: true, missingProgram: program });
+  expect(outcome.text).toMatch(new RegExp(`^${program} isn't installed on the user's computer\\. .*Tell the user to install ${install}.*Don't try`, 's'));
+});
+
+test('a program that is installed but fails, and a missing program without advice, are told as any other failure', async () => {
+  const { tools } = await openWithUser(answering(true));
+  // The code that the shell ends with when it can't find a program, so only looking for the program tells them apart.
+  const code = isWindows ? 1 : 127;
+  setForTest({ PATH: await programThatEnds('npm', code) });
+
+  expect(await tools.run(run('npm test'))).toEqual({
+    text: expect.stringMatching(new RegExp(`^It ended with exit code ${String(code)}, which usually means that it failed\\.`)) as string,
+    isError: true,
+  });
+  expect(await tools.run(run('cargo build'))).toEqual({
+    // cmd.exe ends with 1 on newer builds of Windows 11, and with 9009 before.
+    text: expect.stringMatching(new RegExp(`^It ended with exit code ${isWindows ? '(1|9009)' : '127'}, which usually means that it failed\\.`)) as string,
+    isError: true,
+  });
+  expect(await tools.run(run('echo npm'))).toEqual({ text: expect.stringMatching(/^It finished with exit code 0\./) as string, isError: false });
 });
 
 test('a command that prints nothing says so', async () => {
