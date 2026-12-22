@@ -1,4 +1,4 @@
-import { isToolName, TOOLS, type ProjectId, type ServerEvent, type ToolCallEvent } from '@sidepiper/protocol';
+import { isToolName, TOOLS, type ProjectId, type ServerEvent, type ToolCallEvent, type ToolName } from '@sidepiper/protocol';
 import * as z from 'zod';
 import type { Kept } from '../chat/drafts';
 import { Commands } from '../commands/commands';
@@ -37,6 +37,27 @@ export interface ToolCallControlOptions {
   readonly onChange: () => void;
   /** Throws a ProblemError. */
   readonly request: <Answer>(request: Request<Answer>) => Promise<Answer>;
+  /** A tool failed in a way SidePiper didn't expect. Claude is told only that it failed. */
+  readonly onFault?: (fault: ToolFault) => void;
+}
+
+/**
+ * What the details for support keep of a fault: only SidePiper's own name for the tool, and the system's code. The
+ * error's message can hold a path, and a tool's name from the server can be anything.
+ */
+export interface ToolFault {
+  /** Null for a name that isn't one of SidePiper's tools. */
+  readonly tool: ToolName | null;
+  /** Such as EACCES. Null if the error had none. */
+  readonly code: string | null;
+}
+
+/** The system's codes, such as EACCES, and Node.js's own, such as ERR_INVALID_ARG_VALUE. */
+const SYSTEM_CODE = /^(E[A-Z0-9]{1,30}|ERR_[A-Z0-9_]{1,60})$/;
+
+function faultOf(tool: string, error: unknown): ToolFault {
+  const code = error instanceof Error && 'code' in error && typeof error.code === 'string' && SYSTEM_CODE.test(error.code) ? error.code : null;
+  return { tool: isToolName(tool) ? tool : null, code };
 }
 
 /** A call whose result the server doesn't have yet. */
@@ -327,7 +348,10 @@ export class ToolCallControl {
   }
 
   async #carryOut(handled: Handled, call: ToolCallEvent): Promise<void> {
-    const outcome = await this.#run(handled.server, call, AbortSignal.any([handled.stop.signal, handled.work.signal])).catch(() => FAILED);
+    const outcome = await this.#run(handled.server, call, AbortSignal.any([handled.stop.signal, handled.work.signal])).catch((error: unknown) => {
+      this.#options.onFault?.(faultOf(call.tool, error));
+      return FAILED;
+    });
     // Without a result, a call that was begun counts as interrupted the next time it is offered.
     if (handled.stop.signal.aborted) return;
     await this.#options.handledCalls.end(handled.server, call.callId, outcome);

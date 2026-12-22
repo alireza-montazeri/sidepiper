@@ -75,7 +75,10 @@ export function supportReport(details: SupportDetails): string {
   if (details.problems.length === 0) lines.push('Problems: none');
   else {
     lines.push('Problems, newest first:');
-    for (const { at, kind, actor, place } of details.problems) lines.push(`  ${new Date(at).toISOString()}  ${kind}, ${actor}, in ${PLACES[place]}`);
+    for (const { at, kind, actor, place, fault } of details.problems) {
+      const about = fault ? ` (${fault.tool ?? "a tool SidePiper doesn't have"}, ${fault.code ?? 'no code'})` : '';
+      lines.push(`  ${new Date(at).toISOString()}  ${kind}, ${actor}, in ${PLACES[place]}${about}`);
+    }
   }
   return `${lines.join('\n')}\n`;
 }

@@ -143,6 +143,9 @@ export class SidePiper {
       },
       openRequests: options.openRequests,
       request: (request) => this.#control.request(request),
+      onFault: (fault) => {
+        this.#problems.noteFault(fault, Date.now());
+      },
     });
     this.#changes = new ChangesControl({
       changes: options.changes,
