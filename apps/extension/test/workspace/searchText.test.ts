@@ -1,3 +1,5 @@
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { MAX_FILE_BYTES, MAX_TOOL_RESULT_LENGTH } from '@sidepiper/protocol';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { openProject } from './support/project';
@@ -70,7 +72,8 @@ const manyFiles = (count: number) => Object.fromEntries(Array.from({ length: cou
 test('a search that takes too long stops after 10 seconds with what it found so far, and says so', async () => {
   const { tools } = await openProject(manyFiles(200));
   let now = Date.now();
-  const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 4000));
+  // The clock is read for every file and folder on the way, so 100 readings make the 10 seconds.
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 100));
   onTestFinished(() => {
     clock.mockRestore();
   });
@@ -81,6 +84,7 @@ test('a search that takes too long stops after 10 seconds with what it found so 
   const found = matches(text);
   expect(found.length).toBeGreaterThan(0);
   expect(found.length).toBeLessThan(200);
+  expect(found[0]).toBe('notes/0000.txt:1: price');
   expect(text).toMatch(/The search stopped after 10 seconds.*search in a smaller folder/s);
 });
 
@@ -97,6 +101,39 @@ test('a search can be stopped halfway, and then ends at once without an answer f
   const stopped = new AbortController();
   stopped.abort();
   expect(await tools.run(search('price'), stopped.signal)).toEqual({ text: expect.stringMatching(/stopped/i) as string, isError: true });
+});
+
+/** A project of many folders and no files, which a search can only walk. */
+async function openFolders(count: number) {
+  const project = await openProject({});
+  for (let index = 0; index < count; index += 1) await mkdir(join(project.folder, 'empty', String(index).padStart(4, '0'), 'deeper'), { recursive: true });
+  return project;
+}
+
+test('a search that takes too long while it only walks folders also stops after 10 seconds, and says so', async () => {
+  const { tools } = await openFolders(100);
+  let now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 4000));
+  onTestFinished(() => {
+    clock.mockRestore();
+  });
+
+  const { text, isError } = await tools.run(search('price'));
+
+  expect(isError).toBe(false);
+  expect(text).toMatch(/The search stopped after 10 seconds.*search in a smaller folder/s);
+});
+
+test('a search can be stopped while it only walks folders', async () => {
+  const { tools } = await openFolders(300);
+  const stop = new AbortController();
+
+  const searching = tools.run(search('price'), stop.signal);
+  setImmediate(() => {
+    stop.abort();
+  });
+
+  expect(await searching).toEqual({ text: expect.stringMatching(/stopped/i) as string, isError: true });
 });
 
 test('a search can be kept to a folder or one file, a folder made by tools included, and finding nothing says so', async () => {
