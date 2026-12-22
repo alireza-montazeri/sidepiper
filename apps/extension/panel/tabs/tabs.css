@@ -52,7 +52,3 @@
   flex-direction: column;
   min-height: 0;
 }
-
-.not-yet {
-  color: var(--vscode-descriptionForeground);
-}

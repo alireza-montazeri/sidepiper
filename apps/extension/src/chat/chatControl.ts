@@ -195,6 +195,11 @@ export class ChatControl {
     return this.#listed?.get(id) ?? null;
   }
 
+  /** Every conversation of this tab, also those in which nothing was sent. Null until the server has said which there are. */
+  get sessions(): SessionSummary[] | null {
+    return this.#listed && [...this.#listed.values()];
+  }
+
   /** Null until the open conversation has been loaded. */
   get entries(): { readonly conversationId: string; readonly entries: readonly HistoryItem[] } | null {
     const shown = this.#shown;

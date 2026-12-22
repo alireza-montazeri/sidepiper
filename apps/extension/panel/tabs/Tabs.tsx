@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import * as z from 'zod';
+import { AgentsTab } from '../agents/AgentsTab';
 import { Conversation } from '../chat/Conversation';
 import { loadDraft, saveDraft, usePanel } from '../host';
 
@@ -80,7 +81,7 @@ export function Tabs() {
         <Conversation mode="code" isShown={selected === 'code'} />
       </div>
       <div className="tab-panel" role="tabpanel" id="tab-panel-agents" aria-labelledby="tab-agents" hidden={selected !== 'agents'}>
-        <p className="not-yet">Here you will follow work that Claude does in the background. This comes in a later version of SidePiper.</p>
+        <AgentsTab />
       </div>
     </>
   );

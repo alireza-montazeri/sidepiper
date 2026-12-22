@@ -201,6 +201,29 @@ const WorkSchema = z.object({
   asking: z.array(z.string()),
 });
 
+/** How a task is doing. Stopped is the user's own doing, so it is neither Completed nor Failed. */
+const TaskStateSchema = z.enum(['working', 'completed', 'stopped', 'failed']);
+
+/** A Code conversation of this folder in which something was sent, as the Agents tab shows it. */
+const TaskViewSchema = z.object({
+  id: z.string(),
+  /** Empty if there is nothing to take one from. */
+  title: z.string(),
+  state: TaskStateSchema,
+  /** Milliseconds since 1970: when it last did something. */
+  updated: z.int(),
+});
+
+/** Everything the Agents tab shows, worked out in one place. */
+const AgentsViewSchema = z.object({
+  /** Newest first, by when they started. */
+  tasks: z.array(TaskViewSchema),
+  /** False until the server has said which conversations there are. */
+  isListed: z.boolean(),
+  /** How many tasks Claude is working on. */
+  working: z.int(),
+});
+
 /** The folder open in VS Code, and why Claude can't work on it, if it can't. */
 const FolderStatusSchema = z.enum(['ready', 'noFolder', 'notLocal', 'restricted']);
 
@@ -218,6 +241,7 @@ export const PanelStateSchema = z.object({
   chat: ChatViewSchema,
   code: ChatViewSchema,
   work: WorkSchema,
+  agents: AgentsViewSchema,
   /** Changes each time the user asks VS Code to show a question that waits. The panel then opens the Code tab, once. */
   reveal: z.string().nullable(),
 });
@@ -324,6 +348,9 @@ export type AppView = z.infer<typeof AppViewSchema>;
 export type ModifiedFile = z.infer<typeof ModifiedFileSchema>;
 export type Modified = z.infer<typeof ModifiedSchema>;
 export type Work = z.infer<typeof WorkSchema>;
+export type TaskState = z.infer<typeof TaskStateSchema>;
+export type TaskView = z.infer<typeof TaskViewSchema>;
+export type AgentsView = z.infer<typeof AgentsViewSchema>;
 export type DraftView = z.infer<typeof DraftViewSchema>;
 export type DraftFile = z.infer<typeof DraftFileSchema>;
 export type PictureView = z.infer<typeof PictureViewSchema>;

@@ -126,7 +126,7 @@ function Listed({ conversation: { title, updated, status, lastRequest }, isOpen,
 }
 
 /** The time if it was today, otherwise the day. */
-function lastUse(updated: number): string {
+export function lastUse(updated: number): string {
   const date = new Date(updated);
   const now = new Date();
   if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });

@@ -1,0 +1,66 @@
+/* The tab scrolls as a whole above its message box, so that a long list of tasks never hides the box. */
+.agents {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding-bottom: 12px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.tasks-summary {
+  font-weight: 600;
+}
+
+.tasks-note {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}
+
+.tasks {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, var(--vscode-panel-border, transparent)));
+  border-radius: var(--radius);
+}
+
+.task > * {
+  min-width: 0;
+}
+
+.task:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.task h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-state {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.task.completed .icon.done {
+  stroke: var(--vscode-testing-iconPassed, currentColor);
+}
+
+.task time {
+  color: var(--vscode-descriptionForeground);
+  font-size: var(--small-text);
+}

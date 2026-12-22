@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ComputerSystem, ProjectId, SessionMode } from '@sidepiper/protocol';
+import { tasksOf } from './agents/tasks';
 import { ChatControl, type ConversationKind, type ConversationMemory } from './chat/chatControl';
 import type { Kept, SavedDrafts } from './chat/drafts';
 import { ChangesControl, type ChangesControlOptions } from './changesControl';
@@ -358,6 +359,7 @@ export class SidePiper {
       chat: this.#tabs.chat.control.view,
       code: code.view,
       work: { ...this.#changes.view(conversation?.id ?? null, gone), apps: conversation ? this.#tools.commands.apps(conversation.id).map(viewOf) : [] },
+      agents: tasksOf(code.sessions),
       reveal: this.#reveal,
     };
   }
