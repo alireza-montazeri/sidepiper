@@ -14,7 +14,7 @@ import { requireProject } from '../http/requireProject';
 import type { Exchange, Route } from '../http/route';
 import type { ServerLimits } from '../limits';
 import { sendJson } from '../http/sendJson';
-import { checkMessage } from '../sessions/message';
+import { checkMessage, type Message } from '../sessions/message';
 import type { Session } from '../sessions/session';
 import type { Sessions } from '../sessions/sessions';
 
@@ -50,6 +50,16 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits): Route[]
       throw new HttpError(
         409,
         `The server has no room for more messages: all conversations together hold ${megabytes(limits.storedBytes)} MB, the most it keeps. Delete some you no longer need, here or in another project, then send your message again.`,
+      );
+    }
+  };
+  /** Counted twice, because Claude Code keeps a copy of each picture it is sent. Other messages don't need this room. */
+  const requireRoomForPictures = ({ files }: Message) => {
+    const sent = files.reduce((bytes, file) => bytes + (file.kind === 'picture' ? file.bytes.length : 0), 0);
+    if (sent > 0 && sessions.pictures.bytes + 2 * sent > limits.pictureBytes) {
+      throw new HttpError(
+        409,
+        `The server has no room for more pictures: they take ${sizeOf(limits.pictureBytes)}, the most it keeps. Delete some conversations you no longer need, here or in another project, then send your pictures again. Messages without pictures still go.`,
       );
     }
   };
@@ -97,6 +107,7 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits): Route[]
         if (model !== undefined) requireOffered(model);
         const message = checkMessage(text, attachments);
         requireRoomToKeep(session);
+        requireRoomForPictures(message);
         requireRoomToWork(session);
         session.send(message, model);
         answerWith(exchange, session);
@@ -134,4 +145,10 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits): Route[]
 /** Whole megabytes as people read them. A smaller limit, which only a test sets, is shown with its fraction. */
 export function megabytes(bytes: number): string {
   return (bytes / 1024 / 1024).toLocaleString('en', { maximumFractionDigits: 2 });
+}
+
+/** In GB from 1 GB up, as the limit for pictures is. */
+function sizeOf(bytes: number): string {
+  const gigabytes = bytes / 1024 / 1024 / 1024;
+  return gigabytes >= 1 ? `${gigabytes.toLocaleString('en', { maximumFractionDigits: 2 })} GB` : `${megabytes(bytes)} MB`;
 }

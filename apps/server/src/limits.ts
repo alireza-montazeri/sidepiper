@@ -13,6 +13,8 @@ export interface ServerLimits extends StreamLimits {
   readonly storedBytes: number;
   /** Claudes that wait with nothing to do. Those that work aren't counted: MAX_WORKING_SESSIONS limits them. */
   readonly idleClaudes: number;
+  /** Pictures on the disk, Claude's copies of them included. */
+  readonly pictureBytes: number;
 }
 
 export const SERVER_LIMITS: ServerLimits = {
@@ -23,4 +25,5 @@ export const SERVER_LIMITS: ServerLimits = {
   projectStreams: 5,
   streams: 50,
   waitingBytes: 200 * 1024 * 1024,
+  pictureBytes: 1024 * 1024 * 1024,
 };

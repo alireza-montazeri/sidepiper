@@ -11,6 +11,7 @@ import { stepEndOf, targetOf, ToolCalls, type ToolOutcome } from '../tools/toolC
 import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, RESTARTED, STOPPED, UNREADABLE, unexpectedTools } from './problems';
 import type { IdleClaudes } from './idleClaudes';
 import type { Message, MessageFile } from './message';
+import { CLAUDE_TEMPORARY, PICTURES, type PictureSpace } from './pictureSpace';
 import { reasonOf } from './sessionFile';
 import { SessionRecord, type SessionRecordOptions } from './sessionRecord';
 
@@ -20,6 +21,7 @@ export interface SessionOptions extends SessionRecordOptions {
   readonly toolAddress: () => string;
   /** Shared by every conversation on the server. */
   readonly idleClaudes: IdleClaudes;
+  readonly pictures: PictureSpace;
 }
 
 /** A call as Claude made it, after the server checked it. */
@@ -53,15 +55,6 @@ interface Request {
   resetsAt: number | undefined;
 }
 
-/** In the conversation's folder, so that deleting it removes them too. */
-const PICTURES = 'pictures';
-
-/**
- * Claude Code keeps a copy of every picture it is sent in a temporary folder, and doesn't delete it. Moved in here, it
- * goes when the conversation does.
- */
-const CLAUDE_TEMPORARY = 'tmp';
-
 /** What Claude Code says when it was started the wrong way, in either direction. */
 const WRONG_START = /No conversation found with session ID|Session ID \S+ is already in use/;
 
@@ -87,12 +80,14 @@ export class Session {
   #request: Request | null = null;
   #idleTimer: NodeJS.Timeout | undefined;
   readonly #idleClaudes: IdleClaudes;
+  readonly #pictures: PictureSpace;
 
   constructor(options: SessionOptions) {
     this.project = options.saved.project;
     this.record = new SessionRecord(options);
     this.#program = options.program;
     this.#idleClaudes = options.idleClaudes;
+    this.#pictures = options.pictures;
     this.#folder = options.folder;
     this.#toolAddress = options.toolAddress;
     this.#publish = options.publish;
@@ -198,6 +193,8 @@ export class Session {
         // Windows keeps a folder in which a program runs.
         await gone;
         await this.#removeFolder();
+        // What couldn't be deleted still takes room.
+        this.#pictures.measure(this.#folder);
       },
     };
   }
@@ -207,7 +204,7 @@ export class Session {
    * has it, and Claude's own copy of the conversation holds it.
    */
   #keep(files: readonly MessageFile[]): Attached[] {
-    return files.map((file) => {
+    const kept = files.map((file): Attached => {
       if (file.kind === 'text') return { kind: 'text', name: file.name, size: Buffer.byteLength(file.text) };
       const id = randomUUID();
       try {
@@ -221,6 +218,10 @@ export class Session {
       }
       return { kind: 'picture', id, name: file.name, type: file.type, size: file.bytes.length };
     });
+    const sent = files.reduce((bytes, file) => bytes + (file.kind === 'picture' ? file.bytes.length : 0), 0);
+    // Claude Code copies each picture it gets. It is counted again from the disk once the reply has ended.
+    if (sent > 0) this.#pictures.measure(this.#folder, sent);
+    return kept;
   }
 
   /** The user's computer is told, because it may still be working on the call or waiting to be asked again. */
@@ -340,6 +341,7 @@ export class Session {
 
   #end(how: 'completed' | 'stopped' | 'failed', lastItem?: HistoryItem): void {
     this.#stopCalls();
+    this.#pictures.measure(this.#folder);
     this.record.endRequest(how, lastItem);
     this.#finishRequest();
     if (!this.#claude) return;

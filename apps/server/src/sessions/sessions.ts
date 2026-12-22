@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { ProjectEnvironment, ProjectId, ServerEvent, SessionMode, SessionSummary, ToolCallEvent } from '@sidepiper/protocol';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { IdleClaudes } from './idleClaudes';
+import { PictureSpace } from './pictureSpace';
 import { Session } from './session';
 import { loadSessions, type SavedSession } from './sessionFile';
 
@@ -22,12 +23,16 @@ export class Sessions {
   readonly #folder: string;
   readonly #sessions = new Map<string, Session>();
   readonly #idleClaudes: IdleClaudes;
+  /** What pictures take on the disk, Claude's copies included. */
+  readonly pictures: PictureSpace;
 
   constructor(options: SessionsOptions) {
     this.#options = options;
     this.#idleClaudes = new IdleClaudes(options.idleClaudes);
     this.#folder = join(options.dataDir, 'sessions');
-    for (const saved of loadSessions(this.#folder)) this.#add(saved);
+    const saved = loadSessions(this.#folder);
+    this.pictures = new PictureSpace(this.#folder);
+    for (const session of saved) this.#add(session);
   }
 
   list(project: ProjectId): SessionSummary[] {
@@ -100,6 +105,7 @@ export class Sessions {
       program,
       toolAddress,
       idleClaudes: this.#idleClaudes,
+      pictures: this.pictures,
       folder: join(this.#folder, id),
       publish: (event) => {
         publish(saved.project, event);

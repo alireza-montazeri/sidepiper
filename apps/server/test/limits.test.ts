@@ -16,6 +16,7 @@ test('the owner gets the limits that DESIGN names', () => {
     projectStreams: 5,
     streams: 50,
     waitingBytes: 200 * 1024 * 1024,
+    pictureBytes: 1024 * 1024 * 1024,
   });
 });
 
