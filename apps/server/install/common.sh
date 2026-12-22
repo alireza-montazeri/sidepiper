@@ -33,6 +33,9 @@ confirm() {
 
 owner_home() { getent passwd "$OWNER" | cut -d: -f6; }
 
+# The same folder, unless the home folder is a link.
+real_home() { readlink -f -- "$(owner_home)"; }
+
 data_folder() { say "$(owner_home)/.sidepiper"; }
 
 # Never as root, so that every file it makes can be opened by the service. Settings of the current shell are left out.
@@ -200,7 +203,8 @@ link() { # <target> <name>, replaced in one go
 unit_for() { # <build>
   # The owner's own group by its number, before @OWNER@ is filled in. The installer of a version from before the socket
   # leaves --regid=@OWNER@ to be filled in with the owner's name, which is the name of that group on most systems.
-  sed -e "s|--regid=@OWNER@|--regid=$(id -g "$OWNER")|g" -e "s|@BUILD@|$1|g" -e "s|@OWNER@|$OWNER|g" -e "s|@HOME@|$(owner_home)|g" -e "s|@PORT@|$PORT|g" \
+  sed -e "s|--regid=@OWNER@|--regid=$(id -g "$OWNER")|g" -e "s|@BUILD@|$1|g" -e "s|@OWNER@|$OWNER|g" -e "s|@HOME@|$(owner_home)|g" \
+    -e "s|@REAL_HOME@|$(real_home)|g" -e "s|@PORT@|$PORT|g" \
     -e "s|@NODE@|$NODE|g" -e "s|@NODE_FOLDER@|$(dirname "$NODE")|g" -e "s|@CLAUDE@|$CLAUDE|g" \
     "$PROGRAM_DIR/$1/sidepiper.service"
 }

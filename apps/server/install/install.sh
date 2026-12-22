@@ -86,6 +86,19 @@ find_programs() {
   if [ -z "$CLAUDE" ] && [ -x "$HOME/.local/bin/claude" ]; then CLAUDE=$HOME/.local/bin/claude; fi
 }
 
+# Whether the service can't see a program, because it, or where its link leads, is in a home folder that the service file
+# hides: any but the owner's and Homebrew's.
+is_hidden() { # <program>
+  local place
+  for place in "$1" "$(readlink -f -- "$1")"; do
+    case $place in
+      "$(owner_home)"/* | "$(real_home)"/* | /home/linuxbrew/.linuxbrew/*) ;;
+      /home/* | /root/*) return 0 ;;
+    esac
+  done
+  return 1
+}
+
 # Changes nothing. Finds everything that is wrong at once, so that nobody has to come back for the next thing.
 check_system() {
   local version memory installed_owner value
@@ -116,6 +129,13 @@ $(guide_commands node)")
     PROBLEMS+=("Claude Code is not at $CLAUDE any more. Install it with: curl -fsSL https://claude.ai/install.sh | bash")
   fi
 
+  for value in "$NODE" "$CLAUDE"; do
+    if is_hidden "$value"; then
+      PROBLEMS+=("SidePiper can't start $value, because it is in another account's home folder, and SidePiper may only open yours. Install that program for your own account, or for everyone, for example in /usr/local.
+   Then unpack the package and run: bash install.sh")
+    fi
+  done
+
   if ! [[ $PORT =~ ^[0-9]{4,5}$ ]] || [ "$PORT" -lt 1024 ] || [ "$PORT" -gt 65535 ]; then
     PROBLEMS+=('The port must be a number from 1024 to 65535. For example: bash install.sh --port 8766')
   elif ! uses_port "$PORT" && (: < "/dev/tcp/127.0.0.1/$PORT") 2> /dev/null; then
@@ -128,7 +148,7 @@ $(guide_commands node)")
     PROBLEMS+=("SidePiper is already installed here for $installed_owner. Sign in with that account, or remove it first with: sidepiper uninstall")
   fi
   # They become part of the service file.
-  for value in "$OWNER" "$(owner_home)" "$NODE" "$CLAUDE"; do
+  for value in "$OWNER" "$(owner_home)" "$(real_home)" "$NODE" "$CLAUDE"; do
     [[ $value =~ ^[A-Za-z0-9/._+@-]*$ ]] ||
       PROBLEMS+=("SidePiper can't work with the name \"$value\". Use an account and folders with only letters, digits and the characters / . _ + @ -")
   done

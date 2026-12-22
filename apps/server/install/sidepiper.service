@@ -50,9 +50,16 @@ NoNewPrivileges=yes
 # Only what setpriv needs to become the owner. It drops them before SidePiper starts.
 CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SETPCAP
 ProtectSystem=strict
-ReadWritePaths=@HOME@
+# Both names of the home folder, here and below, because it may be a link. Usually they are the same.
+ReadWritePaths=@HOME@ @REAL_HOME@
 # A key added here would let someone sign in to the server. This helps only if the folder is there when SidePiper starts.
-InaccessiblePaths=-@HOME@/.ssh
+InaccessiblePaths=-@HOME@/.ssh -@REAL_HOME@/.ssh
+# Only the owner's home folder, no other. This also hides /run/user, where the owner's own systemd listens while the owner
+# is signed in, and would start anything outside the service, and where the owner's agents for SSH keys may be.
+ProtectHome=tmpfs
+BindPaths=@HOME@ @REAL_HOME@
+# Homebrew keeps the programs it installs there, which may be Node.js or Claude Code. Its folder often belongs to the owner.
+BindReadOnlyPaths=-/home/linuxbrew/.linuxbrew
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
@@ -60,6 +67,30 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 UMask=0077
+# Each of these was tried with the real Claude Code, alone and together (DESIGN D-122). It sees only its own processes, and
+# none of the system's own figures in /proc.
+ProtectProc=invisible
+ProcSubset=pid
+# It can't read the kernel's log, set the clock or the server's name, make namespaces, take the processor for itself, or
+# change how programs run.
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+# Only the system calls of an ordinary service, which include those setpriv needs, and only for this processor, not its
+# 32-bit ones. Any other call fails with an error that Node.js and Claude Code can handle, instead of ending them.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# Internet, its own sockets, and the list of network interfaces, which Node.js reads.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# The most Claudes SidePiper allows, 4 working and 4 waiting, used fewer than 100 tasks together. This leaves room five times
+# over, and stops one that goes wild. Memory has no limit: a long conversation needs more, and no number fits every server.
+TasksMax=512
+# A Claude or server that crashes leaves no copy of its memory, which may hold the access key or a conversation.
+LimitCORE=0
 
 [Install]
 WantedBy=multi-user.target
