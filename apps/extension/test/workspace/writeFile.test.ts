@@ -129,6 +129,56 @@ test('a file that would be larger than 5 MB is refused, counted in bytes', async
   expect(await readdir(folder)).toEqual(['large.txt']);
 });
 
+const edit = (old_text: string, new_text: string) => ({ tool: 'edit_file', args: { path: 'a.txt', old_text, new_text } });
+
+test('an original that can not be kept is called a full drive only when the system says so', async () => {
+  const { tools, around, conversation, now } = await openForWriting({ 'a.txt': 'one' });
+  // A file where the folder for this conversation's originals should be.
+  await mkdir(join(around, 'storage'), { recursive: true });
+  await writeFile(join(around, 'storage', conversation), '');
+
+  const { text, isError } = await tools.run(edit('one', 'two'));
+
+  expect(isError).toBe(true);
+  expect(text).toMatch(/^SidePiper couldn't keep the original of a\.txt, so nothing was changed \(the system said E[A-Z]+\)\. Try it once more\./);
+  expect(text).not.toMatch(/full|space/);
+  expect(await now('a.txt')).toBe('one');
+});
+
+// Writing to /dev/full always fails as on a full drive, and only Linux has it.
+test.runIf(process.platform === 'linux')('a full drive is called that, with what the user can do', async () => {
+  const { tools, around, conversation, now } = await openForWriting({ 'a.txt': 'one' });
+  const kept = join(around, 'storage', conversation);
+  await mkdir(kept, { recursive: true, mode: 0o700 });
+  // Where the record of changes is written first.
+  await symlink('/dev/full', join(kept, 'record.json.new'));
+
+  expect(await tools.run(edit('one', 'two'))).toEqual({
+    text: "SidePiper couldn't keep the original of a.txt, because the drive with VS Code's data is full, so nothing was changed. Ask the user to make space on it, then try again.",
+    isError: true,
+  });
+  expect(await now('a.txt')).toBe('one');
+});
+
+test("an earlier copy of the original that can not be read is said to be that, not a full drive", async () => {
+  const { tools, around, conversation, now } = await openForWriting({ 'a.txt': 'one' });
+  await tools.run(edit('one', 'two'));
+  const kept = join(around, 'storage', conversation);
+  // The copy is the one file named by an ID. A folder in its place can't be read as a file.
+  const copies = (await readdir(kept)).filter((name) => /^[\da-f-]{36}$/.test(name));
+  expect(copies).toHaveLength(1);
+  await rm(join(kept, copies[0] ?? ''));
+  await mkdir(join(kept, copies[0] ?? ''));
+
+  const { text, isError } = await tools.run(edit('two', 'three'));
+
+  expect(isError).toBe(true);
+  expect(text).toMatch(
+    /^SidePiper couldn't read the copy it kept of a\.txt from before your first change \(the system said E[A-Z]+\), so nothing was changed\. Ask the user to keep or undo the changes in the Code tab, then try again\.$/,
+  );
+  expect(await now('a.txt')).toBe('two');
+});
+
 test('a file with changes that the user has not saved is refused, and Claude is told to ask', async () => {
   const unsaved: string[] = [];
   const { tools, folder, now } = await openForWriting({ 'a.txt': 'one' }, { hasUnsavedChanges: (file) => unsaved.includes(file) });

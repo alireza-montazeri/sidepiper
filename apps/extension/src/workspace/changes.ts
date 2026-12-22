@@ -235,15 +235,21 @@ export class Changes {
     const outcome = after === null ? 'deleted' : before === null ? 'created' : 'changed';
     const folders = newFolders.map((folder) => ({ root, path: folder }));
     const record = this.#record(conversation);
+    let original: Uint8Array | null;
     try {
-      entry.lines = countLines(known ? await this.original(conversation, change) : (before?.bytes ?? null), after);
+      original = known ? await this.original(conversation, change) : (before?.bytes ?? null);
+    } catch (error) {
+      throw new Refusal(
+        `SidePiper couldn't read the copy it kept of ${path} from before your first change (the system said ${codeOf(error) ?? 'nothing more'}), so nothing was changed. Ask the user to keep or undo the changes in the Code tab, then try again.`,
+      );
+    }
+    try {
+      entry.lines = countLines(original, after);
       if (!known && before) await this.#keepOriginal(conversation, entry, before.bytes);
       await this.#save(conversation, { ...record, pending: { call, outcome, before: hashBefore, entry, folders } });
     } catch (error) {
       await this.#settle(conversation, record);
-      throw new Refusal(
-        `SidePiper couldn't keep the original of ${path}, so nothing was changed (the system said ${codeOf(error) ?? 'nothing more'}). Ask the user to check that the drive with VS Code's data has space.`,
-      );
+      throw cantKeep(path, error);
     }
     const file = placeOf(root, path);
     /** Someone else may make one of them first. That one is theirs, and stays when it is empty. */
@@ -453,6 +459,17 @@ export class Changes {
     }
     this.#known.set(conversation, { record, isDamaged, isInTheWay: this.#known.get(conversation)?.isInTheWay === true });
   }
+}
+
+/** Only the system can say that the drive is full. Anything else is worded as what it is. */
+function cantKeep(path: string, error: unknown): Refusal {
+  const code = codeOf(error);
+  if (code === 'ENOSPC' || code === 'EDQUOT') {
+    return new Refusal(`SidePiper couldn't keep the original of ${path}, because the drive with VS Code's data is full, so nothing was changed. Ask the user to make space on it, then try again.`);
+  }
+  return new Refusal(
+    `SidePiper couldn't keep the original of ${path}, so nothing was changed (the system said ${code ?? 'nothing more'}). Try it once more. If it fails again, ask the user to check that VS Code can write to its data folder.`,
+  );
 }
 
 /** The record once a change is made. A file that is back to its original is no longer in it. */
