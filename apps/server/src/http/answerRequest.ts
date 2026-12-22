@@ -12,6 +12,8 @@ const THIS_SERVER = 'http://server';
 export interface Api {
   readonly accessKey: string;
   readonly routes: readonly Route[];
+  /** The request came on a connection past the limit. */
+  readonly isOverLimit: (request: IncomingMessage) => boolean;
 }
 
 export async function answerRequest(api: Api, request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -22,7 +24,11 @@ export async function answerRequest(api: Api, request: IncomingMessage, response
     if (error instanceof ConnectionLost) return;
     const { status, message } = asHttpError(error);
     if (response.headersSent) response.destroy();
-    else sendJson(response, status, { error: message } satisfies ErrorAnswer);
+    else {
+      // A connection past the limit is let go of as soon as it has its answer.
+      if (api.isOverLimit(request)) response.setHeader('Connection', 'close');
+      sendJson(response, status, { error: message } satisfies ErrorAnswer);
+    }
   }
 }
 
@@ -31,10 +37,13 @@ export async function answerRequest(api: Api, request: IncomingMessage, response
  * kept before the sender may use the route, or strangers could fill the memory. Even a refusal waits until the whole
  * request has arrived, because a client that is still sending never sees the answer.
  */
-async function receive({ accessKey, routes }: Api, request: IncomingMessage): Promise<Pick<Exchange, 'url' | 'id' | 'parts' | 'body'> & { route: Route }> {
+async function receive({ accessKey, routes, isOverLimit }: Api, request: IncomingMessage): Promise<Pick<Exchange, 'url' | 'id' | 'parts' | 'body'> & { route: Route }> {
   let url: URL;
   let found: ReturnType<typeof findRoute>;
   try {
+    if (isOverLimit(request)) {
+      throw new HttpError(429, 'The SidePiper server has too many connections open right now. Wait a minute, then try again.');
+    }
     url = parseAddress(request.url);
     if (isApiPath(url.pathname)) requireSecret(request, accessKey);
     found = findRoute(routes, request.method, url.pathname);

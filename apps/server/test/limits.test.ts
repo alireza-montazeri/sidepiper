@@ -18,6 +18,11 @@ test('the owner gets the limits that DESIGN names', () => {
     waitingBytes: 200 * 1024 * 1024,
     pictureBytes: 1024 * 1024 * 1024,
     steps: 1_000,
+    headersMs: 10_000,
+    requestMs: 5 * 60_000,
+    idleMs: 60_000,
+    checkEveryMs: 1_000,
+    connections: 200,
   });
 });
 

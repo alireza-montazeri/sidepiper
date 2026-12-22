@@ -1,6 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { isToolName, MAX_CLAUDE_MESSAGE_BYTES, TOOL_NAMES, TOOL_SERVER, TOOLS } from '@sidepiper/protocol';
 import * as z from 'zod';
+import { waitWithoutLimit } from '../http/connections';
 import { HttpError } from '../http/httpError';
 import type { Exchange, Guard, Route } from '../http/route';
 import { PRIVATE_ANSWER, sendJson } from '../http/sendJson';
@@ -144,6 +145,8 @@ function callTool(session: Session, requestId: string | number, params: unknown,
     return;
   }
   session.callTool({ requestId, tool: name, args: args.data }, answer);
+  // Claude waits for the user's computer, up to a day.
+  if (!response.writableEnded) waitWithoutLimit(response.req);
   // Claude Code doesn't try a dropped call again, so nobody would ever read the result.
   response.once('close', () => {
     if (!response.writableEnded) session.cancelCall(requestId);
