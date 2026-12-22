@@ -50,13 +50,22 @@ test.each<[string, Date, Date]>([
     'Nobody has to do anything. It passes by itself.',
     'Send your message again once it resets.',
   ]);
-  // The order of the date, its commas and the 12 or 24 hours are the computer's own.
-  const shown = /^It resets (?:on (.+), )?at (\d{1,2})[:.](\d{2})/.exec(when ?? '');
-  expect([Number(shown?.[2]) % 12, shown?.[3]]).toEqual([reset.getHours() % 12, '37']);
-  expect(/\d+/.exec(shown?.[1] ?? '')?.[0]).toBe(reset.getDate() === now.getDate() ? undefined : '23');
+  // The language, the digits, the order of the date and the 12 or 24 hours are the computer's own.
+  const time = reset.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (reset.getDate() === now.getDate()) expect(when).toBe(`It resets at ${time}.`);
+  else {
+    expect(when).toMatch(/^It resets on .+, at .+\.$/);
+    expect(when?.endsWith(`, at ${time}.`)).toBe(true);
+    expect(when?.slice(0, -time.length)).toContain(new Intl.DateTimeFormat(undefined, { day: 'numeric' }).format(reset));
+  }
 });
 
 test("a screen reader is told the problem once, with when it resets, but not Claude Code's words", async () => {
+  // At noon, so that the reset an hour later is on the same day whenever the test runs.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 12) });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const { conversation } = await openRemembered();
   const resetsAt = Date.now() + 60 * 60 * 1000;
 
