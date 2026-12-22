@@ -413,6 +413,9 @@ export class Session {
       case 'limit':
         request.resetsAt = output.resetsAt;
         break;
+      case 'retry':
+        this.record.retrying({ attempt: output.attempt, of: output.of });
+        break;
       case 'unreadable':
         this.#fail(UNREADABLE);
         break;

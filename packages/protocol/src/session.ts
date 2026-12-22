@@ -24,6 +24,8 @@ export const SessionSummarySchema = z.object({
   lastRequest: LastRequestSchema,
   /** SidePiper's words for how the last request failed, if it did. Missing from a server from before Task 13. */
   problem: z.string().optional(),
+  /** While Claude tries to reach Anthropic again: which try this is, of how many at most. */
+  retry: z.object({ attempt: z.int().min(1), of: z.int().min(1) }).optional().catch(undefined),
   /** Milliseconds since 1970, like the next one. */
   created: z.int(),
   /** When the last request started or ended. */
@@ -171,6 +173,7 @@ export type StepStatus = z.infer<typeof StepStatusSchema>;
 export type StepOutcome = z.infer<typeof StepOutcomeSchema>;
 export type LastRequest = z.infer<typeof LastRequestSchema>;
 export type SessionSummary = z.infer<typeof SessionSummarySchema>;
+export type Retry = NonNullable<SessionSummary['retry']>;
 export type HistoryItem = z.infer<typeof HistoryItemSchema>;
 export type ErrorItem = Extract<HistoryItem, { kind: 'error' }>;
 export type Actor = z.infer<typeof ActorSchema>;

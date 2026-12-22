@@ -20,6 +20,8 @@ export type ClaudeOutput =
   | { readonly type: 'failure'; readonly mark: string }
   /** A plan's usage limit has been reached. When it resets, in milliseconds since 1970, if Claude Code says. */
   | { readonly type: 'limit'; readonly resetsAt?: number }
+  /** Anthropic didn't answer as it should, so Claude Code waits a little, then tries again, for at most "of" times. */
+  | { readonly type: 'retry'; readonly attempt: number; readonly of: number }
   /** Not JSON, or something SidePiper depends on in a shape that it doesn't know. */
   | { readonly type: 'unreadable' };
 
@@ -30,6 +32,8 @@ const ReadySchema = z.object({
   /** Where Claude Code got its API key. Missing in older versions. */
   apiKeySource: z.string().optional(),
 });
+
+const RetrySchema = z.object({ type: z.literal('system'), subtype: z.literal('api_retry'), attempt: z.int().min(1), max_retries: z.int().min(1) });
 
 const StreamSchema = z.object({
   type: z.literal('stream_event'),
@@ -64,7 +68,7 @@ const LimitSchema = z.object({
   }),
 });
 
-const LineSchema = z.union([ReadySchema, StreamSchema, AssistantSchema, ResultSchema, LimitSchema]);
+const LineSchema = z.union([ReadySchema, RetrySchema, StreamSchema, AssistantSchema, ResultSchema, LimitSchema]);
 
 const AnyLineSchema = z.object({ type: z.string(), subtype: z.unknown().optional() });
 
@@ -83,6 +87,7 @@ export function readClaudeOutput(line: string): ClaudeOutput | null {
   const parsed = LineSchema.safeParse(json).data;
   switch (parsed?.type) {
     case 'system': {
+      if (parsed.subtype === 'api_retry') return { type: 'retry', attempt: parsed.attempt, of: parsed.max_retries };
       const source = parsed.apiKeySource;
       return { type: 'ready', tools: parsed.tools, usesKey: source !== undefined && !SIGN_IN_SOURCES.has(source) };
     }
