@@ -155,6 +155,42 @@ const FIRST = helloNaming('11111111-1111-4111-8111-111111111111');
 const LAST = helloNaming('22222222-2222-4222-8222-222222222222');
 const asData = (event: unknown) => `data: ${JSON.stringify(event)}\n\n`;
 
+const WAITING_CALL = { type: 'tool_call', sessionId: '44444444-4444-4444-8444-444444444444', callId: '55555555-5555-4555-8555-555555555555', tool: 'run_command', args: { command: 'npm test' } } as const;
+const STILL_WAITS = asData({ type: 'hello', sessions: [], unansweredCallIds: [WAITING_CALL.callId] }) + asData(WAITING_CALL);
+const SIGN_IN_PAGE = '<html><body><h1>Welcome</h1><p>Sign in to use the Wi-Fi.</p></body></html>';
+
+test('a computer that wakes after an hour notices the silent connection, keeps trying at most 30 seconds apart through a missing network and a sign-in page, and gets its waiting call back', async () => {
+  controlClock();
+  let network: 'up' | 'down' | 'signIn' = 'up';
+  const server = await startOddServer((request, response) => {
+    if (network === 'down') request.socket.destroy();
+    else if (network === 'signIn') always(200, SIGN_IN_PAGE, { 'content-type': 'text/html' })(request, response);
+    // The server keeps the stream open, but nothing comes through any more once the computer sleeps.
+    else withEvents((_request, stream) => stream.write(STILL_WAITS))(request, response);
+  });
+  const { states, events, reached, heard } = connectTo({ address: server.url });
+  await heard(2);
+
+  // Asleep: the clock of the wall moves on, the program's timers don't.
+  vi.setSystemTime(Date.now() + 60 * 60 * SECOND);
+  network = 'down';
+  await vi.advanceTimersByTimeAsync(40 * SECOND);
+  expect(await reached('reconnecting')).toEqual({ status: 'reconnecting', problem: null });
+
+  for (const seconds of [1, 2, 4]) await expectNextAttemptAfter(seconds, server, states);
+  expect((await reached('reconnecting')).problem?.summary).toMatch(/didn't answer/);
+  network = 'signIn';
+  for (const seconds of [8, 16, 30, 30]) await expectNextAttemptAfter(seconds, server, states);
+  expect((await reached('reconnecting')).problem?.summary).toMatch(/isn't SidePiper/);
+  network = 'up';
+  await vi.advanceTimersByTimeAsync(30 * SECOND);
+
+  await heard(4);
+  expect(states.filter(({ status }) => status === 'failed')).toEqual([]);
+  expect(states.at(-1)).toEqual({ status: 'connected' });
+  expect(events.slice(2)).toEqual(events.slice(0, 2));
+});
+
 test('events that arrive in pieces are put back together, wherever they were cut', async () => {
   // Most of these characters take several bytes, so they get cut in the middle too.
   const written: ServerEvent = { type: 'delta', sessionId: '33333333-3333-4333-8333-333333333333', rev: 1, text: 'Grüße, 日本 👩‍🚀', startsOver: false };
