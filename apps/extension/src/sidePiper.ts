@@ -89,7 +89,7 @@ export class SidePiper {
       },
       onLeave: () => {
         for (const { control } of this.#allTabs) control.forget();
-        this.#tools.requests.clear();
+        this.#tools.leave();
       },
     });
     this.#tools = new ToolCallControl({

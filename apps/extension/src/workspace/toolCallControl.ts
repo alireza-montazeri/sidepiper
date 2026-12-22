@@ -161,12 +161,22 @@ export class ToolCallControl {
       case 'tool_cancel':
         this.#forget(event.callId);
         break;
+      case 'session_deleted':
+        // Stopping is always safe, so whoever deleted it, its apps end.
+        void this.#commands.endConversation(event.sessionId);
+        break;
       default:
         break;
     }
   }
 
-  /** Stops whatever is being done, every command included, and forgets what the user allowed. Settles once all has ended. */
+  /** The user disconnected, here or in another window: nothing goes on for the server that was left. */
+  leave(): void {
+    this.requests.clear();
+    void this.close();
+  }
+
+  /** Stops whatever is being done, every command and app included, and forgets what the user allowed. Settles once all has ended. */
   close(): Promise<void> {
     for (const id of [...this.#undelivered.keys(), ...this.#delivered]) this.#forget(id);
     return this.#commands.stopAll();

@@ -23,6 +23,10 @@ export async function addProgram(folder: string, file: string, source: string): 
 export const PROGRAMS = {
   /** Writes its pid, and waits. */
   'wait.cjs': `require('node:fs').writeFileSync('pid-' + process.pid, ''); setInterval(() => {}, 1000);`,
+  /** A web server on any free port of 127.0.0.1. */
+  'serve.cjs': `
+    require('node:fs').writeFileSync('pid-' + process.pid, '');
+    require('node:http').createServer((request, response) => response.end('hello')).listen(0, '127.0.0.1');`,
   /** Starts the next one, three in a row, each waiting. */
   'chain.cjs': `
     const { spawn } = require('node:child_process');

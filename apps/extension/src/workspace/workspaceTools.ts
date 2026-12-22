@@ -19,8 +19,9 @@ import {
 } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { CantStart } from '../commands/processTree';
-import type { CommandResult, Commands } from '../commands/commands';
-import { MAX_OUTPUT } from '../commands/output';
+import type { App } from '../commands/app';
+import { TOO_MANY_APPS, type CommandResult, type Commands } from '../commands/commands';
+import { MAX_OUTPUT, type OutputText } from '../commands/output';
 import { whyNotShown } from '../commands/shownExactly';
 import { fit, withNotes } from './answer';
 import { canMakeSomethingRun } from './alwaysAsk';
@@ -174,14 +175,18 @@ export class WorkspaceTools {
         return this.#runCommand(call, command, seconds, signal);
       }
       case 'start_app':
-        parse(tool, StartAppSchema, args);
-        throw new Refusal(NOT_YET);
-      case 'read_app_output':
-        parse(tool, ReadAppOutputSchema, args);
-        throw new Refusal(NOT_YET);
-      case 'stop_app':
-        parse(tool, StopAppSchema, args);
-        throw new Refusal(NOT_YET);
+        return this.#startApp(call, parse(tool, StartAppSchema, args).command, signal);
+      case 'read_app_output': {
+        const app = this.#app(call, parse(tool, ReadAppOutputSchema, args).app_id);
+        await app.refreshAddress();
+        return describeApp(app);
+      }
+      case 'stop_app': {
+        const app = this.#app(call, parse(tool, StopAppSchema, args).app_id);
+        if (!app.isRunning && app.status !== 'stopping') return `${app.id} had already ended.`;
+        await app.stop();
+        return `Stopped ${app.id}, with everything it started.`;
+      }
       case 'check_url':
         parse(tool, CheckUrlSchema, args);
         throw new Refusal(NOT_YET);
@@ -263,24 +268,49 @@ export class WorkspaceTools {
 
   /** Runs the command only after a yes for exactly this text, and checks everything again just before it starts. */
   async #runCommand({ sessionId }: ToolCall, command: string, seconds: number, signal: AbortSignal | undefined): Promise<ToolOutcome> {
+    if (!(await this.#mayRun({ conversation: sessionId, kind: 'run', command, seconds }, signal))) return COMMAND_DECLINED;
+    return describeResult(await refusingIfCantStart(this.#commands.run({ conversation: sessionId, command, folder: this.#root, seconds }, signal)), seconds);
+  }
+
+  /** The same command again in the same conversation is the app that already runs. */
+  async #startApp({ sessionId }: ToolCall, command: string, signal: AbortSignal | undefined): Promise<ToolOutcome> {
+    this.#refuseIfNotShown(command);
+    const same = this.#commands.runningApp(sessionId, command);
+    if (same) return { text: alreadyRuns(same), isError: false };
+    if (!this.#commands.canStartApp()) throw new Refusal(TOO_MANY_APPS);
+    if (!(await this.#mayRun({ conversation: sessionId, kind: 'start', command }, signal))) return COMMAND_DECLINED;
+    return describeStart(await refusingIfCantStart(this.#commands.startApp({ conversation: sessionId, command, folder: this.#root }, signal)));
+  }
+
+  #app({ sessionId }: ToolCall, id: string): App {
+    const app = this.#commands.findApp(sessionId, id);
+    if (app) return app;
+    throw new Refusal(
+      `There is no app called ${JSON.stringify(id)} in this conversation. start_app gives each app an ID such as app-1, and only the conversation that started an app can use it.`,
+    );
+  }
+
+  /**
+   * Whether the user allows exactly this command, now or earlier in this conversation. Everything is checked again
+   * after the answer, just before it starts.
+   */
+  async #mayRun(question: CommandQuestion, signal: AbortSignal | undefined): Promise<boolean> {
+    const { conversation, kind, command } = question;
+    this.#refuseIfNotShown(command);
+    this.#refuseIfNotNow(signal);
+    if (!this.#commands.isAllowed(conversation, kind, command)) {
+      const decision = await this.#approve(question, signal);
+      if (signal?.aborted === true) throw new Stopped();
+      if (decision === false) return false;
+      if (decision === 'forConversation') this.#commands.allow(conversation, kind, command);
+    }
+    this.#refuseIfNotNow(signal);
+    return true;
+  }
+
+  #refuseIfNotShown(command: string): void {
     const notShown = whyNotShown(command);
     if (notShown !== null) throw new Refusal(notShown);
-    this.#refuseIfNotNow(signal);
-    if (!this.#commands.isAllowed(sessionId, 'run', command)) {
-      const decision = await this.#approve({ conversation: sessionId, kind: 'run', command, seconds }, signal);
-      if (signal?.aborted === true) throw new Stopped();
-      if (decision === false) return COMMAND_DECLINED;
-      if (decision === 'forConversation') this.#commands.allow(sessionId, 'run', command);
-    }
-    this.#refuseIfNotNow(signal);
-    let result: CommandResult;
-    try {
-      result = await this.#commands.run({ conversation: sessionId, command, folder: this.#root, seconds }, signal);
-    } catch (error) {
-      if (error instanceof CantStart) throw new Refusal(error.message);
-      throw error;
-    }
-    return describeResult(result, seconds);
   }
 
   /** Throws if the user stopped Claude, no longer waits for it, or opened another folder. */
@@ -301,7 +331,6 @@ export class WorkspaceTools {
   }
 }
 
-const NOT_YET = "This version of SidePiper on the user's computer can't do this yet. Tell the user what to run, step by step, instead.";
 
 const DECLINED: ToolOutcome = {
   text: "The user said no to this, so nothing was changed. That is final: don't try it again, and don't do the same in another way. Ask the user what they would prefer.",
@@ -315,6 +344,59 @@ const COMMAND_DECLINED: ToolOutcome = {
   outcome: 'declined',
 };
 
+const NOT_YET = "This version of SidePiper on the user's computer can't do this yet. Tell the user what to run, step by step, instead.";
+
+async function refusingIfCantStart<T>(starting: Promise<T>): Promise<T> {
+  try {
+    return await starting;
+  } catch (error) {
+    if (error instanceof CantStart) throw new Refusal(error.message);
+    throw error;
+  }
+}
+
+/** What a program printed, for Claude, with a note if its beginning had to be left out. */
+function printed(heading: string, { text, isCut }: OutputText): { text: string; notes: string[] } {
+  if (text === '') return { text: '', notes: [] };
+  const notes = isCut ? [`(The beginning of what it printed was left out, because it was longer than ${MAX_OUTPUT.toLocaleString('en')} characters.)`] : [];
+  return { text: `\n\n${heading}\n${text}`, notes };
+}
+
+function addressOf(app: App): string {
+  return app.address === null ? '' : ` It listens at ${app.address}.`;
+}
+
+function alreadyRuns(app: App): string {
+  return `${app.id} already runs this command, so it wasn't started again.${addressOf(app)} To start it afresh, stop it first with stop_app.`;
+}
+
+/** Right after start_app. */
+function describeStart(app: App): ToolOutcome {
+  if (app.status === 'ended') {
+    const output = printed('What it printed:', app.output.read());
+    return { text: withNotes(`${app.id} ended at once, with exit code ${String(app.code)}, so it doesn't run.${output.text}`, output.notes), isError: true };
+  }
+  const how =
+    app.address === null
+      ? `Started ${app.id}. It runs, but hasn't opened a port yet. Use read_app_output to see whether it does later. SidePiper can't see a port that Docker or a similar tool opens.`
+      : `Started ${app.id}. It listens at ${app.address} and keeps running until you stop it with stop_app, or the user stops it. To see whether a page works, use check_url.`;
+  const output = printed('What it printed so far:', app.output.read());
+  return { text: withNotes(`${how}${output.text === '' ? ' It hasn\'t printed anything yet.' : output.text}`, output.notes), isError: false };
+}
+
+/** For read_app_output. */
+function describeApp(app: App): string {
+  const state = {
+    starting: app.address === null ? `${app.id} is starting.` : `${app.id} runs and listens at ${app.address}.`,
+    running: app.address === null ? `${app.id} runs, but hasn't opened a port.` : `${app.id} runs and listens at ${app.address}.`,
+    stopping: `${app.id} is being stopped.`,
+    stopped: `${app.id} was stopped.`,
+    ended: `${app.id} ended by itself, with exit code ${String(app.code)}.`,
+  }[app.status];
+  const output = printed('What it printed lately:', app.output.read());
+  return withNotes(`${state}${output.text === '' ? ' It hasn\'t printed anything.' : output.text}`, output.notes);
+}
+
 /** How a command ended, and the end of what it printed, for Claude. Never in the history or a log. */
 function describeResult({ code, timedOut, leftRunning, output }: CommandResult, seconds: number): ToolOutcome {
   const ended = timedOut
@@ -326,9 +408,8 @@ function describeResult({ code, timedOut, leftRunning, output }: CommandResult, 
         : `It ended with exit code ${String(code)}, which usually means that it failed.`;
   const left = leftRunning ? ' It left programs running, and SidePiper stopped them. For something that should keep running, use start_app.' : '';
   const isError = code !== 0;
-  if (output.text === '') return { text: `${ended}${left} It printed nothing.`, isError };
-  const notes = output.isCut ? [`(The beginning of what it printed was left out, because it was longer than ${MAX_OUTPUT.toLocaleString('en')} characters.)`] : [];
-  return { text: withNotes(`${ended}${left}\n\nWhat it printed:\n${output.text}`, notes), isError };
+  const shown = printed('What it printed:', output);
+  return { text: withNotes(`${ended}${left}${shown.text === '' ? ' It printed nothing.' : shown.text}`, shown.notes), isError };
 }
 
 /** Claude sees what was wrong, so that it can call again with better arguments. */

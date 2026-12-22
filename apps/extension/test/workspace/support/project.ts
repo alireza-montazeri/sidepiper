@@ -43,9 +43,9 @@ export type ProjectTools = Awaited<ReturnType<typeof openTools>>['tools'];
 export async function openTools(folder: string, options?: Partial<WorkspaceToolsOptions>) {
   const changes = options?.changes ?? (await Changes.open(await temporaryFolder()));
   const approve = () => Promise.reject(new Error('This test expects no question.'));
-  // Whatever a test leaves running ends with it. A test that brings its own commands ends them itself.
+  // Whatever a test leaves running ends with it, before its folder is removed, which Windows refuses while it is in use.
   const commands = options?.commands ?? new Commands();
-  if (!options?.commands) onTestFinished(() => commands.close());
+  onTestFinished(() => commands.close());
   const opened = await WorkspaceTools.open(folder, { seen: new SeenFiles(), approve, ...options, changes, commands });
   const conversation = randomUUID();
   /** Each call comes from this conversation and is a new one, unless the test says otherwise. */

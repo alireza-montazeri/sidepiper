@@ -1,4 +1,5 @@
 import { Stopped } from '../workspace/searchText';
+import { App } from './app';
 import { commandEnvironment } from './environment';
 import { Output, type OutputText } from './output';
 import { CantStart, startTree, type ProcessTree } from './processTree';
@@ -17,6 +18,24 @@ export interface CommandResult {
   readonly output: OutputText;
 }
 
+/** Apps that run at once in a window. Each can hold ports and memory, and a forgotten one keeps running. */
+export const MAX_APPS = 5;
+
+/** Apps that have ended stay readable for Claude, but only so many. */
+const MAX_ENDED_APPS = 20;
+
+/** How long start_app waits for an address before it answers without one. */
+const ADDRESS_WAIT_MS = 20_000;
+
+export const TOO_MANY_APPS = `SidePiper already runs ${String(MAX_APPS)} apps in this window, which is the most it allows. Stop one that is no longer needed with stop_app, or ask the user to stop one, then try again.`;
+
+export interface CommandsOptions {
+  /** How long start_app waits for an address. */
+  readonly addressWaitMs?: number;
+  /** Told whenever an app starts, changes or ends. */
+  readonly onChange?: () => void;
+}
+
 export interface CommandToRun {
   readonly conversation: string;
   readonly command: string;
@@ -33,7 +52,19 @@ export class Commands {
   readonly #running = new Set<ProcessTree>();
   /** Conversations in which a command or an app has run. Undo doesn't cover what those did. */
   readonly #ran = new Set<string>();
+  /** In the order they started. */
+  readonly #apps = new Map<string, App>();
+  /** Apps on their way, which count against the limit already. */
+  #appsStarting = 0;
+  #appsEver = 0;
+  readonly #addressWaitMs: number;
+  readonly #onChange: () => void;
   #isClosed = false;
+
+  constructor(options: CommandsOptions = {}) {
+    this.#addressWaitMs = options.addressWaitMs ?? ADDRESS_WAIT_MS;
+    this.#onChange = options.onChange ?? (() => undefined);
+  }
 
   /** Only for exactly the same text, kind and conversation. */
   isAllowed(conversation: string, kind: CommandKind, command: string): boolean {
@@ -48,9 +79,61 @@ export class Commands {
     return this.#ran.has(conversation);
   }
 
-  /** The conversation is gone, or the user connected to another server. */
-  forget(conversation: string): void {
+  /** The conversation is gone: its apps end, and what the user allowed in it is forgotten. */
+  async endConversation(conversation: string): Promise<void> {
     for (const key of this.#allowed) if (key.startsWith(`${conversation}\0`)) this.#allowed.delete(key);
+    await Promise.all(this.apps(conversation).map((app) => app.stop()));
+  }
+
+  /** The apps of a conversation, in the order they started. */
+  apps(conversation: string): App[] {
+    return [...this.#apps.values()].filter((app) => app.conversation === conversation);
+  }
+
+  /** Only in the conversation that started it. */
+  findApp(conversation: string, id: string): App | null {
+    const app = this.#apps.get(id);
+    return app?.conversation === conversation ? app : null;
+  }
+
+  /** The app of this conversation that already runs exactly this command. */
+  runningApp(conversation: string, command: string): App | null {
+    return this.apps(conversation).find((app) => app.isRunning && app.command === command) ?? null;
+  }
+
+  canStartApp(): boolean {
+    return [...this.#apps.values()].filter((app) => app.status !== 'stopped' && app.status !== 'ended').length + this.#appsStarting < MAX_APPS;
+  }
+
+  /**
+   * Starts an app, and settles once it has an address, has ended, or the time for that is up. If the signal stops it
+   * meanwhile, the app ends.
+   */
+  async startApp({ conversation, command, folder }: Omit<CommandToRun, 'seconds'>, signal?: AbortSignal): Promise<App> {
+    if (!this.canStartApp()) throw new CantStart(TOO_MANY_APPS);
+    this.#appsStarting += 1;
+    const output = new Output();
+    let tree: ProcessTree;
+    try {
+      tree = await this.#start(conversation, command, folder, (chunk) => {
+        output.add(chunk);
+      });
+    } finally {
+      this.#appsStarting -= 1;
+    }
+    this.#appsEver += 1;
+    const app = new App({ id: `app-${String(this.#appsEver)}`, conversation, command, output, tree, onChange: this.#onChange });
+    this.#apps.set(app.id, app);
+    void app.ended.then(() => {
+      this.#forgetOldApps();
+    });
+    this.#onChange();
+    await app.settle(this.#addressWaitMs, signal);
+    if (signal?.aborted === true) {
+      await app.stop();
+      throw new Stopped();
+    }
+    return app;
   }
 
   /** Runs a command until it ends, runs out of time, or the signal stops it. Then everything it started has gone. */
@@ -81,7 +164,7 @@ export class Commands {
   /** Ends everything that runs and forgets every answer, as when the user leaves the server. Settles once all of it is gone. */
   async stopAll(): Promise<void> {
     this.#allowed.clear();
-    await Promise.all([...this.#running].map((tree) => tree.stop()));
+    await Promise.all([...[...this.#apps.values()].map((app) => app.stop()), ...[...this.#running].map((tree) => tree.stop())]);
   }
 
   /** The same, as VS Code closes. Nothing new starts afterwards. */
@@ -99,6 +182,11 @@ export class Commands {
     // VS Code may have started to close while it started.
     if (this.#isClosing()) void tree.stop();
     return tree;
+  }
+
+  #forgetOldApps(): void {
+    const ended = [...this.#apps.values()].filter((app) => !app.isRunning && app.status !== 'stopping');
+    for (const app of ended.slice(0, Math.max(0, ended.length - MAX_ENDED_APPS))) this.#apps.delete(app.id);
   }
 
   /** Read again after a wait, which TypeScript can't tell from its check before. */
