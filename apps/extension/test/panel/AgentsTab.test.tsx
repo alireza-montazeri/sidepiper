@@ -116,7 +116,7 @@ test('without tasks, the tab says what a task is and how to start one', async ()
 
   expect(screen.queryByRole('list', { name: 'Tasks' })).toBeNull();
   expect(screen.getByRole('heading', { name: 'No tasks yet' })).toBeDefined();
-  expect(screen.getByText(/^A task is a conversation in the Code tab.*Start one there/)).toBeDefined();
+  expect(screen.getByText(/^A task is a conversation in the Code tab.*Write what you want done in the box below to start one/)).toBeDefined();
   expect(screen.getByText(PAUSE)).toBeDefined();
 });
 
@@ -321,7 +321,7 @@ test('Review shows the task at its question, with the keyboard on the question b
 
 const stopsAsked = (server: ScriptedServer) => server.asked.filter(({ method, path }) => method === 'POST' && path.endsWith('/stop')).map(({ path }) => path);
 
-test('Stop on a card stops that task only, and a question it waited with goes at once', async () => {
+test('Stop on a card stops that task only, a question it waited with goes at once, and the keyboard stays on the card', async () => {
   const user = userEvent.setup();
   const { server, running, footer, menu, ask } = await twoWorking();
   ask(footer);
@@ -339,6 +339,7 @@ test('Stop on a card stops that task only, and a question it waited with goes at
   stop.answer(200, { session: footer.summary });
   await until(() => cards()[1]?.state === 'Stopped');
   expect(screen.queryByRole('button', { name: 'Stop "Fix the footer"' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open "Fix the footer"' }));
   expect(cards()[0]?.state).toBe('Working');
   expect(stopsAsked(server)).toEqual([`/v1/sessions/${footer.id}/stop`]);
   expect(menu.summary.status).toBe('working');

@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { AgentsView, DraftView, TaskState, TaskView } from '../../src/panel/messages';
 import { Composer } from '../chat/Composer';
 import { lastUse, UNTITLED } from '../chat/ConversationList';
@@ -106,7 +106,7 @@ function Tasks({ agents, isOutOfDate, onOpen }: TasksProps) {
       ) : isListed ? (
         <div className="welcome">
           <h2>No tasks yet</h2>
-          <p>A task is a conversation in the Code tab, which Claude works on while you do something else. Start one there, and follow it here.</p>
+          <p>A task is a conversation in the Code tab that Claude works on while you do something else. Write what you want done in the box below to start one, and follow it here.</p>
         </div>
       ) : (
         <p className="loading">Loading the tasks…</p>
@@ -163,6 +163,16 @@ function Task({ task: { id, title, state, updated, isStopping }, onOpen }: Agent
   const name = title === '' ? UNTITLED : title;
   // The question is answered in its conversation only, where the whole of it shows (D-89).
   const at: OpenAt = state === 'needsApproval' ? 'question' : 'messageBox';
+  const canStop = state === 'working' || state === 'needsApproval';
+  const open = useRef<HTMLButtonElement>(null);
+  const isStopFocused = useRef(false);
+  // Stop goes once the task has stopped. Before the browser paints, the keyboard moves to what is left of the card.
+  useLayoutEffect(() => {
+    if (canStop) return;
+    const button = open.current;
+    if (isStopFocused.current && button && button.ownerDocument.activeElement === button.ownerDocument.body) button.focus();
+    isStopFocused.current = false;
+  }, [canStop]);
   return (
     <li>
       {/* Focusable, so that the keyboard can reach a card and a screen reader reads it. */}
@@ -175,6 +185,7 @@ function Task({ task: { id, title, state, updated, isStopping }, onOpen }: Agent
         {updated > 0 && <time dateTime={new Date(updated).toISOString()}>{lastUse(updated)}</time>}
         <div className="task-actions">
           <button
+            ref={open}
             type="button"
             className={at === 'question' ? undefined : 'secondary'}
             aria-label={`${at === 'question' ? 'Review' : 'Open'} "${name}"`}
@@ -185,11 +196,18 @@ function Task({ task: { id, title, state, updated, isStopping }, onOpen }: Agent
           >
             {at === 'question' ? 'Review' : 'Open'}
           </button>
-          {(state === 'working' || state === 'needsApproval') && (
+          {canStop && (
             <button
               type="button"
               className="secondary"
               aria-label={`Stop "${name}"`}
+              onFocus={() => {
+                isStopFocused.current = true;
+              }}
+              onBlur={(event) => {
+                // A button that is taken away may still say that it lost the focus, to nothing.
+                if (event.relatedTarget !== null || event.currentTarget.isConnected) isStopFocused.current = false;
+              }}
               aria-disabled={isStopping}
               onClick={() => {
                 if (!isStopping) tell({ type: 'stopTask', id });
