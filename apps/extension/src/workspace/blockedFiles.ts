@@ -26,10 +26,19 @@ const SECRET_NAMES = new Set([
   '.s3cfg',
   '.terraformrc',
   'terraform.rc',
+  // Package managers keep their tokens here, as npm does in ".npmrc".
+  '.yarnrc',
+  '.yarnrc.yml',
+  '.pnpmrc',
+  // The database password of a WordPress site, and the connection strings of an Azure Functions project.
+  'wp-config.php',
+  'local.settings.json',
+  // What was typed in a shell, passwords given as arguments included.
+  '.bash_history',
 ]);
 
 /** Private keys and the files that keep them. */
-const KEY_EXTENSIONS = new Set(['pem', 'key', 'p8', 'p12', 'pfx', 'jks', 'keystore', 'kdbx', 'ppk']);
+const KEY_EXTENSIONS = new Set(['pem', 'key', 'p8', 'p12', 'pfx', 'jks', 'keystore', 'kdbx', 'ppk', 'asc', 'gpg', 'secret', 'secrets']);
 
 /** A file named after credentials is only taken for one if it holds data, not code such as "secrets.ts". */
 const DATA_EXTENSIONS = new Set(['', 'json', 'yaml', 'yml', 'toml', 'ini', 'txt', 'xml', 'conf', 'cfg', 'config', 'properties', 'env', 'enc', 'plist', 'cnf']);
@@ -46,6 +55,8 @@ export function blockedReason(path: string): Blocked | null {
   if (parts.includes('.git')) return 'git';
   const name = parts.pop() ?? '';
   if (parts.some((folder) => SECRET_FOLDERS.has(folder))) return 'secret';
+  // Composer keeps its tokens in "auth.json" next to "composer.json". Deeper down it is usually a translation or a form.
+  if (parts.length === 0 && name === 'auth.json') return 'secret';
   return isSecretName(name) ? 'secret' : null;
 }
 
@@ -62,5 +73,8 @@ function isSecretName(name: string): boolean {
   if (dotted.some((part) => EXAMPLE_PARTS.has(part))) return false;
   if (name === '.env' || name.startsWith('.env.') || name.startsWith('.env-') || name.endsWith('.env')) return true;
   if (/\.(tfstate|tfvars)(\.|$)/.test(name)) return true;
+  // .NET keeps the settings of each place it runs in its own file. Only the one for the developer's own computer is ordinary.
+  if (/^appsettings\..+\.json$/.test(name) && name !== 'appsettings.development.json') return true;
+  if (name.includes('firebase-adminsdk') && DATA_EXTENSIONS.has(extension)) return true;
   return /credential|secret|service[-_.]?account/.test(name) && DATA_EXTENSIONS.has(extension);
 }

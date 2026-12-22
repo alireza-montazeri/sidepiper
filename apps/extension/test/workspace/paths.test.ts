@@ -57,6 +57,23 @@ const SECRET_FILES = [
   'infra/terraform.tfstate.backup',
   'prod.tfvars',
   'infra/prod.auto.tfvars.json',
+  // Task 14.3, decision 2: more saved sign-ins, settings with passwords, and keys.
+  '.yarnrc.yml',
+  'packages/web/.yarnrc',
+  '.pnpmrc',
+  'wp-config.php',
+  'site/wp-config.php',
+  'api/local.settings.json',
+  'appsettings.Production.json',
+  'src/Api/appsettings.Staging.json',
+  'deploy.secret',
+  'ci/build.secrets',
+  'auth.json',
+  '.bash_history',
+  'keys/release.asc',
+  'private.gpg',
+  'photos-app-firebase-adminsdk-x1y2z-0123456789.json',
+  'config/serviceAccountKey-firebase-adminsdk.json',
 ];
 
 test.each(SECRET_FILES)('"%s" is refused, and nothing of it is shown', async (path) => {
@@ -83,6 +100,19 @@ const READABLE_FILES = [
   'terraform.tfvars.example',
   'settings.json',
   'environment.ts',
+  // Close to the names of decision 2, and ordinary.
+  'locales/en/auth.json',
+  'src/auth.json',
+  'appsettings.json',
+  'appsettings.Development.json',
+  'src/Api/appsettings.development.json',
+  'Makefile',
+  'package.json',
+  'pyproject.toml',
+  'yarn.lock',
+  'src/firebase.ts',
+  'docs/wp-config-guide.md',
+  'local.settings.example.json',
 ];
 
 test.each(READABLE_FILES)('"%s" can be read', async (path) => {
