@@ -125,7 +125,7 @@ test('a server that cannot start Claude says so, and keeps running', async () =>
 test.each([
   ['was stopped', 'restart', true],
   ['crashed', 'restartAfterCrash', false],
-] as const)('a reply that was being written when the server %s counts as failed', async (_description, restart, keepsText) => {
+] as const)('a reply that was being written when the server %s counts as failed, and says so', async (_description, restart, keepsText) => {
   const chat = await startChat({ reply: [{ write: 'One ' }, { write: 'two ' }, 'hold'] });
   const id = await chat.client.start();
   await chat.client.say(id, 'Count');
@@ -136,7 +136,12 @@ test.each([
   const { session, history, partial } = await client.load(id);
   expect(session).toMatchObject({ status: 'idle', lastRequest: 'failed' });
   expect(client.listed).toEqual([session]);
-  expect([...history, partial]).toEqual([{ kind: 'user', text: 'Count' }, ...(keepsText ? [{ kind: 'assistant', text: 'One two ' }] : []), '']);
+  expect([...history, partial]).toEqual([
+    { kind: 'user', text: 'Count' },
+    ...(keepsText ? [{ kind: 'assistant', text: 'One two ' }] : []),
+    { kind: 'error', text: 'The server restarted. Send your message again.' },
+    '',
+  ]);
   await imitate({});
   await client.say(id, 'Go on');
   await client.ended(id);

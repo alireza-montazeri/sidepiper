@@ -27,6 +27,7 @@ export interface SidePiperOptions {
   readonly askBeforeEveryChange: ToolCallControlOptions['askBeforeEveryChange'];
   /** What Claude changed in the project, and the originals. */
   readonly changes: ProjectChanges;
+  readonly handledCalls: ToolCallControlOptions['handledCalls'];
   readonly servers: ServerStore;
   /** For the Agents tab, the conversation is the one made for a first message that the server hasn't accepted yet. */
   readonly kept: Readonly<Record<SessionMode | 'agents', KeptByTab>>;
@@ -123,6 +124,7 @@ export class SidePiper {
       hasUnsavedChanges: options.hasUnsavedChanges,
       askBeforeEveryChange: options.askBeforeEveryChange,
       changes: options.changes,
+      handledCalls: options.handledCalls,
       onChange: () => {
         this.#showState();
       },
@@ -303,7 +305,8 @@ export class SidePiper {
         void this.#agents.stop(data.id);
         break;
       case 'answerApproval':
-        this.#changes.answer(data.id, data.isAllowed, data.forConversation === true);
+        // Sent just before the connection was lost, or by a panel from before. Claude may no longer wait for it (D-96).
+        if (this.#control.isConnected) this.#changes.answer(data.id, data.isAllowed, data.forConversation === true);
         break;
       case 'openApp': {
         const address = this.#tools.commands.app(data.id)?.address;

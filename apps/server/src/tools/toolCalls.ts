@@ -6,11 +6,15 @@ export interface ToolOutcome {
   readonly isError: boolean;
   /** Only for the history: what became of the file. */
   readonly outcome?: StepOutcome | undefined;
+  /** Only for the history: nobody knows what came of the call. */
+  readonly interrupted?: true | undefined;
 }
 
 /** One call from Claude that waits for the user's computer. */
 export interface WaitingCall {
   readonly callId: string;
+  /** Counts the calls of every conversation on this server, so that those of a project are offered in the order Claude made them. */
+  readonly made: number;
   /** The number Claude gave the call, which a cancel message names. */
   readonly requestId: string | number;
   readonly tool: ToolName;
@@ -26,10 +30,11 @@ export interface WaitingCall {
  * second, such as a late or repeated result, finds nothing and changes nothing.
  */
 export class ToolCalls {
+  static #made = 0;
   readonly #waiting = new Map<string, WaitingCall>();
 
-  add(call: WaitingCall): void {
-    this.#waiting.set(call.callId, call);
+  add(call: Omit<WaitingCall, 'made'>): void {
+    this.#waiting.set(call.callId, { ...call, made: ToolCalls.#made++ });
   }
 
   /** Oldest first. */
@@ -65,8 +70,10 @@ export function targetOf(args: Readonly<Record<string, unknown>>): string {
 export interface StepEnd {
   readonly status: Exclude<StepStatus, 'running'>;
   readonly outcome?: StepOutcome;
+  readonly interrupted?: true;
 }
 
-export function stepEndOf({ isError, outcome }: ToolOutcome): StepEnd {
+export function stepEndOf({ isError, outcome, interrupted }: ToolOutcome): StepEnd {
+  if (interrupted) return { status: 'stopped', interrupted };
   return { status: isError ? 'failed' : 'done', ...(outcome && { outcome }) };
 }

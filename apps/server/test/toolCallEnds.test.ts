@@ -141,16 +141,3 @@ test('a call that comes after the user stopped the reply is answered at once and
   expect(await call(14)).toMatchObject({ answer: { id: 14, result: { isError: true, content: [{ text: expect.stringMatching(/stopped/) as string }] } } });
   expect(client.toolCalls).toEqual([]);
 });
-
-test('a step that ran when the server lost its power shows as stopped afterwards', async () => {
-  const chat = await startChat({ reply: [READ, { write: 'Never written.' }] });
-  const id = await chat.client.start(CODE);
-  await chat.client.say(id, 'Hello');
-  await chat.client.calls(1);
-  captureOutput();
-
-  const { client } = await chat.restartAfterCrash();
-
-  expect(client.unansweredCallIds).toEqual([]);
-  expect((await client.load(id)).history.at(-1)).toEqual({ kind: 'step', tool: 'read_file', target: 'index.html', status: 'stopped' });
-});

@@ -17,6 +17,9 @@ export const UNREADABLE =
 export const GAVE_UP =
   "Claude couldn't finish this reply, and didn't say why. Send your message again. If this keeps happening, start a new conversation.";
 
+/** For each conversation that was working when the server stopped, whether it was asked to stop or crashed. */
+export const RESTARTED = 'The server restarted. Send your message again.';
+
 /** Not a failure: the user asked for it. */
 export const STOPPED = 'Stopped.';
 

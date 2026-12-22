@@ -201,6 +201,8 @@ export const ToolResultSchema = z.strictObject({
   isError: z.boolean(),
   /** What became of the file, for the step in the history. Left out by tools that only read. */
   outcome: StepOutcomeSchema.optional(),
+  /** Carried out or not, nobody knows what came of the call, because VS Code closed meanwhile. The step then says so. */
+  interrupted: z.literal(true).optional(),
 });
 
 export type ToolResult = z.infer<typeof ToolResultSchema>;

@@ -1,0 +1,312 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { expect, onTestFinished, test, vi } from 'vitest';
+import { settle, until } from '../../../../test/support/clock';
+import { requestTo, type Relay } from '../../../../test/support/relay';
+import { captureOutput } from '../../../server/test/support/captureOutput';
+import { never } from '../../../server/test/support/toolServer';
+import type { ToolCallControl } from '../../src/workspace/toolCallControl';
+import { openCalls, read } from './support/calls';
+import { MARK, nodeRuns, timesRun } from './support/programs';
+import { openServerAndFolder, type Kept, type Window } from './support/window';
+
+const INTERRUPTED = /may or may not have finished.*unknown/is;
+
+test.each<[string, string, (window: Window) => Promise<void>]>([
+  ['run_command', 'closes', (window) => window.restart()],
+  ['run_command', 'ends at once', (window) => window.restart(window.snapshot())],
+  ['start_app', 'closes', (window) => window.restart()],
+])('when %s is cut off because VS Code %s, Claude is told afterwards that its result is unknown, and it never runs again', async (tool, _how, restart) => {
+  const command = nodeRuns('mark.cjs', 'wait');
+  const { chat, folder, openWindow } = await openServerAndFolder({ reply: [{ call: { tool, args: { command } } }, { write: 'I will ask.' }] }, { 'mark.cjs': MARK });
+  const window = await openWindow();
+  const id = await window.start();
+  await window.say(id, 'Run it');
+  await window.answer(id, true);
+  await until(async () => (await timesRun(folder)) === 1);
+
+  await restart(window);
+  await chat.client.ended(id);
+  await settle();
+
+  const [received] = await chat.claude.received();
+  expect(received).toMatchObject({ tool, isError: true, text: expect.stringMatching(INTERRUPTED) as string });
+  expect((await chat.client.load(id)).history[1]).toEqual({ kind: 'step', tool, target: command, status: 'stopped', interrupted: true });
+  expect(window.control.approvals.of(id), 'nothing was asked again').toBeNull();
+  expect(await timesRun(folder)).toBe(1);
+}, 20_000);
+
+test('a command that ended before VS Code closed, whose result the server didn\'t get, gives Claude that result afterwards, and doesn\'t run again', async () => {
+  const command = nodeRuns('mark.cjs');
+  const { chat, relay, folder, openWindow } = await openServerAndFolder({ reply: [{ call: { tool: 'run_command', args: { command } } }, { write: 'Done.' }] }, { 'mark.cjs': MARK });
+  const window = await openWindow();
+  const id = await window.start();
+  await window.say(id, 'Run it');
+  const lost = relay.lose(requestTo('POST', '/v1/tool-results'), 'there');
+  await window.answer(id, true);
+  await lost;
+
+  await window.restart();
+  await chat.client.ended(id);
+
+  expect((await chat.claude.received()).map(({ text, isError }) => ({ text, isError }))).toEqual([{ text: expect.stringMatching(/finished with exit code 0/i) as string, isError: false }]);
+  expect(window.control.approvals.of(id)).toBeNull();
+  expect(await timesRun(folder)).toBe(1);
+}, 20_000);
+
+test.each([
+  ['delete_file', { path: 'old.txt' }],
+  ['run_command', { command: nodeRuns('mark.cjs') }],
+])('a question for %s that waits while VS Code starts again is asked again, and only the yes afterwards carries it out, once', async (tool, args) => {
+  const { chat, folder, openWindow } = await openServerAndFolder({ reply: [{ call: { tool, args } }, { write: 'Done.' }] }, { 'mark.cjs': MARK, 'old.txt': 'old' });
+  const window = await openWindow();
+  const id = await window.start();
+  await window.say(id, 'Tidy up');
+  await until(() => window.control.approvals.of(id) !== null);
+
+  await window.restart();
+  await settle();
+  expect(await readdir(folder), 'nothing done before the new yes').toEqual(['mark.cjs', 'old.txt']);
+  await window.answer(id, true);
+  await chat.client.ended(id);
+
+  expect((await chat.claude.received()).map(({ isError }) => isError)).toEqual([false]);
+  expect(await readdir(folder)).toEqual(tool === 'delete_file' ? ['mark.cjs'] : ['mark.cjs', 'old.txt', 'ran.txt']);
+  expect(await timesRun(folder)).toBe(tool === 'delete_file' ? 0 : 1);
+}, 20_000);
+
+const EDIT = { call: { tool: 'edit_file', args: { path: 'style.css', old_text: '1px', new_text: '11px' } } };
+
+/** Lets the window go on until this moment of the edit, then takes what is on the disk, as VS Code would find it if it ended then. */
+const MOMENTS: [string, (window: Window, relay: Relay) => Promise<Kept>][] = [
+  [
+    'during the change, before the file is replaced',
+    async (window, relay) => {
+      let checks = 0;
+      let taken: Kept | undefined;
+      window.hooks.hasUnsavedChanges = () => {
+        // The third look is the last one, just before the file is replaced. Saying it is unsaved stops the change there.
+        checks += 1;
+        if (checks !== 3) return false;
+        taken = window.snapshot();
+        return true;
+      };
+      void relay.lose(requestTo('POST', '/v1/tool-results'), 'there');
+      await until(() => taken !== undefined);
+      return taken ?? never();
+    },
+  ],
+  [
+    'after the change, before its result is noted',
+    async (window, relay) => {
+      let taken: Kept | undefined;
+      window.hooks.onChanged = () => (taken ??= window.snapshot());
+      void relay.lose(requestTo('POST', '/v1/tool-results'), 'there');
+      await until(() => taken !== undefined);
+      return taken ?? never();
+    },
+  ],
+  [
+    'after its result is noted, before the server has it',
+    async (window, relay) => {
+      await relay.lose(requestTo('POST', '/v1/tool-results'), 'there');
+      return window.snapshot();
+    },
+  ],
+];
+
+const REMOVE = { call: { tool: 'delete_file', args: { path: 'style.css' } } };
+
+test.each(MOMENTS.flatMap(([moment, at], index) => [['an edit', moment, at, false] as const, ['a delete', moment, at, index === 0] as const]))(
+  '%s that VS Code ended %s is made exactly once, and Claude gets one result',
+  async (what, _moment, at, asksAgain) => {
+    const isEdit = what === 'an edit';
+    const { chat, relay, folder, openWindow } = await openServerAndFolder({ reply: [isEdit ? EDIT : REMOVE, { write: 'Done.' }] }, { 'style.css': 'a { border: 1px; }' });
+    const window = await openWindow();
+    const id = await window.start();
+    await window.say(id, 'Make the border thicker');
+    // Deleting always asks first.
+    if (!isEdit) await window.answer(id, true);
+
+    await window.restart(await at(window, relay));
+    // It wasn't made, so it is made now, and that asks again.
+    if (asksAgain) await window.answer(id, true);
+    await chat.client.ended(id);
+
+    expect(await readdir(folder)).toEqual(isEdit ? ['style.css'] : []);
+    if (isEdit) expect(await readFile(join(folder, 'style.css'), 'utf8')).toBe('a { border: 11px; }');
+    expect((await chat.claude.received()).map(({ isError }) => isError)).toEqual([false]);
+    const outcome = isEdit ? 'changed' : 'deleted';
+    expect((await chat.client.load(id)).history[1]).toEqual({ kind: 'step', tool: isEdit ? 'edit_file' : 'delete_file', target: 'style.css', status: 'done', outcome });
+  },
+  20_000,
+);
+
+/** Drops the connection at one moment of a call, as a network does, and lets the call go on. */
+const DROPS: [string, (window: Window, relay: Relay, folder: string) => Promise<void>][] = [
+  ['before the call reaches the computer', async (_window, relay, folder) => {
+    await writeFile(join(folder, 'go'), '');
+    relay.cut();
+  }],
+  ['while it is carried out', async (window, relay, folder) => {
+    let checks = 0;
+    window.hooks.hasUnsavedChanges = () => {
+      checks += 1;
+      if (checks === 3) relay.cut();
+      return false;
+    };
+    // A command waits for the file "go" until the connection is back.
+    await until(async () => checks >= 3 || (await timesRun(folder)) === 1);
+    if (checks < 3) {
+      relay.cut();
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      await writeFile(join(folder, 'go'), '');
+    }
+  }],
+  ['as its result arrives, so that the answer is lost', async (_window, relay, folder) => {
+    await writeFile(join(folder, 'go'), '');
+    await relay.lose(requestTo('POST', '/v1/tool-results'), 'back');
+  }],
+];
+
+test.each(DROPS.flatMap(([moment, drop]) => [['an edit', moment, drop] as const, ['a command', moment, drop] as const]))(
+  '%s is carried out once when the connection drops %s',
+  async (what, _moment, drop) => {
+    const call = what === 'an edit' ? EDIT : { call: { tool: 'run_command', args: { command: nodeRuns('mark.cjs', 'go') } } };
+    const { chat, relay, folder, openWindow } = await openServerAndFolder({ reply: [call, { write: 'Done.' }] }, { 'mark.cjs': MARK, 'style.css': 'a { border: 1px; }' });
+    const window = await openWindow();
+    const id = await window.start();
+    const dropped = drop(window, relay, folder);
+    await window.say(id, 'Do it');
+    if (what === 'a command') await window.answer(id, true);
+    await dropped;
+    await chat.client.ended(id);
+    await settle();
+
+    expect((await chat.claude.received()).map(({ isError }) => isError)).toEqual([false]);
+    expect(await readFile(join(folder, 'style.css'), 'utf8')).toBe(what === 'an edit' ? 'a { border: 11px; }' : 'a { border: 1px; }');
+    expect(await timesRun(folder)).toBe(what === 'an edit' ? 0 : 1);
+  },
+  20_000,
+);
+
+test.each([
+  ['a command', { call: { tool: 'run_command', args: { command: nodeRuns('mark.cjs') } } }],
+  ['an edit', EDIT],
+])('%s that SidePiper can\'t note first is not carried out, and Claude is told why', async (what, call) => {
+  const { chat, folder, openWindow } = await openServerAndFolder({ reply: [call, { write: 'Done.' }] }, { 'mark.cjs': MARK, 'style.css': 'a { border: 1px; }' });
+  const window = await openWindow();
+  // Where the record is written first, before it takes the place of the one before.
+  await mkdir(join(window.storage, 'handled-calls.json.new'), { recursive: true });
+  const id = await window.start();
+  await window.say(id, 'Do it');
+  if (what === 'a command') await window.answer(id, true);
+  await chat.client.ended(id);
+
+  expect(await chat.claude.received()).toMatchObject([{ isError: true, text: expect.stringMatching(/couldn't note.*so it wasn't done.*has space/is) as string }]);
+  expect(await readFile(join(folder, 'style.css'), 'utf8')).toBe('a { border: 1px; }');
+  expect(await timesRun(folder)).toBe(0);
+}, 20_000);
+
+test('with a damaged record, a command waiting from before VS Code started again is answered as interrupted, and the record is set aside', async () => {
+  const command = nodeRuns('mark.cjs');
+  const { chat, folder, openWindow } = await openServerAndFolder({ reply: [{ call: { tool: 'run_command', args: { command } } }, { write: 'I will ask.' }] }, { 'mark.cjs': MARK });
+  const window = await openWindow();
+  const id = await window.start();
+  await window.say(id, 'Run it');
+  await until(() => window.control.approvals.of(id) !== null);
+  await mkdir(window.storage, { recursive: true });
+  await writeFile(join(window.storage, 'handled-calls.json'), '{"version":1,"calls":[{"id":');
+
+  await window.restart();
+  await chat.client.ended(id);
+
+  expect(await chat.claude.received()).toMatchObject([{ isError: true, text: expect.stringMatching(/lost its note.*result is unknown/is) as string }]);
+  expect((await chat.client.load(id)).history[1]).toEqual({ kind: 'step', tool: 'run_command', target: command, status: 'stopped', interrupted: true });
+  expect(window.control.approvals.of(id)).toBeNull();
+  expect(await timesRun(folder)).toBe(0);
+  expect((await readdir(window.storage)).filter((name) => name.startsWith('handled-calls.damaged-'))).toHaveLength(1);
+}, 20_000);
+
+test('two windows on the same folder each carry out only the calls of their own conversations, once, also after both start again', async () => {
+  const command = nodeRuns('mark.cjs');
+  const { chat, folder, openWindow } = await openServerAndFolder({ reply: [{ call: { tool: 'run_command', args: { command } } }, { write: 'Done.' }] }, { 'mark.cjs': MARK });
+  const one = await openWindow('project-one');
+  const two = await openWindow('project-two');
+  const first = await one.start();
+  const second = await two.start();
+  await one.say(first, 'Run it');
+  await two.say(second, 'Run it');
+  await until(() => one.control.approvals.of(first) !== null && two.control.approvals.of(second) !== null);
+
+  expect(one.control.approvals.of(second)).toBeNull();
+  expect(two.control.approvals.of(first)).toBeNull();
+  await one.answer(first, true);
+  await two.answer(second, true);
+  await until(async () => (await chat.claude.received()).length === 2);
+  await one.restart();
+  await two.restart();
+  await settle();
+
+  expect((await chat.claude.received()).map(({ sessionId }) => sessionId).sort()).toEqual([first, second].sort());
+  expect(await timesRun(folder)).toBe(2);
+}, 20_000);
+
+test('neither the files nor what a command printed reach a log', async () => {
+  const printed = captureOutput();
+  const command = nodeRuns('mark.cjs');
+  const edit = { call: { tool: 'edit_file', args: { path: 'notes.txt', old_text: 'albatross', new_text: 'pelican' } } };
+  const { chat, relay, folder, openWindow } = await openServerAndFolder(
+    { reply: [{ call: { tool: 'run_command', args: { command } } }, edit, { write: 'Done.' }] },
+    { 'mark.cjs': `${MARK}\nconsole.log('The command saw cormorant.');`, 'notes.txt': 'albatross' },
+  );
+  const window = await openWindow();
+  const id = await window.start();
+  await window.say(id, 'Do both');
+  const lost = relay.lose(requestTo('POST', '/v1/tool-results'), 'there');
+  await window.answer(id, true);
+  await lost;
+  await window.restart();
+  await chat.client.ended(id);
+
+  expect(await readFile(join(folder, 'notes.txt'), 'utf8')).toBe('pelican');
+  expect((await chat.claude.received()).map(({ text }) => text).join()).toContain('cormorant');
+  for (const word of ['albatross', 'pelican', 'cormorant']) expect(printed()).not.toContain(word);
+}, 20_000);
+
+test('a call that a server offers again is not carried out a second time for 30 days, and is forgotten after that', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const DAY = 24 * 60 * 60 * 1000;
+  const { server, control, restart, folder } = await openCalls({ 'mark.cjs': MARK });
+  const conversation = server.conversation([], { mode: 'code', status: 'working', updated: 100 });
+  control.requests.begin(conversation.id);
+  const call = { type: 'tool_call', sessionId: conversation.id, callId: randomUUID(), tool: 'run_command', args: { command: nodeRuns('mark.cjs') } } as const;
+  const allow = async (window: ToolCallControl) => {
+    await until(() => window.approvals.of(conversation.id) !== null);
+    window.approvals.answer(window.approvals.of(conversation.id)?.id ?? '', true);
+  };
+  server.push(call);
+  await allow(control);
+  (await server.next('POST', '/v1/tool-results')).answer(200, {});
+
+  vi.setSystemTime(Date.now() + 29 * DAY);
+  const later = await restart();
+  server.push(call);
+  const reading = read(conversation.id, 'mark.cjs');
+  server.push(reading);
+  const next = await server.next('POST', '/v1/tool-results');
+  expect(next.body).toMatchObject({ callId: reading.callId });
+  next.answer(200, {});
+  expect(later.approvals.of(conversation.id)).toBeNull();
+
+  vi.setSystemTime(Date.now() + 2 * DAY);
+  const muchLater = await restart();
+  server.push(call);
+  await allow(muchLater);
+  expect((await server.next('POST', '/v1/tool-results')).body).toMatchObject({ callId: call.callId, isError: false });
+  expect(await timesRun(folder)).toBe(2);
+}, 20_000);

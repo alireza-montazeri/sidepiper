@@ -30,8 +30,13 @@ export class Sessions {
   }
 
   /** Every call that waits for this project's computer, as the event that first asked for it. */
+  /** In the order Claude made them, whichever conversation they belong to. */
   waitingCalls(project: ProjectId): ToolCallEvent[] {
-    return [...this.#sessions.values()].filter((session) => session.project === project).flatMap((session) => session.waitingCalls);
+    return [...this.#sessions.values()]
+      .filter((session) => session.project === project)
+      .flatMap((session) => session.waitingCalls)
+      .sort((first, second) => first.made - second.made)
+      .map(({ event }) => event);
   }
 
   /** In this project, or on the whole server. */

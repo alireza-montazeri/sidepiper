@@ -23,6 +23,10 @@ const INTERRUPTED = '[Request interrupted by user]';
 /** What Claude Code tells Claude about a call that was open when somebody stopped the reply. */
 const INTERRUPTED_CALL = '[Request interrupted by user for tool use]';
 
+/** What Claude Code 2.1.351 told Claude, when resumed, about each call that was open when its process ended. */
+const CUT_OFF_CALL =
+  "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]";
+
 /** A call that waits for its tool server. */
 interface OpenCall {
   readonly server: ToolServer;
@@ -64,8 +68,11 @@ export function holdConversation(folder: string, given: readonly string[]): void
   writeFileSync(runningFile, String(process.pid));
 
   const known = isKnown ? (JSON.parse(readFileSync(memoryFile, 'utf8')) as string[]) : [];
+  // Seen on 22 December 2026, both after the server stopped properly and after it was ended at once.
+  const cutOff = known.length - known.findLastIndex((entry) => !entry.startsWith('call: ')) - 1;
+  for (let index = 0; index < cutOff; index++) known.push(`tool: ${CUT_OFF_CALL}`);
   // A reply that was cut off with its process is gone. Claude Code puts this in its place.
-  if (known.at(-1)?.startsWith('user: ')) known.push('assistant: No response requested.');
+  if (/^(user|tool): /.test(known.at(-1) ?? '')) known.push('assistant: No response requested.');
   const remember = (entry: string) => {
     known.push(entry);
     // In one go, because the server may end this process at any moment. Claude Code only adds lines to its file, so an
@@ -261,6 +268,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
     const uses = calls.map((call) => ({ ...call, useId: `toolu_${String(nextToolUse++)}` }));
     printAssistant(uses.map(({ tool, args, useId }) => ({ type: 'tool_use', id: useId, name: `mcp__${serverOf(servers, tool)?.name ?? 'unknown'}__${tool}`, input: args })));
     finishMessage('tool_use');
+    for (const { tool, args } of uses) remember(`call: ${tool} ${JSON.stringify(args)}`);
     const onlyReads = ({ tool }: ToolCall) => serverOf(servers, tool)?.onlyReads.has(tool) === true;
     const results: ToolResult[] = [];
     for (let next = 0; next < uses.length; next = results.length) {

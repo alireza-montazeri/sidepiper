@@ -71,6 +71,21 @@ test('a result from another project, or a second one for the same call, is refus
   expect((await claude.received()).map(({ text }) => text)).toEqual(['index.html']);
 });
 
+test('a result that says its call was interrupted reaches Claude as it is, and its step says the call was cut off', async () => {
+  const { client, claude } = await startChat({ reply: [{ call: { tool: 'run_command', args: { command: 'npm test' } } }, { write: 'I will ask.' }] });
+  const id = await client.start(CODE);
+  await client.say(id, 'Run the tests');
+  const [call = never()] = await client.calls(1);
+
+  const text = 'VS Code closed while this ran, which ended it. Its result is unknown.';
+  const answer = await client.ask('POST', '/v1/tool-results', { sessionId: id, callId: call.callId, text, isError: true, interrupted: true });
+  await client.ended(id);
+
+  expect(answer.status).toBe(200);
+  expect((await claude.received()).map(({ text: received, isError }) => ({ text: received, isError }))).toEqual([{ text, isError: true }]);
+  expect((await client.load(id)).history[1]).toEqual({ kind: 'step', tool: 'run_command', target: 'npm test', status: 'stopped', interrupted: true });
+});
+
 test('the tool server answers only the Claude that runs for that conversation now', async () => {
   const { client, server, claude } = await startChat({ reply: ['hold', { write: 'Done.' }] });
   const first = await client.start(CODE);

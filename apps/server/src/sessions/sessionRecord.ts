@@ -38,6 +38,8 @@ export class SessionRecord {
   /** Set while saving fails: no change tries again before this time. */
   #retryAt: number | undefined;
   #isDeleted = false;
+  /** The server is stopping. What still ends after that, such as a call whose connection closes, must not count as its end. */
+  #isClosed = false;
 
   constructor({ saved, folder, publish }: SessionRecordOptions) {
     this.#saved = saved;
@@ -147,9 +149,9 @@ export class SessionRecord {
     this.#saved.partial = '';
     // The text that would have started over is gone, so the next request starts afresh.
     this.#startsOver = false;
-    // Only after a server that lost its power: otherwise each step has ended with its call by now.
+    // Only after the server stopped in the middle of a call: otherwise each step has ended with its call by now.
     for (const [index, item] of this.#saved.history.entries()) {
-      if (item.kind === 'step' && item.status === 'running') changes.push(this.#replace(index, { ...item, status: 'stopped' }));
+      if (item.kind === 'step' && item.status === 'running') changes.push(this.#replace(index, { ...item, status: 'stopped', interrupted: true }));
     }
     if (lastItem) changes.push(this.#add(lastItem));
     this.#commit(...changes, this.#change({ status: 'idle', lastRequest: how }));
@@ -167,6 +169,7 @@ export class SessionRecord {
   /** Nothing changes after this. */
   close(): void {
     if (this.#revOnDisk !== this.#saved.rev) this.#save(this.#saved.rev);
+    this.#isClosed = true;
   }
 
   #add(item: HistoryItem): Change {
@@ -190,7 +193,7 @@ export class SessionRecord {
   /** Saved first, so that nobody sees something that a crash could undo. */
   #commit(...changes: readonly Change[]): void {
     // What still ends after it, such as a step, concerns nobody any more.
-    if (this.#isDeleted) return;
+    if (this.#isDeleted || this.#isClosed) return;
     this.#saveSoon();
     for (const change of changes) this.#tell(change);
   }

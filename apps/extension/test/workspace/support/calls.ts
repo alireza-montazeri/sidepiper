@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import type { ServerEvent, SessionSummary, ToolCallEvent, ToolResult } from '@sidepiper/protocol';
 import { onTestFinished } from 'vitest';
 import { until } from '../../../../../test/support/clock';
 import { Connection } from '../../../src/connection/connection';
+import { HandledCalls } from '../../../src/workspace/handledCalls';
 import type { SavedRequests } from '../../../src/workspace/openRequests';
 import { ToolCallControl, type ProjectFolder } from '../../../src/workspace/toolCallControl';
 import { startScriptedServer } from '../../panel/support/scriptedServer';
@@ -10,7 +12,7 @@ import { openProject, type Files } from './project';
 
 /** One window with these files open, connected to a server whose every word the test decides. */
 export async function openCalls(files: Files) {
-  const { folder, changes } = await openProject(files);
+  const { folder, changes, around } = await openProject(files);
   const server = await startScriptedServer();
   let started = 0;
   let folderNow: ProjectFolder = { status: 'ready', path: folder };
@@ -27,6 +29,7 @@ export async function openCalls(files: Files) {
       hasUnsavedChanges: () => false,
       askBeforeEveryChange: () => false,
       changes,
+      handledCalls: await HandledCalls.open(join(around, 'handled-calls.json')),
       onChange: () => undefined,
       openRequests: {
         load: () => kept,

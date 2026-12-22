@@ -63,6 +63,11 @@ export const HistoryItemSchema = z.discriminatedUnion('kind', [
     status: StepStatusSchema,
     /** Says more than the status. Not a status of its own, because a server from before would then leave out the whole conversation. */
     outcome: StepOutcomeSchema.optional(),
+    /**
+     * Cut off by a restart of the server or of VS Code before Claude got the result, so it may or may not have been
+     * carried out. Always with "stopped", which a server or extension from before shows instead.
+     */
+    interrupted: z.literal(true).optional(),
   }),
 ]);
 

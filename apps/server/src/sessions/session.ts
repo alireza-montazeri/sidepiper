@@ -8,7 +8,7 @@ import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { compareTools, toolServerConfig } from '../claude/conversationArguments';
 import { stepEndOf, targetOf, ToolCalls, type ToolOutcome } from '../tools/toolCalls';
-import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, STOPPED, UNREADABLE, unexpectedTools } from './problems';
+import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, RESTARTED, STOPPED, UNREADABLE, unexpectedTools } from './problems';
 import type { Message, MessageFile } from './message';
 import { reasonOf } from './sessionFile';
 import { SessionRecord, type SessionRecordOptions } from './sessionRecord';
@@ -87,7 +87,7 @@ export class Session {
     this.#publish = options.publish;
     this.#env = options.saved.env;
     // The server stopped in the middle of a reply, and Claude stopped with it.
-    if (this.isWorking) this.record.endRequest('failed');
+    if (this.isWorking) this.record.endRequest('failed', { kind: 'error', text: RESTARTED });
   }
 
   get isWorking(): boolean {
@@ -111,10 +111,10 @@ export class Session {
     return timingSafeEqual(hash(token), access.tokenHash);
   }
 
-  /** Oldest first, as the events that asked for them. */
-  get waitingCalls(): ToolCallEvent[] {
+  /** Oldest first, as the events that asked for them, each with when it was made among all calls on this server. */
+  get waitingCalls(): { made: number; event: ToolCallEvent }[] {
     const sessionId = this.record.summary.id;
-    return this.#calls.waiting.map(({ callId, tool, args }) => ({ type: 'tool_call', sessionId, callId, tool, args }));
+    return this.#calls.waiting.map(({ made, callId, tool, args }) => ({ made, event: { type: 'tool_call', sessionId, callId, tool, args } }));
   }
 
   /** Goes to the user's computer as an event, and waits however long it takes. The step in the history says what it is about. */

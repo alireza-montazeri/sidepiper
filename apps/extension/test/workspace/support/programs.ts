@@ -119,3 +119,16 @@ export function setForTest(variables: Record<string, string | undefined>): void 
     }
   });
 }
+
+/** Notes each time it runs. With "wait", it then runs until it is ended, and with "go", until a file "go" is there. */
+export const MARK = `
+  const { appendFileSync, existsSync } = require('node:fs');
+  appendFileSync('ran.txt', 'ran\\n');
+  if (process.argv[2] === 'wait') setInterval(() => {}, 1000);
+  if (process.argv[2] === 'go') { const look = setInterval(() => { if (existsSync('go')) clearInterval(look); }, 20); }`;
+
+/** How many times the program above has run in the folder. */
+export async function timesRun(folder: string): Promise<number> {
+  const text = await readFile(join(folder, 'ran.txt'), 'utf8').catch(() => '');
+  return text.split('\n').filter(Boolean).length;
+}

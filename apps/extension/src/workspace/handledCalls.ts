@@ -1,0 +1,132 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { MAX_TOOL_RESULT_LENGTH, StepOutcomeSchema } from '@sidepiper/protocol';
+import * as z from 'zod';
+import { parseJson } from '../connection/parseJson';
+import { codeOf, isMissing } from './projectFiles';
+import { Refusal } from './projectPath';
+import type { ToolOutcome } from './workspaceTools';
+
+/** Far longer than Claude Code waits for a call, so that a call offered again is never carried out a second time. */
+const KEPT_FOR_MS = 30 * 24 * 60 * 60 * 1000;
+
+const OutcomeSchema = z.object({
+  text: z.string().max(MAX_TOOL_RESULT_LENGTH),
+  isError: z.boolean(),
+  outcome: StepOutcomeSchema.optional(),
+  interrupted: z.literal(true).optional(),
+});
+
+const CallSchema = z.object({
+  id: z.string(),
+  /** The address of the server that asked for it. What one server asked for means nothing to another. */
+  server: z.string(),
+  conversation: z.string(),
+  tool: z.string(),
+  /** When it began, in milliseconds since 1970. */
+  at: z.number(),
+  /** Null until it has ended, and again once the server has it, so that what a command printed doesn't stay. */
+  result: OutcomeSchema.nullable(),
+  /** The server has the result, or no longer waits for it. */
+  isOver: z.boolean(),
+});
+export type HandledCall = Readonly<z.infer<typeof CallSchema>>;
+
+const RecordSchema = z.object({ version: z.literal(1), calls: z.array(CallSchema) });
+
+/** What a record that can't be read is renamed to, next to it, before a new one takes its place. */
+const DAMAGED = 'handled-calls.damaged-';
+
+/**
+ * Every call that changes or runs something on this computer, noted on the disk before it is carried out, with its
+ * result once it has ended. So a call that the server offers again, also after VS Code has started again, is never
+ * carried out a second time. Calls that only read aren't noted. Doesn't use VS Code, so it can be tested alone.
+ */
+export class HandledCalls {
+  readonly #file: string;
+  readonly #calls: Map<string, HandledCall>;
+  /** The end of the last write. Each write has everything, so they go one at a time. */
+  #last: Promise<unknown> = Promise.resolve();
+
+  private constructor(
+    file: string,
+    calls: readonly HandledCall[],
+    /** The record from before couldn't be read, so what was being done when VS Code last ended is unknown. */
+    readonly wasDamaged: boolean,
+  ) {
+    this.#file = file;
+    this.#calls = new Map(calls.map((call) => [call.id, call]));
+  }
+
+  /** Never fails. A record that can't be read is set aside, and an empty one takes its place. */
+  static async open(file: string): Promise<HandledCalls> {
+    const text = await readFile(file, 'utf8').catch((error: unknown) => (isMissing(error) ? null : ''));
+    if (text === null) return new HandledCalls(file, [], false);
+    const { data } = RecordSchema.safeParse(parseJson(text));
+    if (data) return new HandledCalls(file, data.calls.filter(isRecent), false);
+    // Kept, in case someone wants to see what it held. If that fails too, the new record writes over it.
+    await rename(file, join(dirname(file), `${DAMAGED}${randomUUID()}.json`)).catch(() => undefined);
+    return new HandledCalls(file, [], true);
+  }
+
+  find(id: string): HandledCall | undefined {
+    return this.#calls.get(id);
+  }
+
+  /**
+   * Call at the moment of acting, after every question. Once this returns, the call is on the disk. Throws a Refusal if it
+   * can't be noted, and then nothing may be done.
+   */
+  async begin(call: Pick<HandledCall, 'id' | 'server' | 'conversation' | 'tool'>): Promise<void> {
+    if (this.#calls.has(call.id)) return;
+    this.#calls.set(call.id, { ...call, at: Date.now(), result: null, isOver: false });
+    try {
+      await this.#save();
+    } catch (error) {
+      this.#calls.delete(call.id);
+      throw new Refusal(
+        `SidePiper couldn't note on the user's computer that it was doing this, so it wasn't done (the system said ${codeOf(error) ?? 'nothing more'}). Ask the user to check that the drive with VS Code's data has space.`,
+      );
+    }
+  }
+
+  /** A call that was begun has ended. If this can't be noted, the call counts as interrupted after a restart. */
+  async end(id: string, result: ToolOutcome): Promise<void> {
+    const call = this.#calls.get(id);
+    if (call?.isOver !== false || call.result !== null) return;
+    this.#calls.set(id, { ...call, result: OutcomeSchema.parse(result) });
+    await this.#save().catch(() => undefined);
+  }
+
+  /** The server has the result, or no longer waits for it. Only the ID stays. */
+  async over(id: string): Promise<void> {
+    const call = this.#calls.get(id);
+    if (!call || call.isOver) return;
+    this.#calls.set(id, { ...call, result: null, isOver: true });
+    await this.#save().catch(() => undefined);
+  }
+
+  /** The calls of this server that haven't ended for it yet. */
+  open(server: string): HandledCall[] {
+    return [...this.#calls.values()].filter((call) => call.server === server && !call.isOver);
+  }
+
+  /** Written next to the last one first, so that an end halfway leaves a whole one. */
+  #save(): Promise<void> {
+    const write = async () => {
+      for (const [id, call] of this.#calls) if (!isRecent(call)) this.#calls.delete(id);
+      await mkdir(dirname(this.#file), { recursive: true, mode: 0o700 });
+      const record: z.infer<typeof RecordSchema> = { version: 1, calls: [...this.#calls.values()] };
+      await writeFile(`${this.#file}.new`, JSON.stringify(record), { mode: 0o600, flush: true });
+      await rename(`${this.#file}.new`, this.#file);
+    };
+    const written = this.#last.then(write);
+    this.#last = written.catch(() => undefined);
+    return written;
+  }
+}
+
+function isRecent({ at }: HandledCall): boolean {
+  return Date.now() - at < KEPT_FOR_MS;
+}

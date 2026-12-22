@@ -35,16 +35,24 @@ interface ApprovalCardProps {
   readonly approval: Approval;
   /** The card goes while the keyboard is on it. */
   readonly onGone: () => void;
+  /**
+   * Otherwise the answer could reach a Claude that no longer waits for it. Once the connection is back, the server says
+   * whether it still does, and the card then either works again or goes (D-96).
+   */
+  readonly isConnected: boolean;
 }
+
+/** Why the card can't be answered while SidePiper isn't connected. */
+const NOT_CONNECTED = 'You can answer once SidePiper is connected again.';
 
 /**
  * One thing that Claude may only do if the user says yes. It never takes the keyboard to itself, so that nobody who is
  * typing says yes by accident. Give each question a card of its own.
  */
-export function ApprovalCard({ approval, onGone }: ApprovalCardProps) {
+export function ApprovalCard({ approval, onGone, isConnected }: ApprovalCardProps) {
   const titleId = useId();
   const card = useRef<HTMLElement>(null);
-  const answer = useAnswer(approval.id);
+  const answer = useAnswer(approval.id, isConnected);
 
   // Before the card leaves the page, because afterwards nobody can tell where the keyboard was.
   useLayoutEffect(() => {
@@ -81,6 +89,7 @@ function FileQuestion({ approval: { id, path, kind, why, lines }, answer }: Ques
         {why === 'runs' && <WarningIcon />}
         <span>{REASONS[why]}</span>
       </p>
+      {answer.whyNot}
       <div className="approval-actions">
         <button
           type="button"
@@ -91,10 +100,10 @@ function FileQuestion({ approval: { id, path, kind, why, lines }, answer }: Ques
         >
           View change
         </button>
-        <button type="button" className="secondary" aria-disabled={answer.isAnswered} onClick={answer.with(false)}>
+        <button type="button" className="secondary" {...answer.state} onClick={answer.with(false)}>
           Don't allow
         </button>
-        <button type="button" aria-disabled={answer.isAnswered} onClick={answer.with(true)}>
+        <button type="button" {...answer.state} onClick={answer.with(true)}>
           Allow
         </button>
       </div>
@@ -124,14 +133,15 @@ function CommandQuestion({ approval: { kind, command, seconds }, answer }: Quest
         <span>It can change anything in your project and on your computer, also by running files that Claude just wrote, and Undo doesn't cover it.</span>
       </p>
       <p className="details">Allow for this conversation lets Claude do exactly this again without asking, until VS Code closes.</p>
+      {answer.whyNot}
       <div className="approval-actions">
-        <button type="button" aria-disabled={answer.isAnswered} onClick={answer.with(true)}>
+        <button type="button" {...answer.state} onClick={answer.with(true)}>
           Allow once
         </button>
-        <button type="button" className="secondary" aria-disabled={answer.isAnswered} onClick={answer.with(true, true)}>
+        <button type="button" className="secondary" {...answer.state} onClick={answer.with(true, true)}>
           Allow for this conversation
         </button>
-        <button type="button" className="secondary" aria-disabled={answer.isAnswered} onClick={answer.with(false)}>
+        <button type="button" className="secondary" {...answer.state} onClick={answer.with(false)}>
           Don't allow
         </button>
       </div>
@@ -164,15 +174,22 @@ function CommandText({ command }: { readonly command: string }) {
   );
 }
 
-/** An answer goes out once, and only if it can't have been meant for something else. */
-function useAnswer(id: string) {
+/** An answer goes out once, only while connected, and only if it can't have been meant for something else. */
+function useAnswer(id: string, isConnected: boolean) {
   const canAnswer = useIsOldEnough();
+  const whyId = useId();
   const [isAnswered, setAnswered] = useState(false);
   return {
-    isAnswered,
+    /** For each button that answers. Off buttons stay where the keyboard can reach them, so that their reason can be heard. */
+    state: { 'aria-disabled': isAnswered || !isConnected, 'aria-describedby': isConnected ? undefined : whyId },
+    whyNot: isConnected ? null : (
+      <p className="details" id={whyId}>
+        {NOT_CONNECTED}
+      </p>
+    ),
     with: (isAllowed: boolean, forConversation = false) => (event: React.MouseEvent) => {
       // The second click of a double click may land on a card that has just taken the place of another.
-      if (isAnswered || !canAnswer() || event.detail > 1) return;
+      if (isAnswered || !isConnected || !canAnswer() || event.detail > 1) return;
       setAnswered(true);
       tell({ type: 'answerApproval', id, isAllowed, ...(forConversation && { forConversation }) });
     },

@@ -18,7 +18,7 @@ const DELETE: FileApproval = { id: 'one', path: 'src/index.html', kind: 'delete'
 
 /** Shows a card for long enough to be read. */
 function show(approval: Approval) {
-  const shown = render(<ApprovalCard approval={approval} onGone={() => undefined} />);
+  const shown = render(<ApprovalCard approval={approval} onGone={() => undefined} isConnected />);
   vi.advanceTimersByTime(1_000);
   return shown;
 }
@@ -65,7 +65,7 @@ test('an answer goes out once, also after a double click', async () => {
 });
 
 test('a click meant for something else, just as the card appears, or the second one of a double click, is no answer', () => {
-  render(<ApprovalCard approval={DELETE} onGone={() => undefined} />);
+  render(<ApprovalCard approval={DELETE} onGone={() => undefined} isConnected />);
   fireEvent.click(button('Allow'), { detail: 1 });
   vi.advanceTimersByTime(1_000);
   fireEvent.click(button('Allow'), { detail: 2 });
@@ -84,7 +84,7 @@ test('a long path is there in full, and characters that would make it look like 
 
 test('says so when it goes while the keyboard is on it, so that the keyboard can go somewhere', () => {
   const onGone = vi.fn();
-  const { unmount } = render(<ApprovalCard approval={DELETE} onGone={onGone} />);
+  const { unmount } = render(<ApprovalCard approval={DELETE} onGone={onGone} isConnected />);
   button('Allow').focus();
 
   unmount();
@@ -159,4 +159,38 @@ test('a command can be answered with the keyboard alone, and each answer goes ou
 test('what a screen reader says when a command is asked about names the command as the card shows it, and the choices', () => {
   expect(announcementOf(RUN)).toBe("Claude wants to run a command: npm test. Choose Allow once, Allow for this conversation or Don't allow, above the message box.");
   expect(announcementOf(START)).toBe("Claude wants to start an app: npm run dev. Choose Allow once, Allow for this conversation or Don't allow, above the message box.");
+});
+
+/** What a screen reader says about the element, besides its name. */
+const descriptionOf = (element: HTMLElement) =>
+  (element.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .map((id) => document.getElementById(id)?.textContent ?? '')
+    .join(' ')
+    .trim();
+
+test.each<[string, Approval, string[]]>([
+  ['a file', DELETE, ["Don't allow", 'Allow']],
+  ['a command', RUN, ['Allow once', 'Allow for this conversation', "Don't allow"]],
+])('while SidePiper is not connected, the card for %s stays, can\'t be answered by mouse or keyboard, and says why, until the connection is back', async (_, approval, answers) => {
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const { rerender } = render(<ApprovalCard approval={approval} onGone={() => undefined} isConnected={false} />);
+  vi.advanceTimersByTime(1_000);
+  const WHY = 'You can answer once SidePiper is connected again.';
+
+  expect(card().textContent).toContain(WHY);
+  for (const name of answers) {
+    expect(button(name).getAttribute('aria-disabled')).toBe('true');
+    expect(descriptionOf(button(name))).toBe(WHY);
+    await user.click(button(name));
+    button(name).focus();
+    await user.keyboard('{Enter}');
+  }
+  expect(fakeVsCode.told).toEqual([]);
+
+  rerender(<ApprovalCard approval={approval} onGone={() => undefined} isConnected />);
+  expect(card().textContent).not.toContain(WHY);
+  expect(descriptionOf(button(answers[0] ?? ''))).toBe('');
+  await user.click(button(answers[0] ?? ''));
+  expect(fakeVsCode.told).toEqual([{ type: 'answerApproval', id: approval.id, isAllowed: approval.kind !== 'delete' }]);
 });
