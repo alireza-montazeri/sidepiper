@@ -129,3 +129,36 @@ testWithPermissions('a key file that others could read is closed to them', async
 
   expect((await stat(join(dataDir, 'access-key'))).mode & 0o777).toBe(0o600);
 });
+
+// Windows ignores these permissions, as DESIGN section 5 says, so there is nothing to close there.
+const onLinux = test.runIf(process.platform === 'linux');
+
+onLinux('on Linux, a data folder of SidePiper\'s own that others could open is closed to them, and the log says so without the key', async () => {
+  const dataDir = await temporaryFolder();
+  const before = await startTestServer({ dataDir });
+  await before.close();
+  await chmod(dataDir, 0o755);
+  await chmod(join(dataDir, 'sessions'), 0o777);
+  const printed = captureOutput();
+
+  const server = await startTestServer({ dataDir });
+
+  expect((await stat(dataDir)).mode & 0o777).toBe(0o700);
+  expect((await stat(join(dataDir, 'sessions'))).mode & 0o777).toBe(0o700);
+  expect(printed()).toContain(`${dataDir} could be opened by other users of this computer, so SidePiper closed it to them (755 is now 700)`);
+  expect(printed()).toContain(`${join(dataDir, 'sessions')} could be opened`);
+  expect(printed()).not.toContain(server.key);
+});
+
+onLinux('on Linux, a data folder that holds files of others is left as it is, and the log says what to do', async () => {
+  const dataDir = await temporaryFolder();
+  await writeFile(join(dataDir, 'notes.txt'), 'Not SidePiper’s');
+  await chmod(dataDir, 0o755);
+  const printed = captureOutput();
+
+  await startTestServer({ dataDir });
+
+  expect((await stat(dataDir)).mode & 0o777).toBe(0o755);
+  expect(printed()).toContain(`${dataDir} can be opened by other users of this computer`);
+  expect(printed()).toMatch(/not only SidePiper's.*chmod 700 .*--data/s);
+});

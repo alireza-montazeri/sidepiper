@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { loadAccessKey } from './accessKey';
 import { ClaudeStatusCheck } from './claude/claudeStatus';
+import { closeDataFolder } from './dataFolder';
 import { EventStreams } from './events/eventStreams';
 import { answerRequest } from './http/answerRequest';
 import { limitConnections, serverOptions } from './http/connections';
@@ -31,6 +32,7 @@ export async function startServer({ host, port, dataDir, claude, ...options }: S
   const claudeStatus = new ClaudeStatusCheck(claude, dataDir);
   const events = new EventStreams(limits);
   const accessKey = loadAccessKey(dataDir);
+  closeDataFolder(dataDir);
   let toolAddress = '';
   const sessions = new Sessions({
     program: claude,
