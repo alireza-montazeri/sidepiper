@@ -94,12 +94,18 @@ export class HandledCalls {
     }
   }
 
-  /** A call that was begun has ended. If this can't be noted, the call counts as interrupted after a restart. */
+  /**
+   * A call that was begun has ended. Never fails, because it is called while a change still holds its file. If this can't
+   * be noted, the call counts as interrupted after a restart.
+   */
   async end(server: string, id: string, result: ToolOutcome): Promise<void> {
     const key = keyOf(server, id);
     const call = this.#calls.get(key);
     if (call?.isOver !== false || call.result !== null) return;
-    this.#calls.set(key, { ...call, result: OutcomeSchema.parse(result) });
+    // Results are cut to fit before they get here. One that still doesn't fit isn't noted rather than lost.
+    const { data } = OutcomeSchema.safeParse(result);
+    if (!data) return;
+    this.#calls.set(key, { ...call, result: data });
     await this.#save().catch(() => undefined);
   }
 
