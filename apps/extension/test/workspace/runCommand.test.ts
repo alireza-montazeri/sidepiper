@@ -171,7 +171,8 @@ test('a program in the project can\'t take the place of one that is installed, a
   const printed = (await tools.run(run(nodeRuns('environment.cjs')))).text;
   expect(existsSync(join(folder, 'ran')), 'what VS Code gives Node.js ran').toBe(false);
   expect(JSON.parse(printed.slice(printed.indexOf('{')))).toEqual({
-    names: [],
+    // Outside Windows, SidePiper marks each command's programs itself, to find any that leave its group.
+    names: isWindows ? [] : ['SIDEPIPER_RUN'],
     set: ['NO_COLOR=1', 'BROWSER=none', 'PYTHONUNBUFFERED=1', `NoDefaultCurrentDirectoryInExePath=${isWindows ? '1' : 'undefined'}`],
     notWhole: 0,
   });
