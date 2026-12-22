@@ -6,7 +6,7 @@ import { RefusedError, StrangerError } from '../connection/answers';
 import type { Request } from '../connection/connection';
 import { Approvals } from './approvals';
 import type { Changes } from './changes';
-import type { HandledCalls } from './handledCalls';
+import type { HandledCall, HandledCalls } from './handledCalls';
 import { OpenRequests, type SavedRequests } from './openRequests';
 import { SeenFiles } from './seenFiles';
 import { WorkspaceTools, type ToolOutcome, type WorkspaceToolsOptions } from './workspaceTools';
@@ -134,6 +134,20 @@ function cutOff({ tool, args }: ToolCallEvent): ToolOutcome | null {
     default:
       return null;
   }
+}
+
+/**
+ * The same, judged by the tool that was noted, because the server may offer the same ID as another tool. A call begun
+ * as one tool is never carried out as another, also not a change to a file, which would otherwise be worked out again.
+ */
+function cutOffAs(recorded: HandledCall, call: ToolCallEvent): ToolOutcome | null {
+  const noted = cutOff({ ...call, tool: recorded.tool });
+  if (noted !== null || recorded.tool === call.tool) return noted;
+  return {
+    text: `VS Code closed, or SidePiper left the server, after this was begun as ${recorded.tool} and before its result reached you. It wasn't carried out again, so its result is unknown. Check whether it took effect before you rely on it, and don't ask for it again unless the user asks for it.`,
+    isError: true,
+    interrupted: true,
+  };
 }
 
 /** About who asks, when, or where, so the same request may get another answer later. Any other 4xx is about what it holds. */
@@ -276,7 +290,7 @@ export class ToolCallControl {
     };
     this.#undelivered.set(callId, handled);
     const isUnsure = this.#unsure instanceof Set && this.#unsure.has(callId) && isToolName(call.tool) && !TOOLS[call.tool].onlyReads;
-    const instead = recorded?.result ?? (recorded ? cutOff(call) : isUnsure ? LOST_NOTE : null);
+    const instead = recorded?.result ?? (recorded ? cutOffAs(recorded, call) : isUnsure ? LOST_NOTE : null);
     if (instead) void this.#answerInstead(handled, call, instead);
     else if (!this.requests.has(sessionId)) void this.#deliver(handled, NOT_ASKED);
     else if (this.#waiting.size >= MOST_WAITING) void this.#deliver(handled, TOO_MANY);

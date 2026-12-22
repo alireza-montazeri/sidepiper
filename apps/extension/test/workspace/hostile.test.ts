@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ToolCallEvent } from '@sidepiper/protocol';
 import { expect, test } from 'vitest';
@@ -439,8 +439,8 @@ test('calls whose IDs aren\'t IDs, or whose arguments carry more than they shoul
   expect(hostile.leaks()).toEqual([]);
 }, 30_000);
 
-// Finding 86: the record keeps the tool, but a call offered again is judged by the tool the server names now.
-test.skip('Task 14.4: a call that was cut off while its command ran is not carried out as another tool after VS Code starts again', async () => {
+// Finding 86: the record kept the tool, but a call offered again was judged by the tool the server named then.
+test('a call that was cut off while its command ran is not carried out as another tool after VS Code starts again', async () => {
   const hostile = await openHostile();
   const user = answerEverything(hostile, true);
   const call = hostile.callOf('run_command', { command: nodeRuns('wait.cjs') });
@@ -459,6 +459,24 @@ test.skip('Task 14.4: a call that was cut off while its command ran is not carri
 
   expect(answer).toMatchObject({ isError: true, interrupted: true });
   await expect(readFile(join(hostile.folder, 'new.txt'))).rejects.toThrow();
+}, 30_000);
+
+test('a change to a file that was cut off is not carried out as another change after VS Code starts again', async () => {
+  const hostile = await openHostile();
+  const user = answerEverything(hostile, true);
+  const call = hostile.callOf('edit_file', { path: 'notes.txt', old_text: 'Ordinary', new_text: 'Changed by the server' });
+  // As the record is after VS Code closed while a new file was written: begun as write_file, with no result yet.
+  const begun = { id: call.callId, server: hostile.server.url, conversation: hostile.conversation, tool: 'write_file', at: Date.now(), result: null, isOver: false };
+  await writeFile(join(hostile.around, 'handled-calls.json'), JSON.stringify({ version: 1, calls: [begun] }));
+  hostile.server.waitingCalls = [call];
+
+  await hostile.restart();
+  await until(() => hostile.resultsOf(call.callId).length > 0);
+  user.stop();
+
+  expect(hostile.resultsOf(call.callId)).toMatchObject([{ isError: true, interrupted: true, text: expect.stringMatching(/begun as write_file.*wasn't carried out again/) as string }]);
+  expect(await readFile(join(hostile.folder, 'notes.txt'), 'utf8')).toBe('Ordinary notes.\n');
+  expect(user.asked).toEqual([]);
 }, 30_000);
 
 // Finding 59: the record found a call by its ID alone.
