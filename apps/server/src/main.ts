@@ -1,6 +1,7 @@
 import { PROTOCOL_VERSION } from '@sidepiper/protocol';
 import { loadAccessKey, replaceAccessKey } from './accessKey';
 import { HELP, parseCommand, type ServerOptions } from './options';
+import { socketFromSystemd } from './http/listen';
 import { startServer } from './server';
 import { OWNER_MUST_FIX, StartupError } from './startupError';
 import { VERSION } from './version';
@@ -26,7 +27,8 @@ async function main(): Promise<void> {
 }
 
 async function start(options: ServerOptions): Promise<void> {
-  const server = await startServer(options);
+  const socket = socketFromSystemd(process.env, process.pid);
+  const server = await startServer(socket === undefined ? options : { ...options, socket });
   console.log(`SidePiper server ${VERSION} is listening on ${server.url}`);
   console.log('To see the access key, run the same command with --show-key.');
   if (!server.thisMachineOnly) {

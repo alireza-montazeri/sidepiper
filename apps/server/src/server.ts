@@ -29,7 +29,7 @@ function onThisMachine(url: string): string {
   return url.replace('//0.0.0.0:', '//127.0.0.1:').replace('//[::]:', '//[::1]:');
 }
 
-export async function startServer({ host, port, dataDir, claude, ...options }: ServerOptions): Promise<RunningServer> {
+export async function startServer({ host, port, socket, dataDir, claude, ...options }: ServerOptions): Promise<RunningServer> {
   const limits = { ...SERVER_LIMITS, ...options.limits };
   const claudeStatus = new ClaudeStatusCheck(claude, dataDir);
   const events = new EventStreams(limits);
@@ -50,7 +50,7 @@ export async function startServer({ host, port, dataDir, claude, ...options }: S
   const http = createServer(serverOptions(limits), (request, response) => void answerRequest({ accessKey, routes, isOverLimit, held }, request, response));
   const isOverLimit = limitConnections(http, limits);
   const held = new HeldBytes(limits);
-  const address = await listen(http, host, port);
+  const address = await listen(http, { host, port, socket });
   toolAddress = onThisMachine(address.url);
 
   return {
