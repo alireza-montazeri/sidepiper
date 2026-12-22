@@ -166,7 +166,7 @@ test('a first reply that ended before Claude saved it goes on, and is not taken 
   const { session, history } = await client.load(id);
   expect(session.lastRequest).toBe('completed');
   expect(history.map(({ kind }) => kind)).toEqual(['user', 'assistant', 'error', 'user', 'assistant']);
-  expect((await claude.asked()).at(-1)?.known).toEqual([expect.stringMatching(/^user: .*cut off.*One \n\nGo on$/s)]);
+  expect((await claude.asked()).at(-1)?.known).toEqual([expect.stringMatching(/^user: .*cut off.*-----\nOne \n----- end of your cut-off reply \w+ -----\n\nGo on$/s)]);
 });
 
 test('a conversation that Claude has forgotten keeps its history, says so, and goes on', async () => {

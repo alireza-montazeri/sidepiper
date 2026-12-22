@@ -75,7 +75,7 @@ test.each<[string, Conversation]>([
     { kind: 'assistant', text: 'Hello from Claude.' },
   ]);
   const [, afterwards, later] = await claude.asked();
-  expect(afterwards?.known.at(-1)).toMatch(/^user: .*cut off.*One two \n\nGo on$/s);
+  expect(afterwards?.known.at(-1)).toMatch(/^user: .*cut off.*-----\nOne two \n----- end of your cut-off reply \w+ -----\n\nGo on$/s);
   expect(later?.known.at(-1), 'told only once').toBe('user: \nThanks');
 });
 
