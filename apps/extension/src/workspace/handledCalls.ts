@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { MAX_TOOL_RESULT_LENGTH, StepOutcomeSchema } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { parseJson } from '../connection/parseJson';
-import { codeOf, isMissing } from './projectFiles';
-import { Refusal } from './projectPath';
+import { notKept } from './notKept';
+import { isMissing } from './projectFiles';
 import type { ToolOutcome } from './workspaceTools';
 
 /** Far longer than Claude Code waits for a call, so that a call offered again is never carried out a second time. */
@@ -56,11 +56,12 @@ export class HandledCalls {
     readonly wasDamaged: boolean,
   ) {
     this.#file = file;
-    this.#calls = new Map(calls.map((call) => [call.id, call]));
+    this.#calls = new Map(calls.map((call) => [keyOf(call.server, call.id), call]));
   }
 
   /** Never fails. A record that can't be read is set aside, and an empty one takes its place. */
   static async open(file: string): Promise<HandledCalls> {
+    await forgetDamaged(dirname(file));
     const text = await readFile(file, 'utf8').catch((error: unknown) => (isMissing(error) ? null : ''));
     if (text === null) return new HandledCalls(file, [], false);
     const { data } = RecordSchema.safeParse(parseJson(text));
@@ -70,8 +71,9 @@ export class HandledCalls {
     return new HandledCalls(file, [], true);
   }
 
-  find(id: string): HandledCall | undefined {
-    return this.#calls.get(id);
+  /** A call belongs to its server: another server may use the same ID for a call of its own. */
+  find(server: string, id: string): HandledCall | undefined {
+    return this.#calls.get(keyOf(server, id));
   }
 
   /**
@@ -79,31 +81,38 @@ export class HandledCalls {
    * can't be noted, and then nothing may be done.
    */
   async begin(call: Pick<HandledCall, 'id' | 'server' | 'conversation' | 'tool'>): Promise<void> {
-    if (this.#calls.has(call.id)) return;
-    this.#calls.set(call.id, { ...call, at: Date.now(), result: null, isOver: false });
+    const key = keyOf(call.server, call.id);
+    if (this.#calls.has(key)) return;
+    this.#calls.set(key, { ...call, at: Date.now(), result: null, isOver: false });
     try {
       await this.#save();
     } catch (error) {
-      this.#calls.delete(call.id);
-      throw new Refusal(
-        `SidePiper couldn't note on the user's computer that it was doing this, so it wasn't done (the system said ${codeOf(error) ?? 'nothing more'}). Ask the user to check that the drive with VS Code's data has space.`,
-      );
+      this.#calls.delete(key);
+      throw notKept("SidePiper couldn't note on the user's computer that it was doing this", "so it wasn't done", error);
     }
   }
 
-  /** A call that was begun has ended. If this can't be noted, the call counts as interrupted after a restart. */
-  async end(id: string, result: ToolOutcome): Promise<void> {
-    const call = this.#calls.get(id);
+  /**
+   * A call that was begun has ended. Never fails, because it is called while a change still holds its file. If this can't
+   * be noted, the call counts as interrupted after a restart.
+   */
+  async end(server: string, id: string, result: ToolOutcome): Promise<void> {
+    const key = keyOf(server, id);
+    const call = this.#calls.get(key);
     if (call?.isOver !== false || call.result !== null) return;
-    this.#calls.set(id, { ...call, result: OutcomeSchema.parse(result) });
+    // Results are cut to fit before they get here. One that still doesn't fit isn't noted rather than lost.
+    const { data } = OutcomeSchema.safeParse(result);
+    if (!data) return;
+    this.#calls.set(key, { ...call, result: data });
     await this.#save().catch(() => undefined);
   }
 
   /** The server has the result, or no longer waits for it. Only the ID stays. */
-  async over(id: string): Promise<void> {
-    const call = this.#calls.get(id);
+  async over(server: string, id: string): Promise<void> {
+    const key = keyOf(server, id);
+    const call = this.#calls.get(key);
     if (!call || call.isOver) return;
-    this.#calls.set(id, { ...call, result: null, isOver: true });
+    this.#calls.set(key, { ...call, result: null, isOver: true });
     await this.#save().catch(() => undefined);
   }
 
@@ -124,6 +133,24 @@ export class HandledCalls {
     const written = this.#last.then(write);
     this.#last = written.catch(() => undefined);
     return written;
+  }
+}
+
+function keyOf(server: string, id: string): string {
+  return JSON.stringify([server, id]);
+}
+
+/**
+ * A record set aside may hold what commands printed and text from files, so it goes once a call it held could no longer
+ * be offered again. Only SidePiper's own names, and never a failure: it is tried again at the next start.
+ */
+async function forgetDamaged(folder: string): Promise<void> {
+  const names = await readdir(folder).catch(() => []);
+  for (const name of names) {
+    if (!name.startsWith(DAMAGED) || !name.endsWith('.json')) continue;
+    const file = join(folder, name);
+    const { mtimeMs } = await stat(file).catch(() => ({ mtimeMs: Date.now() }));
+    if (Date.now() - mtimeMs > KEPT_FOR_MS) await rm(file, { force: true }).catch(() => undefined);
   }
 }
 

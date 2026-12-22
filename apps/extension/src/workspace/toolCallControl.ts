@@ -1,4 +1,4 @@
-import { isToolName, TOOLS, type ProjectId, type ServerEvent, type ToolCallEvent } from '@sidepiper/protocol';
+import { isToolName, TOOLS, type ProjectId, type ServerEvent, type ToolCallEvent, type ToolName } from '@sidepiper/protocol';
 import * as z from 'zod';
 import type { Kept } from '../chat/drafts';
 import { Commands } from '../commands/commands';
@@ -6,7 +6,7 @@ import { RefusedError, StrangerError } from '../connection/answers';
 import type { Request } from '../connection/connection';
 import { Approvals } from './approvals';
 import type { Changes } from './changes';
-import type { HandledCalls } from './handledCalls';
+import type { HandledCall, HandledCalls } from './handledCalls';
 import { OpenRequests, type SavedRequests } from './openRequests';
 import { SeenFiles } from './seenFiles';
 import { WorkspaceTools, type ToolOutcome, type WorkspaceToolsOptions } from './workspaceTools';
@@ -37,10 +37,33 @@ export interface ToolCallControlOptions {
   readonly onChange: () => void;
   /** Throws a ProblemError. */
   readonly request: <Answer>(request: Request<Answer>) => Promise<Answer>;
+  /** A tool failed in a way SidePiper didn't expect. Claude is told only that it failed. */
+  readonly onFault?: (fault: ToolFault) => void;
+}
+
+/**
+ * What the details for support keep of a fault: only SidePiper's own name for the tool, and the system's code. The
+ * error's message can hold a path, and a tool's name from the server can be anything.
+ */
+export interface ToolFault {
+  /** Null for a name that isn't one of SidePiper's tools. */
+  readonly tool: ToolName | null;
+  /** Such as EACCES. Null if the error had none. */
+  readonly code: string | null;
+}
+
+/** The system's codes, such as EACCES, and Node.js's own, such as ERR_INVALID_ARG_VALUE. */
+const SYSTEM_CODE = /^(E[A-Z0-9]{1,30}|ERR_[A-Z0-9_]{1,60})$/;
+
+function faultOf(tool: string, error: unknown): ToolFault {
+  const code = error instanceof Error && 'code' in error && typeof error.code === 'string' && SYSTEM_CODE.test(error.code) ? error.code : null;
+  return { tool: isToolName(tool) ? tool : null, code };
 }
 
 /** A call whose result the server doesn't have yet. */
 interface Handled extends Pick<ToolCallEvent, 'sessionId' | 'callId'> {
+  /** The address of the server that offered it. A call belongs to its server, whatever its ID. */
+  readonly server: string;
   /** Stops the work and its result. */
   readonly stop: AbortController;
   /** Stops only the work, because the user no longer waits for it. The result then says so. */
@@ -134,6 +157,20 @@ function cutOff({ tool, args }: ToolCallEvent): ToolOutcome | null {
   }
 }
 
+/**
+ * The same, judged by the tool that was noted, because the server may offer the same ID as another tool. A call begun
+ * as one tool is never carried out as another, also not a change to a file, which would otherwise be worked out again.
+ */
+function cutOffAs(recorded: HandledCall, call: ToolCallEvent): ToolOutcome | null {
+  const noted = cutOff({ ...call, tool: recorded.tool });
+  if (noted !== null || recorded.tool === call.tool) return noted;
+  return {
+    text: `VS Code closed, or SidePiper left the server, after this was begun as ${recorded.tool} and before its result reached you. It wasn't carried out again, so its result is unknown. Check whether it took effect before you rely on it, and don't ask for it again unless the user asks for it.`,
+    isError: true,
+    interrupted: true,
+  };
+}
+
 /** About who asks, when, or where, so the same request may get another answer later. Any other 4xx is about what it holds. */
 const MAY_PASS = new Set([401, 404, 407, 408, 425, 429]);
 
@@ -210,7 +247,8 @@ export class ToolCallControl {
         for (const id of [...this.#undelivered.keys(), ...this.#delivered]) if (!unanswered.has(id)) this.#forget(id, true);
         // Results from before VS Code started again that nobody waits for any more leave the disk.
         const { handledCalls } = this.#options;
-        for (const { id } of handledCalls.open(this.#server ?? '')) if (!unanswered.has(id)) void handledCalls.over(id);
+        const server = this.#server ?? '';
+        for (const { id } of handledCalls.open(server)) if (!unanswered.has(id)) void handledCalls.over(server, id);
         if (this.#unsure === 'untilHello') this.#unsure = unanswered;
         break;
       }
@@ -257,9 +295,11 @@ export class ToolCallControl {
     }
     if (known || this.#delivered.has(callId) || this.#undelivered.size >= MOST_UNDELIVERED) return;
     const { handledCalls } = this.#options;
-    const recorded = handledCalls.find(callId);
+    const server = this.#server ?? '';
+    const recorded = handledCalls.find(server, callId);
     if (recorded?.isOver === true) return;
     const handled: Handled = {
+      server,
       sessionId,
       callId,
       stop: new AbortController(),
@@ -271,7 +311,8 @@ export class ToolCallControl {
     };
     this.#undelivered.set(callId, handled);
     const isUnsure = this.#unsure instanceof Set && this.#unsure.has(callId) && isToolName(call.tool) && !TOOLS[call.tool].onlyReads;
-    const instead = recorded?.result ?? (recorded ? cutOff(call) : isUnsure ? LOST_NOTE : null);
+    const kept = recorded?.result && this.#asItIsNow(recorded, recorded.result, call);
+    const instead = kept ?? (recorded ? cutOffAs(recorded, call) : isUnsure ? LOST_NOTE : null);
     if (instead) void this.#answerInstead(handled, call, instead);
     else if (!this.requests.has(sessionId)) void this.#deliver(handled, NOT_ASKED);
     else if (this.#waiting.size >= MOST_WAITING) void this.#deliver(handled, TOO_MANY);
@@ -279,6 +320,20 @@ export class ToolCallControl {
       this.#waiting.set(callId, { handled, call });
       this.#startNext();
     }
+  }
+
+  /**
+   * A result from before: the same, unless it says that an app runs which has ended since. A call that is known only from
+   * the record was left behind by a restart of VS Code or a change of server, and both stop every app.
+   */
+  #asItIsNow({ tool }: HandledCall, result: ToolOutcome, { sessionId, args }: ToolCallEvent): ToolOutcome {
+    if (tool !== 'start_app' || result.isError) return result;
+    const command = typeof args === 'object' && args !== null && 'command' in args && typeof args.command === 'string' ? args.command : null;
+    if (command !== null && this.#commands.runningApp(sessionId, command)) return result;
+    return {
+      text: 'The app started, but VS Code closed, or SidePiper left the server, before this result reached you. That stopped it, so it doesn\'t run now. Ask the user whether to start it again.',
+      isError: false,
+    };
   }
 
   #startNext(): void {
@@ -293,10 +348,13 @@ export class ToolCallControl {
   }
 
   async #carryOut(handled: Handled, call: ToolCallEvent): Promise<void> {
-    const outcome = await this.#run(call, AbortSignal.any([handled.stop.signal, handled.work.signal])).catch(() => FAILED);
+    const outcome = await this.#run(handled.server, call, AbortSignal.any([handled.stop.signal, handled.work.signal])).catch((error: unknown) => {
+      this.#options.onFault?.(faultOf(call.tool, error));
+      return FAILED;
+    });
     // Without a result, a call that was begun counts as interrupted the next time it is offered.
     if (handled.stop.signal.aborted) return;
-    await this.#options.handledCalls.end(call.callId, outcome);
+    await this.#options.handledCalls.end(handled.server, call.callId, outcome);
     // Not waited for, because the next call can start meanwhile.
     void this.#deliver(handled, outcome);
   }
@@ -304,12 +362,12 @@ export class ToolCallControl {
   /** Noted first, so that the call gets the same answer if it is offered again after another start of VS Code. */
   async #answerInstead(handled: Handled, { sessionId, callId, tool }: ToolCallEvent, outcome: ToolOutcome): Promise<void> {
     const { handledCalls } = this.#options;
-    await handledCalls.begin({ id: callId, server: this.#server ?? '', conversation: sessionId, tool }).catch(() => undefined);
-    await handledCalls.end(callId, outcome);
+    await handledCalls.begin({ id: callId, server: handled.server, conversation: sessionId, tool }).catch(() => undefined);
+    await handledCalls.end(handled.server, callId, outcome);
     if (!handled.stop.signal.aborted) void this.#deliver(handled, outcome);
   }
 
-  async #run(call: ToolCallEvent, signal: AbortSignal): Promise<ToolOutcome> {
+  async #run(server: string, call: ToolCallEvent, signal: AbortSignal): Promise<ToolOutcome> {
     // The user may have stopped Claude while the call waited its turn.
     if (!this.requests.has(call.sessionId)) return NOT_ASKED;
     const { folder: folderNow, hasUnsavedChanges, askBeforeEveryChange, changes, onChange } = this.#options;
@@ -322,7 +380,8 @@ export class ToolCallControl {
       seen: this.#seen,
       commands: this.#commands,
       approve: (question, stop) => this.#withoutPlace(() => this.approvals.ask(question, stop)),
-      onAct: () => this.#options.handledCalls.begin({ id: call.callId, server: this.#server ?? '', conversation: call.sessionId, tool: call.tool }),
+      onAct: () => this.#options.handledCalls.begin({ id: call.callId, server, conversation: call.sessionId, tool: call.tool }),
+      onMade: (outcome) => this.#options.handledCalls.end(server, call.callId, outcome),
       whyNot: () => {
         if (!this.requests.has(call.sessionId)) return NOT_ASKED.text;
         const now = folderNow();
@@ -359,8 +418,10 @@ export class ToolCallControl {
     const attempt = ++handled.attempt;
     const { project, request } = this.#options;
     const { sessionId, callId, stop } = handled;
-    // Asked once more as the result leaves the computer, because the user may have stopped Claude since.
-    const { text, isError, outcome: became, interrupted, missingProgram } = this.requests.has(sessionId) ? outcome : NOT_ASKED;
+    // Asked once more as the result leaves the computer, because the user may have stopped Claude since. What only read
+    // something then goes no further. What changed or ran something was noted first, and Claude is told what came of it.
+    const wasDone = this.#options.handledCalls.find(handled.server, callId) !== undefined;
+    const { text, isError, outcome: became, interrupted, missingProgram } = this.requests.has(sessionId) || wasDone ? outcome : NOT_ASKED;
     this.#sending += 1;
     try {
       await request({
@@ -379,7 +440,7 @@ export class ToolCallControl {
     } finally {
       this.#sending -= 1;
     }
-    void this.#options.handledCalls.over(callId);
+    void this.#options.handledCalls.over(handled.server, callId);
     if (!stop.signal.aborted) this.#remember(callId);
   }
 
@@ -414,8 +475,8 @@ export class ToolCallControl {
 
   /** Over: the server no longer waits for it, so its result leaves the disk. Otherwise it may still offer it again. */
   #forget(id: string, isOver = false): void {
-    if (isOver) void this.#options.handledCalls.over(id);
     const handled = this.#undelivered.get(id);
+    if (isOver) void this.#options.handledCalls.over(handled?.server ?? this.#server ?? '', id);
     this.#undelivered.delete(id);
     this.#waiting.delete(id);
     this.#delivered.delete(id);

@@ -57,9 +57,9 @@ export function supportReport(details: SupportDetails): string {
     'SidePiper details for support',
     `Made: ${new Date(details.made).toISOString()}`,
     `Extension: ${details.extension}`,
-    `Server: ${details.server ?? 'unknown'}`,
+    `Server: ${versionOf(details.server)}`,
     `Protocol: ${String(details.protocol)}`,
-    `Claude Code: ${(claude && 'version' in claude ? claude.version : null) ?? 'unknown'}`,
+    `Claude Code: ${versionOf(claude && 'version' in claude ? claude.version : null)}`,
     `VS Code: ${details.vsCode}`,
     `System: ${details.system}`,
     `Connection: ${CONNECTION[details.connection]}`,
@@ -75,9 +75,22 @@ export function supportReport(details: SupportDetails): string {
   if (details.problems.length === 0) lines.push('Problems: none');
   else {
     lines.push('Problems, newest first:');
-    for (const { at, kind, actor, place } of details.problems) lines.push(`  ${new Date(at).toISOString()}  ${kind}, ${actor}, in ${PLACES[place]}`);
+    for (const { at, kind, actor, place, fault } of details.problems) {
+      const about = fault ? ` (${fault.tool ?? "a tool SidePiper doesn't have"}, ${fault.code ?? 'no code'})` : '';
+      lines.push(`  ${new Date(at).toISOString()}  ${kind}, ${actor}, in ${PLACES[place]}${about}`);
+    }
   }
   return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Numbers with dots, and perhaps a label such as "-beta.2". Both come from the server, which could put an address, a name
+ * or a part of its own into the text the user passes on.
+ */
+const VERSION = /^\d{1,9}(\.\d{1,9}){1,3}([-+][0-9A-Za-z.-]{1,40})?$/;
+
+function versionOf(version: string | null): string {
+  return version !== null && VERSION.test(version) ? version : 'unknown';
 }
 
 function day(at: number): string {

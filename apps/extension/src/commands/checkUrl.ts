@@ -1,4 +1,4 @@
-import { request, STATUS_CODES } from 'node:http';
+import { ClientRequest, STATUS_CODES } from 'node:http';
 import type { Listening } from './listeningPorts';
 
 /** What Claude gets of a page, as JavaScript counts characters. */
@@ -40,7 +40,9 @@ export interface PageToLoad {
 export async function loadPage({ listening, path, hostHeader, waitMs, signal }: PageToLoad): Promise<Page> {
   return new Promise<Page>((resolve, reject) => {
     const seconds = (waitMs / 1000).toLocaleString('en', { maximumFractionDigits: 1 });
-    const outgoing = request({
+    // Not "request", which VS Code replaces with its own: that one asks the user's proxy settings where to send it, and
+    // this page may only ever come from this computer.
+    const outgoing = new ClientRequest({
       host: listening.host,
       port: listening.port,
       path,

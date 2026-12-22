@@ -1,19 +1,36 @@
 import * as z from 'zod';
+import { MAX_SESSIONS, MAX_WAITING_CALLS } from './limits';
 import { HistoryItemSchema, SessionSummarySchema } from './session';
+import { MAX_CLAUDE_MESSAGE_BYTES } from './tools';
+
+/**
+ * One event on the stream, in characters. The largest an honest server sends is a call to write a file, whose arguments
+ * came in one message from Claude: JSON written again is never longer than it came, and a character takes at least a
+ * byte. The rest is room for what the event adds. Everything else is far smaller: a hello that lists every conversation
+ * the server keeps is under 1 MB.
+ */
+export const MAX_EVENT_LENGTH = MAX_CLAUDE_MESSAGE_BYTES + 1024 * 1024;
 
 /** Sent first on every connection, so the extension can catch up on whatever it missed. */
 export const HelloEventSchema = z.object({
   type: z.literal('hello'),
-  sessions: z.array(SessionSummarySchema),
+  /**
+   * No server keeps more than this in all, so a longer list is refused rather than drawn. A conversation that breaks a
+   * rule is left out alone, so that the others still show, as an event that breaks one is.
+   */
+  sessions: z
+    .array(z.unknown())
+    .max(MAX_SESSIONS)
+    .transform((listed) => listed.flatMap((session) => SessionSummarySchema.safeParse(session).data ?? [])),
   /** The calls the server still waits for in this project. Each follows as a "tool_call" event of its own. */
-  unansweredCallIds: z.array(z.uuid()),
+  unansweredCallIds: z.array(z.uuid()).max(MAX_WAITING_CALLS),
 });
 
 /**
  * In every event about a conversation. "rev" goes up by exactly one with each of them and never goes back, so a jump means
  * that something was missed. Only a server that didn't stop properly skips numbers, and then every connection was lost too.
  */
-const aboutSession = { sessionId: z.uuid(), rev: z.int() };
+const aboutSession = { sessionId: z.uuid(), rev: z.int().min(0) };
 
 /** A conversation is new, or its title, status or model changed. */
 export const SessionEventSchema = z.object({ type: z.literal('session'), ...aboutSession, session: SessionSummarySchema });
@@ -33,7 +50,7 @@ export const DeltaEventSchema = z.object({
 export const ItemEventSchema = z.object({
   type: z.literal('item'),
   ...aboutSession,
-  index: z.int(),
+  index: z.int().min(0),
   item: HistoryItemSchema,
 });
 

@@ -1,13 +1,15 @@
 import { cpSync, existsSync, mkdirSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SessionAnswerSchema, type ProjectId } from '@sidepiper/protocol';
 import { onTestFinished } from 'vitest';
+import { createFakeClaude } from '../../../../../test/fake-claude/createFakeClaude';
 import { until } from '../../../../../test/support/clock';
 import { startRelay, type Relay } from '../../../../../test/support/relay';
 import { Client } from '../../../../server/test/support/client';
-import { startChat, type Chat, type Conversation } from '../../../../server/test/support/startChat';
-import { Connection } from '../../../src/connection/connection';
+import { openChat, startChat, type Chat, type Conversation } from '../../../../server/test/support/startChat';
+import { temporaryFolder as serverFolder } from '../../../../server/test/support/testServer';
+import { Connection, type Request } from '../../../src/connection/connection';
 import { Changes } from '../../../src/workspace/changes';
 import { HandledCalls } from '../../../src/workspace/handledCalls';
 import type { SavedRequests } from '../../../src/workspace/openRequests';
@@ -30,9 +32,9 @@ export interface Hooks {
   onChanged: () => void;
 }
 
-/** The real server with a Claude that replies like this, and the folder of a project with these files. */
-export async function openServerAndFolder(scenario: Conversation, files: Files) {
-  const chat = await startChat(scenario);
+/** The real server with a Claude that replies like this, and the folder of a project with these files. A test can name the server's access key. */
+export async function openServerAndFolder(scenario: Conversation, files: Files, { key }: { readonly key?: string } = {}) {
+  const chat = key === undefined ? await startChat(scenario) : await startChatWithKey(scenario, key);
   const relay = await startRelay(chat.server.url);
   onTestFinished(() => relay.close());
   const around = await temporaryFolder();
@@ -54,6 +56,13 @@ export async function openServerAndFolder(scenario: Conversation, files: Files) 
       relay.retarget(place.chat.server.url);
     },
   };
+}
+
+/** As startChat, with a key file that the server finds when it starts. */
+async function startChatWithKey(scenario: Conversation, key: string): Promise<Chat> {
+  const dataDir = await serverFolder();
+  await writeFile(join(dataDir, 'access-key'), `${key}\n`, { mode: 0o600 });
+  return openChat(dataDir, await createFakeClaude(await serverFolder(), { signIn: 'subscription', ...scenario }));
 }
 
 /**
@@ -124,6 +133,11 @@ async function openWindow(place: { chat: Chat; relay: Relay; folder: string; aro
     get control(): ToolCallControl {
       if (!control) throw new Error('The window is not open.');
       return control;
+    },
+    /** Sends a request through the window's own connection, as the panel's requests go. */
+    request<Answer>(request: Request<Answer>): Promise<Answer> {
+      if (!connection) throw new Error('The window is not open.');
+      return connection.request(request);
     },
     /** A new Code conversation of this project. */
     start: () => client().start(CODE),

@@ -46,13 +46,18 @@ export async function searchText({ folder, text, signal }: SearchRequest): Promi
   const pattern = new RegExp(text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&'), 'iu');
   const found = new AnswerLines(MAX_TOOL_RESULT_LENGTH - NOTE_ROOM);
   const skipped: Skipped = { madeByTools: [], offLimits: [], tooBig: [], unopened: [] };
-  let isLate = false;
-  const files = (await stat(folder.absolute)).isDirectory() ? filesIn(folder, skipped) : oneFile(folder);
-  for await (const batch of files) {
+  // An object, because the check below sets it from inside a function.
+  const time = { isLate: false };
+  // Also asked for every file and folder on the way, because a tree of many folders with few files takes long too.
+  const isOver = () => {
     if (signal?.aborted === true) throw new Stopped();
+    time.isLate = Date.now() - startedAt >= TIME_LIMIT_MS;
+    return time.isLate;
+  };
+  const files = (await stat(folder.absolute)).isDirectory() ? filesIn(folder, skipped, isOver) : oneFile(folder);
+  for await (const batch of files) {
     // Checked before a batch, so that a search that ran out of time always has files left.
-    isLate = Date.now() - startedAt >= TIME_LIMIT_MS;
-    if (isLate) break;
+    if (isOver()) break;
     const results = await Promise.all(batch.map((file) => searchFile(file, pattern)));
     for (const [index, result] of results.entries()) {
       if (typeof result === 'string') skipped[result].push(batch[index]?.relative ?? '');
@@ -61,7 +66,7 @@ export async function searchText({ folder, text, signal }: SearchRequest): Promi
     if (found.isFull) break;
   }
   const notes: string[] = [];
-  if (isLate) notes.push('(The search stopped after 10 seconds, before every file was searched. To search the rest, search in a smaller folder.)');
+  if (time.isLate) notes.push('(The search stopped after 10 seconds, before every file was searched. To search the rest, search in a smaller folder.)');
   if (found.isFull) notes.push('(More matches were left out because the answer is full. To see them, search in a smaller folder or for longer text.)');
   if (skipped.madeByTools.length > 0) {
     notes.push(`(Not searched because tools made them: ${names(skipped.madeByTools)}. To search one, use search_text with its path.)`);
@@ -72,10 +77,11 @@ export async function searchText({ folder, text, signal }: SearchRequest): Promi
   return withNotes(found.lines.length === 0 ? `No matches for "${text}".` : found.lines.join('\n'), notes);
 }
 
-/** The files in a folder, a batch at a time, keeping note of what is left out. */
-async function* filesIn(folder: ProjectPath, skipped: Skipped): AsyncGenerator<Entry[]> {
+/** The files in a folder, a batch at a time, keeping note of what is left out. Ends early once the search is over. */
+async function* filesIn(folder: ProjectPath, skipped: Skipped, isOver: () => boolean): AsyncGenerator<Entry[]> {
   let batch: Entry[] = [];
   for await (const entry of walk(folder)) {
+    if (isOver()) return;
     switch (entry.kind) {
       case 'file':
         batch.push(entry);

@@ -1,6 +1,7 @@
 import type { ErrorItem } from '@sidepiper/protocol';
 import { useId, useState } from 'react';
 import { splitFirstSentence } from '../../src/text/sentences';
+import { visible } from '../../src/text/visible';
 import { CopyDetails } from '../shared/CopyDetails';
 import { ErrorIcon } from '../shared/icons';
 import { WHO_ACTS } from '../shared/whoActs';
@@ -13,7 +14,9 @@ import { resetWords } from './resetWords';
 export function ProblemEntry({ item }: { readonly item: ErrorItem }) {
   const [isOpen, setOpen] = useState(false);
   const saidId = useId();
-  const { text, actor, said, resetsAt } = item;
+  const { actor, said, resetsAt } = item;
+  // SidePiper's words, but they come from the server like everything else in the history.
+  const text = visible(item.text);
   // Saved before SidePiper said who acts, so the words are all there is, and they say everything.
   if (actor === undefined) {
     return (
@@ -49,7 +52,8 @@ export function ProblemEntry({ item }: { readonly item: ErrorItem }) {
               Details
             </button>
             <div id={saidId} hidden={!isOpen}>
-              {isOpen && <p className="said">{said}</p>}
+              {/* Claude Code's own words, which can hold characters that show as nothing or turn the text around. */}
+              {isOpen && <p className="said">{visible(said)}</p>}
             </div>
           </>
         )}

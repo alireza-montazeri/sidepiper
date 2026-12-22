@@ -1,9 +1,10 @@
 import type { ServerResponse } from 'node:http';
-import { isToolName, MAX_FILE_BYTES, TOOL_NAMES, TOOL_SERVER, TOOLS } from '@sidepiper/protocol';
+import { isToolName, MAX_CLAUDE_MESSAGE_BYTES, MAX_FILE_BYTES, TOOL_NAMES, TOOL_SERVER, TOOLS } from '@sidepiper/protocol';
 import * as z from 'zod';
+import { waitWithoutLimit } from '../http/connections';
 import { HttpError } from '../http/httpError';
-import type { Exchange, Guard, Route } from '../http/route';
-import { sendJson } from '../http/sendJson';
+import { SMALL_BODY_BYTES, type Exchange, type Guard, type Route } from '../http/route';
+import { PRIVATE_ANSWER, sendJson } from '../http/sendJson';
 import { parseJson } from '../parseJson';
 import type { Session } from '../sessions/session';
 import type { Sessions } from '../sessions/sessions';
@@ -15,12 +16,6 @@ import type { ToolOutcome } from '../tools/toolCalls';
  */
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
-/**
- * The largest is a whole file to write. JSON makes two bytes of each line break, tab and quote, so it can be twice as long
- * there. The rest is room for everything around it.
- */
-const MAX_MESSAGE_BYTES = 2 * MAX_FILE_BYTES + 1024 * 1024;
-
 const IdSchema = z.union([z.string().max(200), z.int()]);
 
 const MessageSchema = z.object({ jsonrpc: z.literal('2.0'), id: IdSchema.optional(), method: z.string().max(200), params: z.unknown().optional() });
@@ -30,6 +25,12 @@ const InitializeSchema = z.object({ protocolVersion: z.string().max(200) });
 const CallSchema = z.object({ name: z.string().max(200), arguments: z.unknown().optional() });
 
 const CancelledSchema = z.object({ requestId: IdSchema });
+
+/**
+ * Only a call with a whole file, or two long texts, comes near the limit. Claude counts characters, and its limit for a
+ * text is in characters, so it is told the limit that it went past: the file's bytes.
+ */
+const TOO_LARGE_FOR_CLAUDE = `That is too much text for one tool call. A file you write or change can be at most ${MAX_FILE_BYTES / 1024 / 1024} MB, counted in bytes as UTF-8, where most letters outside English take two or three bytes. Nothing was changed. Make it smaller, or spread it over several files.`;
 
 /** How each tool is described to Claude. Claude Code calls several at once only of those that say they only read. */
 const TOOL_LIST = TOOL_NAMES.map((name) => {
@@ -59,12 +60,13 @@ export function mcpRoutes(sessions: Sessions, version: string): Route[] {
     return session;
   };
   // Each route asks for the session once more as it answers, because Claude may have ended while its message arrived.
-  const guard: Guard = { admit: requireSession, maxBytes: MAX_MESSAGE_BYTES };
+  const guard: Guard = { admit: requireSession, tooLarge: TOO_LARGE_FOR_CLAUDE };
   return [
     {
       method: 'POST',
       path: '/mcp/:id',
       guard,
+      maxBytes: MAX_CLAUDE_MESSAGE_BYTES,
       handle(exchange) {
         answerMessage(requireSession(exchange), exchange, version);
       },
@@ -74,6 +76,7 @@ export function mcpRoutes(sessions: Sessions, version: string): Route[] {
       method: 'GET',
       path: '/mcp/:id',
       guard,
+      maxBytes: SMALL_BODY_BYTES,
       handle(exchange) {
         requireSession(exchange);
         sendJson(exchange.response, 405, { error: 'This tool server sends nothing by itself.' });
@@ -83,6 +86,7 @@ export function mcpRoutes(sessions: Sessions, version: string): Route[] {
       method: 'DELETE',
       path: '/mcp/:id',
       guard,
+      maxBytes: SMALL_BODY_BYTES,
       handle(exchange) {
         requireSession(exchange);
         sendJson(exchange.response, 200, {});
@@ -102,7 +106,7 @@ function answerMessage(session: Session, { body, response }: Exchange, version: 
     // A notification. None needs an answer.
     const cancelled = method === 'notifications/cancelled' ? CancelledSchema.safeParse(params).data : undefined;
     if (cancelled) session.cancelCall(cancelled.requestId);
-    response.writeHead(202).end();
+    response.writeHead(202, PRIVATE_ANSWER).end();
     return;
   }
   const reply = (result: object) => {
@@ -150,6 +154,8 @@ function callTool(session: Session, requestId: string | number, params: unknown,
     return;
   }
   session.callTool({ requestId, tool: name, args: args.data }, answer);
+  // Claude waits for the user's computer, up to a day.
+  if (!response.writableEnded) waitWithoutLimit(response.req);
   // Claude Code doesn't try a dropped call again, so nobody would ever read the result.
   response.once('close', () => {
     if (!response.writableEnded) session.cancelCall(requestId);

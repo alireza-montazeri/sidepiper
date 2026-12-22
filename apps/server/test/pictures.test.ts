@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ErrorAnswerSchema, PictureAnswerSchema } from '@sidepiper/protocol';
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { until } from '../../../test/support/clock';
 import { picture } from '../../../test/support/pictures';
 import { Client } from './support/client';
-import { runningClaudes, startChat, type Chat } from './support/startChat';
+import { openChat, runningClaudes, startChat, type Chat } from './support/startChat';
 
 const UNKNOWN = '00000000-0000-4000-8000-000000000000';
 const SCREENSHOT = picture('png', 1920, 1080, { size: 20_000 });
@@ -98,4 +98,86 @@ test("Claude's own copies of pictures stay in the conversation's folder, and del
 
   await until(async () => (await runningClaudes(chat.claude)) === 0);
   expect(existsSync(folder)).toBe(false);
+});
+
+describe('room for pictures', () => {
+  const PHOTO = picture('jpeg', 800, 600, { size: 100_000 });
+  /** What one message with the photo takes: the server's copy, and Claude's. */
+  const TAKES = 2 * PHOTO.length;
+
+  /** How many messages each conversation has taken, so that the reply to the next can be waited for. */
+  const taken = new Map<string, number>();
+
+  /** Answers with the status, and waits for the reply if the message was taken. */
+  async function sendPhoto(client: Client, id: string): Promise<{ status: number | undefined; error?: string }> {
+    const answer = await client.ask('POST', `/v1/sessions/${id}/messages`, {
+      text: 'Look',
+      attachments: [{ kind: 'picture', name: 'photo.jpg', type: 'image/jpeg', data: Buffer.from(PHOTO).toString('base64') }],
+    });
+    if (answer.status === 200) {
+      const count = (taken.get(id) ?? 0) + 1;
+      taken.set(id, count);
+      await client.ended(id, count);
+      return { status: 200 };
+    }
+    return { status: answer.status, error: ErrorAnswerSchema.parse(answer.body).error };
+  }
+
+  test.each([
+    ['just fits', 2 * TAKES, 200],
+    ['is one byte too many', 2 * TAKES - 1, 409],
+  ])('a second photo that %s, with Claude\'s copies counted', async (_case, limit, status) => {
+    const { client } = await startChat({}, { pictureBytes: limit });
+    const id = await client.start();
+    expect(await sendPhoto(client, id)).toEqual({ status: 200 });
+
+    expect((await sendPhoto(client, id)).status).toBe(status);
+  });
+
+  test('past the limit, a message with pictures is refused with what to delete, other messages go on, and nothing is deleted', async () => {
+    const { client, dataDir } = await startChat({}, { pictureBytes: TAKES });
+    const id = await client.start();
+    await sendPhoto(client, id);
+    const before = await client.load(id);
+
+    const refused = await sendPhoto(client, await client.start());
+
+    expect(refused.status).toBe(409);
+    expect(refused.error).toMatch(/no room for more pictures.*Delete some conversations you no longer need.*Messages without pictures still go/is);
+    expect(await client.load(id)).toEqual(before);
+    expect((await client.ask('GET', `/v1/sessions/${id}/pictures/${await pictureIdOf(client, id)}`)).status).toBe(200);
+    expect(await readdir(join(dataDir, 'sessions', id, 'tmp'), { recursive: true }), "Claude's copy").not.toEqual([]);
+    await client.say(id, 'Only words');
+    await client.ended(id, 2);
+  });
+
+  test('deleting a conversation makes room for pictures again', async () => {
+    const { client } = await startChat({}, { pictureBytes: TAKES });
+    const first = await client.start();
+    await sendPhoto(client, first);
+    const second = await client.start();
+    expect((await sendPhoto(client, second)).status).toBe(409);
+
+    expect((await client.ask('DELETE', `/v1/sessions/${first}`)).status).toBe(200);
+
+    expect(await sendPhoto(client, second)).toEqual({ status: 200 });
+  });
+
+  test.each([
+    ['as it was', false],
+    ['with a file that can no longer be read, so its conversation is left out', true],
+  ])('after a restart, the pictures and Claude\'s copies of a conversation %s still count', async (_case, isDamaged) => {
+    // Room for one photo and a half: without Claude's copy counted, the second would fit.
+    const limits = { pictureBytes: TAKES + PHOTO.length };
+    const chat = await startChat({}, limits);
+    const id = await chat.client.start();
+    await sendPhoto(chat.client, id);
+    await chat.server.close();
+    if (isDamaged) await writeFile(join(chat.dataDir, 'sessions', id, 'session.json'), 'damaged');
+
+    const { client } = await openChat(chat.dataDir, chat.claude, limits);
+
+    expect(client.listed.some((session) => session.id === id)).toBe(!isDamaged);
+    expect((await sendPhoto(client, await client.start())).status).toBe(409);
+  });
 });

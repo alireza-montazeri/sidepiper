@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { MAX_ATTACHMENTS, pictureTypeOf, type Attachment } from '@sidepiper/protocol';
 import * as z from 'zod';
+import type { Problem } from '../connection/problems';
 import type { DraftFile, DraftView } from '../panel/messages';
+import { refusal, tooManyFiles } from './refusals';
 
 /** The key of the draft for a conversation that hasn't started yet. Every other key is a conversation's ID. */
 export const NEW = 'new';
@@ -39,9 +41,11 @@ interface Draft {
   model: string | undefined;
   files: readonly Attached[];
   lostFiles: readonly string[];
+  /** Files left out since the panel let them through. Only until the next change of the files, and never saved. */
+  refusals: readonly Problem[];
 }
 
-const EMPTY: Draft = { text: '', model: undefined, files: [], lostFiles: [] };
+const EMPTY: Draft = { text: '', model: undefined, files: [], lostFiles: [], refusals: [] };
 
 /**
  * The unsent message of each conversation, so that text and files never end up in another one. The panel holds what is
@@ -56,13 +60,13 @@ export class Drafts {
   constructor(kept: Kept<SavedDrafts>) {
     this.#kept = kept;
     for (const [key, { text, model, lostFiles = [] }] of Object.entries(SavedDraftsSchema.catch({}).parse(kept.load()))) {
-      this.#drafts.set(key, { text, model, files: [], lostFiles });
+      this.#drafts.set(key, { text, model, files: [], lostFiles, refusals: [] });
     }
   }
 
   view(key: string): DraftView {
-    const { text, files, lostFiles } = this.#drafts.get(key) ?? EMPTY;
-    return { key, text, textRevision: this.#textRevision, files: files.map(viewOf), lostFiles: [...lostFiles] };
+    const { text, files, lostFiles, refusals } = this.#drafts.get(key) ?? EMPTY;
+    return { key, text, textRevision: this.#textRevision, files: files.map(viewOf), lostFiles: [...lostFiles], refusals: [...refusals] };
   }
 
   /** Undefined if none was chosen for it. */
@@ -86,22 +90,30 @@ export class Drafts {
   }
 
   /**
-   * The panel has checked them already. A picture that isn't what it says is left out all the same, because only checked
-   * pictures go back to the panel to be shown. So are files past the limit.
+   * The panel has checked them already. A picture that isn't what it says is refused all the same, because only checked
+   * pictures go back to the panel to be shown. So are files past the limit, which a second attach can bring before the
+   * panel has heard of the first.
    */
   attach(key: string, attachments: readonly Attachment[]): void {
     const { files } = this.#drafts.get(key) ?? EMPTY;
-    const added = attachments.flatMap((attachment) => {
-      const bytes = attachment.kind === 'picture' ? Buffer.from(attachment.data, 'base64') : null;
-      if (bytes && pictureTypeOf(bytes) !== (attachment.kind === 'picture' ? attachment.type : null)) return [];
-      return [{ id: randomUUID(), attachment, size: bytes?.length ?? Buffer.byteLength(attachment.kind === 'text' ? attachment.text : '') }];
+    const refusals: Problem[] = [];
+    const added = attachments.flatMap((attachment): Attached[] => {
+      if (attachment.kind === 'text') return [{ id: randomUUID(), attachment, size: Buffer.byteLength(attachment.text) }];
+      const bytes = Buffer.from(attachment.data, 'base64');
+      if (pictureTypeOf(bytes) !== attachment.type) {
+        refusals.push(refusal(`"${attachment.name}" isn't the picture it says it is, so it wasn't attached.`, 'Attach it again, or a screenshot of it.'));
+        return [];
+      }
+      // Base64 can be written in more than one way, and the panel takes only one: so both see what was checked here.
+      return [{ id: randomUUID(), attachment: { ...attachment, data: bytes.toString('base64') }, size: bytes.length }];
     });
-    this.#change(key, { files: [...files, ...added].slice(0, MAX_ATTACHMENTS), lostFiles: [] });
+    const { kept, leftOut } = upToLimit([...files, ...added]);
+    this.#change(key, { files: kept, lostFiles: [], refusals: [...refusals, ...leftOut] });
   }
 
   detach(key: string, id: string): void {
     const { files } = this.#drafts.get(key) ?? EMPTY;
-    this.#change(key, { files: files.filter((file) => file.id !== id) });
+    this.#change(key, { files: files.filter((file) => file.id !== id), refusals: [] });
   }
 
   /** The message has left the box, so the next one starts empty. */
@@ -119,10 +131,12 @@ export class Drafts {
     if (from === to || !moving) return;
     const there = this.#drafts.get(to) ?? EMPTY;
     this.#drafts.delete(from);
+    const { kept, leftOut } = upToLimit([...there.files, ...moving.files]);
     this.#change(to, {
       text: [there.text, moving.text].filter((text) => text.trim() !== '').join('\n\n'),
-      files: [...there.files, ...moving.files].slice(0, MAX_ATTACHMENTS),
+      files: kept,
       lostFiles: [...there.lostFiles, ...moving.lostFiles],
+      refusals: leftOut,
     });
     this.#textRevision += 1;
   }
@@ -145,7 +159,7 @@ export class Drafts {
 
   #change(key: string, change: Partial<Draft>): void {
     const draft = { ...EMPTY, ...this.#drafts.get(key), ...change };
-    const isEmpty = draft.text === '' && draft.model === undefined && draft.files.length === 0 && draft.lostFiles.length === 0;
+    const isEmpty = draft.text === '' && draft.model === undefined && draft.files.length === 0 && draft.lostFiles.length === 0 && draft.refusals.length === 0;
     if (isEmpty) this.#drafts.delete(key);
     else this.#drafts.set(key, draft);
     this.#saveSoon();
@@ -167,6 +181,12 @@ export class Drafts {
     }
     this.#kept.save(saved);
   }
+}
+
+/** The first files, up to the limit for one message, and a refusal that names the rest. */
+function upToLimit(files: readonly Attached[]): { kept: readonly Attached[]; leftOut: Problem[] } {
+  const rest = files.slice(MAX_ATTACHMENTS).map(({ attachment }) => attachment.name);
+  return { kept: files.slice(0, MAX_ATTACHMENTS), leftOut: rest.length > 0 ? [tooManyFiles(rest)] : [] };
 }
 
 function viewOf({ id, attachment, size }: Attached): DraftFile {

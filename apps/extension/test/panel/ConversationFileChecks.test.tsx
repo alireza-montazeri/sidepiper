@@ -7,6 +7,7 @@ import { afterEach, expect, test } from 'vitest';
 import { until } from '../../../../test/support/clock';
 import { picture, readPicture } from '../../../../test/support/pictures';
 import { Conversation } from '../../panel/chat/Conversation';
+import type { PanelMessage } from '../../src/panel/messages';
 import { openSidePiper } from './support/openSidePiper';
 import { startScriptedServer } from './support/scriptedServer';
 
@@ -135,6 +136,50 @@ test('ten files can go with one message, and the files past that are refused', a
   expect(alertText()).toContain('You can attach up to 10 files to one message, so "k.txt" and "l.txt" weren\'t attached.');
 });
 
+test('a second attach that the panel counts before the extension has heard of the first names the files past ten that were left out', async () => {
+  const user = await openEmpty();
+  const names = Array.from('abcdefghijkl', (letter) => `${letter}.txt`);
+  // VS Code passes messages on later, so the panel may count the files attached before without the newest ones.
+  const deliver = fakeVsCode.deliver;
+  const held: PanelMessage[] = [];
+  fakeVsCode.deliver = (message) => (message.type === 'attach' ? held.push(message) : deliver?.(message));
+
+  await user.upload(attachInput(), names.slice(0, 9).map((name) => file(name, name)));
+  await until(() => held.length === 1);
+  await user.upload(attachInput(), names.slice(9).map((name) => file(name, name)));
+  await until(() => held.length === 2);
+  fakeVsCode.deliver = deliver;
+  for (const message of held) deliver?.(message);
+
+  await until(() => attached().length === 10);
+  expect(attached()).toEqual(names.slice(0, 10));
+  expect(alertText()).toBe('You can attach up to 10 files to one message, so "k.txt" and "l.txt" weren\'t attached. You can fix this yourself. Send them in another message.');
+});
+
+test('a picture is kept as the extension checked it, and one that is not the picture it says is refused by name, not dropped', async () => {
+  const server = await startScriptedServer();
+  const running = await openSidePiper(server);
+  render(<Conversation />);
+  await until(() => screen.queryByRole('textbox') !== null);
+  const png = Buffer.from(picture('png', 400, 300)).toString('base64');
+
+  running.sidePiper.receive({
+    type: 'attach',
+    mode: 'chat',
+    key: 'new',
+    files: [
+      // Node.js reads base64 with line breaks in it, but the panel takes only the letters of base64.
+      { kind: 'picture', name: 'loose.png', type: 'image/png', data: png.replaceAll(/.{4}/g, '$&\r\n') },
+      { kind: 'picture', name: 'other.png', type: 'image/png', data: Buffer.from(picture('gif', 40, 30)).toString('base64') },
+    ],
+  });
+
+  await until(() => attached().length > 0 && alertText() !== '');
+  expect(attached()).toEqual(['loose.png']);
+  expect(screen.getByRole('list', { name: 'Attached files' }).querySelector('img')?.src).toBe(`data:image/png;base64,${png}`);
+  expect(alertText()).toBe('"other.png" isn\'t the picture it says it is, so it wasn\'t attached. You can fix this yourself. Attach it again, or a screenshot of it.');
+});
+
 test('attached text can be 500 KB in all, and a file past that is refused', async () => {
   const user = await openEmpty();
 
@@ -170,6 +215,42 @@ test('a message can carry 22 MB as sent, with pictures counted a third larger th
   expect(alertText()).toContain('"note.txt" would make this message too big to send. You can fix this yourself. The limit is 22 MB for one message');
   expect(attached()).toEqual(['big.png']);
 }, 120_000);
+
+test('a file larger than 50 MB is refused by its size alone, before any of it is read', async () => {
+  const user = await openEmpty();
+  /** Says it holds 4 GB, and counts every way of reading it. */
+  class HugeFile extends File {
+    reads = 0;
+    override get size() {
+      return 4 * 1024 ** 3;
+    }
+    override arrayBuffer() {
+      this.reads += 1;
+      return super.arrayBuffer();
+    }
+    override text() {
+      this.reads += 1;
+      return super.text();
+    }
+    override stream() {
+      this.reads += 1;
+      return super.stream();
+    }
+    override slice(...args: Parameters<File['slice']>) {
+      this.reads += 1;
+      return super.slice(...args);
+    }
+  }
+  const huge = new HugeFile([picture('png', 400, 300)], 'film.png');
+
+  await user.upload(attachInput(), [huge, file('notes.txt', 'Buy milk')]);
+
+  // Both are done once anything is attached, because files are read one after the other.
+  await until(() => attached().length > 0);
+  expect(alertText()).toBe('"film.png" is too big to attach. You can fix this yourself. SidePiper reads files of up to 50 MB. Attach a smaller file, or a screenshot of it.');
+  expect(huge.reads).toBe(0);
+  expect(attached()).toEqual(['notes.txt']);
+});
 
 test('a name is cut to 100 letters, keeping its ending, and letters that could mislead Claude are replaced', async () => {
   const user = await openEmpty();

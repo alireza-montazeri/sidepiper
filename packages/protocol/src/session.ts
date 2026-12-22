@@ -1,5 +1,28 @@
 import * as z from 'zod';
+import { MAX_ATTACHMENT_NAME, MAX_ATTACHMENTS, MAX_TIME } from './limits';
 import { ProjectIdSchema } from './project';
+
+/** Claude Code's own words about a failure, as the server keeps them. They can be long, and only help whoever looks into the problem. */
+export const MAX_SAID_LENGTH = 2_000;
+
+/** SidePiper's own words, such as a note or the text of an error: what happened, then what to do. Far longer than any. */
+export const MAX_WORDS_LENGTH = 2_000;
+
+/**
+ * Words that an honest server keeps short. Longer ones are cut, with a mark, rather than refused, so that the rest still
+ * shows. Each limit is in characters as JavaScript counts them.
+ */
+export function shortText(most: number) {
+  return z.string().transform((text) => (text.length > most ? `${text.slice(0, most)}…` : text));
+}
+
+/** Milliseconds since 1970, as a date can hold them. */
+export const TimeSchema = z.int().min(0).max(MAX_TIME);
+
+/** Cut rather than refused, for the same reason. */
+export function shortList<Item extends z.ZodType>(item: Item, most: number) {
+  return z.array(item).transform((items) => items.slice(0, most));
+}
 
 /** A chat has only web search. In Code mode Claude also has the tools for the project on the user's computer. */
 export const SessionModeSchema = z.enum(['chat', 'code']);
@@ -16,20 +39,20 @@ export const LastRequestSchema = z.enum(['none', 'completed', 'stopped', 'failed
 /** One conversation in a list. */
 export const SessionSummarySchema = z.object({
   id: z.uuid(),
-  /** Taken from the first message, and empty until then. */
-  title: z.string(),
+  /** Taken from the first message, and empty until then. 60 characters as people count them, each of which may be several. */
+  title: shortText(1_000),
   mode: SessionModeSchema,
-  model: z.string(),
+  /** A model's name, such as "claude-haiku-4-5". */
+  model: shortText(200),
   status: z.enum(['idle', 'working']),
   lastRequest: LastRequestSchema,
   /** SidePiper's words for how the last request failed, if it did. Missing from a server from before Task 13. */
-  problem: z.string().optional(),
+  problem: shortText(MAX_WORDS_LENGTH).optional(),
   /** While Claude tries to reach Anthropic again: which try this is, of how many at most. */
   retry: z.object({ attempt: z.int().min(1), of: z.int().min(1) }).optional().catch(undefined),
-  /** Milliseconds since 1970, like the next one. */
-  created: z.int(),
+  created: TimeSchema,
   /** When the last request started or ended. */
-  updated: z.int(),
+  updated: TimeSchema,
 });
 
 /** The kinds of picture Claude can look at. */
@@ -37,8 +60,8 @@ export const PictureTypeSchema = z.enum(['image/png', 'image/jpeg', 'image/gif',
 
 /** What the history keeps of a file that came with a message. Only a picture can be loaded again, with its ID. */
 export const AttachedSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('picture'), id: z.uuid(), name: z.string(), type: PictureTypeSchema, size: z.int().min(0) }),
-  z.object({ kind: z.literal('text'), name: z.string(), size: z.int().min(0) }),
+  z.object({ kind: z.literal('picture'), id: z.uuid(), name: shortText(MAX_ATTACHMENT_NAME), type: PictureTypeSchema, size: z.int().min(0) }),
+  z.object({ kind: z.literal('text'), name: shortText(MAX_ATTACHMENT_NAME), size: z.int().min(0) }),
 ]);
 
 /** "stopped" also covers a step that ended because Claude stopped, or lost its connection. */
@@ -76,16 +99,18 @@ export const CauseSchema = z.enum([
   'restarted',
   'unexpectedTools',
   'missingTools',
+  // Since Task 14.6. An older extension leaves it out and shows the text, which says everything.
+  'tooManySteps',
 ]);
 
 /** One entry in a conversation, in the order the user saw them. */
 export const HistoryItemSchema = z.discriminatedUnion('kind', [
   /** Files are listed in the order Claude got them, before the text. */
-  z.object({ kind: z.literal('user'), text: z.string(), attachments: z.array(AttachedSchema).optional() }),
+  z.object({ kind: z.literal('user'), text: z.string(), attachments: shortList(AttachedSchema, MAX_ATTACHMENTS).optional() }),
   // A reply that uses web search consists of several of these.
   z.object({ kind: z.literal('assistant'), text: z.string() }),
   // Something SidePiper has to say, such as "Stopped.".
-  z.object({ kind: z.literal('note'), text: z.string() }),
+  z.object({ kind: z.literal('note'), text: shortText(MAX_WORDS_LENGTH) }),
   /**
    * A request that failed. Everything but the text is new in Task 13, so it is missing in conversations saved before. A
    * value that a newer server adds is left out rather than refuse the whole conversation.
@@ -93,13 +118,13 @@ export const HistoryItemSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('error'),
     /** SidePiper's own words: what happened, then what to do next. All that a server or extension from before has. */
-    text: z.string(),
+    text: shortText(MAX_WORDS_LENGTH),
     actor: ActorSchema.optional().catch(undefined),
     cause: CauseSchema.optional().catch(undefined),
     /** Claude Code's own words, which can mean little to the user. Shown only when asked for, and never logged. */
-    said: z.string().optional(),
+    said: shortText(MAX_SAID_LENGTH).optional(),
     /** When a usage limit resets, in milliseconds since 1970. */
-    resetsAt: z.int().optional().catch(undefined),
+    resetsAt: TimeSchema.optional().catch(undefined),
   }),
   /**
    * One use of a tool on the project, such as reading a file. Changes in place as it goes. Never holds what the tool
@@ -107,8 +132,10 @@ export const HistoryItemSchema = z.discriminatedUnion('kind', [
    */
   z.object({
     kind: z.literal('step'),
-    tool: z.string(),
-    target: z.string(),
+    /** A tool's name, such as "read_file". */
+    tool: shortText(100),
+    /** The server cuts it at 200. */
+    target: shortText(1_000),
     status: StepStatusSchema,
     /** Says more than the status. Not a status of its own, because a server from before would then leave out the whole conversation. */
     outcome: StepOutcomeSchema.optional(),
@@ -168,7 +195,7 @@ export const SessionHistorySchema = z.object({
   history: z.array(HistoryItemSchema),
   /** What Claude has written of the entry that isn't finished yet. */
   partial: z.string(),
-  rev: z.int(),
+  rev: z.int().min(0),
 });
 
 export type SessionMode = z.infer<typeof SessionModeSchema>;

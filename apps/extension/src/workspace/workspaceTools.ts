@@ -87,6 +87,11 @@ export interface WorkspaceToolsOptions {
    * can't be noted, and then nothing is done.
    */
   readonly onAct?: () => Promise<void>;
+  /**
+   * Called once a change is made, with what Claude will be told, while no other change can be made. If it is noted then,
+   * the change is never made again for the same call, also when the record of originals lets go of the file.
+   */
+  readonly onMade?: (outcome: ToolOutcome) => Promise<void>;
 }
 
 /** What Claude is told. An error is something Claude should know went wrong, worded so that it knows what to do. */
@@ -119,6 +124,7 @@ export class WorkspaceTools {
   readonly #askBeforeEveryChange: () => boolean;
   readonly #whyNot: () => string | null;
   readonly #onAct: () => Promise<void>;
+  readonly #onMade: (outcome: ToolOutcome) => Promise<void>;
 
   private constructor(root: string, options: WorkspaceToolsOptions) {
     this.#root = root;
@@ -130,6 +136,7 @@ export class WorkspaceTools {
     this.#askBeforeEveryChange = options.askBeforeEveryChange ?? (() => false);
     this.#whyNot = options.whyNot ?? (() => null);
     this.#onAct = options.onAct ?? (() => Promise.resolve());
+    this.#onMade = options.onMade ?? (() => Promise.resolve());
   }
 
   /** Uses the folder's real name, so that every path is compared with what the system gives back. */
@@ -256,6 +263,13 @@ export class WorkspaceTools {
       refuseIfNotNow(agreed);
       if (why !== null) refuseIfOther(shown, agreed);
       const { before, after, newFolders, isKnown, places } = agreed;
+      const where = places > 1 ? ` in ${String(places)} places` : '';
+      const result: ToolOutcome =
+        before === null
+          ? { text: `Created ${agreed.file.relative}.`, isError: false, outcome: 'created' }
+          : after === null
+            ? { text: `Deleted ${agreed.file.relative}.`, isError: false, outcome: 'deleted' }
+            : { text: `Changed ${agreed.file.relative}${where}.`, isError: false, outcome: 'changed' };
       await this.#onAct();
       try {
         await this.#changes.make({
@@ -269,15 +283,13 @@ export class WorkspaceTools {
             refuseIfOther(agreed, await planNow());
             refuseIfNotNow(agreed);
           },
+          onMade: () => this.#onMade(result),
         });
       } catch (error) {
         throw cantChange(agreed.file.relative, error);
       }
       if (after && isKnown) this.#seen.knows(sessionId, this.#inProject(agreed.file), hashOf(after));
-      const where = places > 1 ? ` in ${String(places)} places` : '';
-      if (before === null) return { text: `Created ${agreed.file.relative}.`, isError: false, outcome: 'created' };
-      if (after === null) return { text: `Deleted ${agreed.file.relative}.`, isError: false, outcome: 'deleted' };
-      return { text: `Changed ${agreed.file.relative}${where}.`, isError: false, outcome: 'changed' };
+      return result;
     });
   }
 
@@ -285,7 +297,8 @@ export class WorkspaceTools {
   async #runCommand({ sessionId }: ToolCall, command: string, seconds: number, signal: AbortSignal | undefined): Promise<ToolOutcome> {
     if (!(await this.#mayRun({ conversation: sessionId, kind: 'run', command, seconds }, signal))) return COMMAND_DECLINED;
     await this.#onAct();
-    return describeResult(await refusingIfCantStart(this.#commands.run({ conversation: sessionId, command, folder: this.#root, seconds }, signal)), seconds);
+    const result = await refusingIfCantStart(this.#commands.run({ conversation: sessionId, command, folder: this.#root, seconds }, signal));
+    return describeResult(result, seconds, signal?.aborted === true);
   }
 
   /** The same command again in the same conversation is the app that already runs. */
@@ -311,7 +324,15 @@ export class WorkspaceTools {
       throw new Refusal(`No app that start_app started in this conversation listens on ${where} now. Use read_app_output to see an app's address, or start it with start_app.`);
     }
     try {
-      return describePage(await loadPage({ listening, path: `${address.pathname}${address.search}`, hostHeader: address.host, waitMs: this.#commands.pageWaitMs, signal }));
+      const page = await loadPage({ listening, path: `${address.pathname}${address.search}`, hostHeader: address.host, waitMs: this.#commands.pageWaitMs, signal });
+      // The app may have ended meanwhile, or another program taken the port with a narrower address, and answered instead.
+      const after = await this.#commands.listenerFor(sessionId, port, address.hostname === '127.0.0.1');
+      if (after?.pid !== listening.pid || after.host !== listening.host) {
+        throw new Refusal(
+          `The app stopped listening on port ${String(port)} while the page loaded, so SidePiper didn't pass on what came back: another program may have answered. Use read_app_output to see whether the app still runs.`,
+        );
+      }
+      return describePage(page);
     } catch (error) {
       if (signal?.aborted === true) throw new Stopped();
       if (error instanceof NoPage) throw new Refusal(error.message);
@@ -451,7 +472,7 @@ function describeApp(app: App): string {
 }
 
 /** How a command ended, and the end of what it printed, for Claude. Never in the history or a log. */
-function describeResult({ code, timedOut, leftRunning, output, missingProgram }: CommandResult, seconds: number): ToolOutcome {
+function describeResult({ code, timedOut, leftRunning, output, missingProgram }: CommandResult, seconds: number, isStopped: boolean): ToolOutcome {
   if (missingProgram !== null) {
     const install = INSTALLS[missingProgram];
     // Otherwise Claude tries one way around it after another, such as a download, which can't help.
@@ -463,7 +484,9 @@ function describeResult({ code, timedOut, leftRunning, output, missingProgram }:
   }
   const ended = timedOut
     ? `SidePiper stopped it after ${String(seconds)} seconds, because it hadn't finished. If it needs longer, ask for more with timeout_seconds, up to ${String(MAX_COMMAND_SECONDS)}. If it keeps running by design, use start_app instead.`
-    : code === null
+    : code === null && isStopped
+      ? "The user stopped this while it ran, so SidePiper ended it, with everything it started. It may have done part of its work. Don't run it again unless the user asks for it."
+      : code === null
       ? 'SidePiper stopped it, because VS Code closed or the user left the server. Ask the user whether to run it again.'
       : code === 0
         ? 'It finished with exit code 0.'

@@ -11,17 +11,26 @@ export interface Exchange {
   readonly response: ServerResponse;
 }
 
-/** Who may use a route that the access key doesn't open, and how much they may send. */
+/** For a route that takes nothing, or a few short fields. */
+export const SMALL_BODY_BYTES = 16 * 1024;
+
+/** Who may use a route that the access key doesn't open. */
 export interface Guard {
   /** Throws an HttpError for everyone else. Asked before any of the body is kept, so it can only go by the headers. */
   readonly admit: (asking: Pick<Exchange, 'id' | 'request'>) => void;
-  readonly maxBytes: number;
+  /** What a sender of more than maxBytes is told, when it needs other words than a person would. */
+  readonly tooLarge?: string;
 }
 
 interface AnyRoute {
   readonly method: string;
   /** ":id", or any other name after ":", stands for any one part of the address. */
   readonly path: string;
+  /**
+   * The most its body may have, just above what an honest client sends, so that a request can't hold more memory than it
+   * needs. Only a message with attachments needs MAX_REQUEST_BYTES.
+   */
+  readonly maxBytes: number;
   readonly handle: (exchange: Exchange) => void | Promise<void>;
 }
 

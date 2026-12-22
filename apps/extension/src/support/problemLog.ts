@@ -1,4 +1,5 @@
 import type { Actor, ErrorItem } from '@sidepiper/protocol';
+import type { ToolFault } from '../workspace/toolCallControl';
 import type { Problem } from '../connection/problems';
 
 /** Where the user saw a problem. */
@@ -10,6 +11,8 @@ export interface LoggedProblem {
   readonly kind: string;
   readonly actor: Actor | 'unknown';
   readonly place: ProblemPlace;
+  /** Only for a fault in one of SidePiper's tools. */
+  readonly fault?: ToolFault;
 }
 
 const KEPT = 20;
@@ -38,6 +41,11 @@ export class ProblemLog {
   /** A reply that ended with a problem, as it arrived. An older server names no cause and no actor. */
   noteReply({ cause, actor }: ErrorItem, now: number): void {
     this.#add({ at: now, kind: cause ?? 'unnamed', actor: actor ?? 'unknown', place: 'reply' });
+  }
+
+  /** Claude was told only that the tool failed, so nothing showed. */
+  noteFault(fault: ToolFault, now: number): void {
+    this.#add({ at: now, kind: 'toolFailed', actor: 'nobody', place: 'code', fault });
   }
 
   /** Newest first. */

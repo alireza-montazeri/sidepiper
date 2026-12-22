@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION, type Health } from '@sidepiper/protocol';
 import type { ClaudeStatusCheck } from '../claude/claudeStatus';
 import { MODELS } from '../claude/models';
-import type { Route } from '../http/route';
+import { SMALL_BODY_BYTES, type Route } from '../http/route';
 import { sendJson } from '../http/sendJson';
 import { VERSION } from '../version';
 
@@ -9,6 +9,7 @@ export function healthRoute(claudeStatus: ClaudeStatusCheck): Route {
   return {
     method: 'GET',
     path: '/v1/health',
+    maxBytes: SMALL_BODY_BYTES,
     async handle({ response }) {
       sendJson(response, 200, {
         name: 'sidepiper',

@@ -1,8 +1,8 @@
+import { request } from 'node:http';
 import { join } from 'node:path';
 import { HealthSchema, PROTOCOL_VERSION, type Health } from '@sidepiper/protocol';
 import { expect, test, vi } from 'vitest';
 import { createFakeClaude, type FakeClaude } from '../../../test/fake-claude/createFakeClaude';
-import { isRunning } from '../../../test/fake-claude/isRunning';
 import { controlClock, until } from '../../../test/support/clock';
 import extensionManifest from '../../extension/package.json';
 import { bearer, send } from './support/send';
@@ -128,5 +128,30 @@ test('stopping the server also ends a Claude that has not answered yet', async (
 });
 
 async function hasEnded(claude: FakeClaude): Promise<boolean> {
-  return !(await claude.calls()).some(({ pid }) => isRunning(pid));
+  return (await claude.running()).length === 0;
 }
+
+test.each([
+  ['health', '/v1/health', true, 200],
+  ['the event stream', '/v1/events?project=project-one', true, 200],
+  ['an address that does not exist', '/v1/no-such-address', true, 404],
+  ['a request without the key', '/v1/health', false, 401],
+  ['an address that is not valid', '//', true, 400],
+])('the answer to %s is never kept by a proxy or browser, nor read as another kind of file', async (_case, path, withKey, status) => {
+  const server = await startTestServer();
+  const controller = new AbortController();
+
+  const answer = await new Promise<{ status: number | undefined; headers: Record<string, unknown> }>((resolve, reject) => {
+    const outgoing = request(`${server.url}${path}`, { headers: withKey ? bearer(server.key) : {}, agent: false, signal: controller.signal }, (incoming) => {
+      resolve({ status: incoming.statusCode, headers: incoming.headers });
+      controller.abort();
+    });
+    outgoing.on('error', (error) => {
+      if (!controller.signal.aborted) reject(error);
+    });
+    outgoing.end();
+  });
+
+  expect(answer.status).toBe(status);
+  expect(answer.headers).toMatchObject({ 'cache-control': expect.stringMatching(/\bno-store\b/) as string, 'x-content-type-options': 'nosniff' });
+});

@@ -2,8 +2,11 @@
 import './support/fakeVsCode';
 import type { HistoryItem } from '@sidepiper/protocol';
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, expect, onTestFinished, test } from 'vitest';
 import { controlClock, until } from '../../../../test/support/clock';
+import { startRelay } from '../../../../test/support/relay';
 import { Conversation } from '../../panel/chat/Conversation';
 import { reconnect, shownEntries, untilSame } from './support/onScreen';
 import { openSidePiper } from './support/openSidePiper';
@@ -75,3 +78,30 @@ test('a restart of the server during a step shows once the panel is back, and th
   await until(() => announced().length > 0);
   expect(announced()).toEqual([`Problem: ${RESTARTED}`]);
 });
+
+/** An address on this computer where nothing listens. */
+async function nowhere(): Promise<string> {
+  const closed = createServer();
+  await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
+  const { port } = closed.address() as AddressInfo;
+  await new Promise((resolve) => closed.close(resolve));
+  return `http://127.0.0.1:${String(port)}`;
+}
+
+test('a conversation that can not load because the server can not be reached says so and what to do, and loads by itself once it can', async () => {
+  const server = await startScriptedServer();
+  const conversation = server.conversation([{ kind: 'user', text: 'Count to five' }]);
+  const relay = await startRelay(await nowhere());
+  onTestFinished(() => relay.close());
+  await openSidePiper({ url: relay.url, key: server.key }, { remembered: conversation.id });
+  render(<Conversation />);
+  const loading = () => document.querySelector('.entries .loading')?.textContent;
+
+  await until(() => loading() !== undefined && loading() !== 'Loading the conversation…');
+  expect(loading()).toBe("SidePiper can't load this conversation while it can't reach your server. It keeps trying, and the conversation loads by itself once it can. The notice above says what you can do.");
+
+  relay.retarget(server.url);
+  await server.answerLoad(conversation);
+  await untilSame(conversation);
+  expect(loading()).toBeUndefined();
+}, 15_000);

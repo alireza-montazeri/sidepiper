@@ -9,10 +9,27 @@ export interface ListeningAddress {
   readonly thisMachineOnly: boolean;
 }
 
-export async function listen(server: Server, host: string, port: number): Promise<ListeningAddress> {
+/**
+ * The socket that systemd opened for the service, as sidepiper.socket says, or undefined if there is none. systemd holds
+ * it while the service restarts or is stopped by a fault, so that no other account can take the port and catch the access
+ * key. Its variables go either way, all four, so that no Claude finds them.
+ */
+export function socketFromSystemd(env: NodeJS.ProcessEnv, pid: number): number | undefined {
+  const isOurs = env.LISTEN_PID === String(pid) && env.LISTEN_FDS === '1';
+  delete env.LISTEN_PID;
+  delete env.LISTEN_FDS;
+  delete env.LISTEN_FDNAMES;
+  // Newer versions of systemd add this one too.
+  delete env.LISTEN_PIDFDID;
+  // systemd passes the first socket as file 3, after the standard input, output and errors.
+  return isOurs ? 3 : undefined;
+}
+
+export async function listen(server: Server, { host, port, socket }: { host: string; port: number; socket?: number | undefined }): Promise<ListeningAddress> {
   try {
     const listening = once(server, 'listening');
-    server.listen(port, host);
+    if (socket === undefined) server.listen(port, host);
+    else server.listen({ fd: socket });
     await listening;
   } catch (error) {
     throw new StartupError(explainListenError(error as NodeJS.ErrnoException, host, port));

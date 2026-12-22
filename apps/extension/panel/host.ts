@@ -3,6 +3,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import * as z from 'zod';
 import { plainText } from './chat/readMarkdown';
 import { resetWords } from './chat/resetWords';
+import { visible } from '../src/text/visible';
 import {
   ExtensionMessageSchema,
   type Changes,
@@ -172,10 +173,10 @@ function spoken(item: HistoryItem): Announcement[] {
     case 'assistant':
       return announce(`Claude: ${plainText(item.text)}`);
     case 'note':
-      return announce(`Note: ${item.text}`);
+      return announce(`Note: ${visible(item.text)}`);
     case 'error':
       // Claude Code's own words only under Details, as on the screen.
-      return announce(`Problem: ${item.text}${item.resetsAt === undefined ? '' : ` ${resetWords(item.resetsAt)}`}`);
+      return announce(`Problem: ${visible(item.text)}${item.resetsAt === undefined ? '' : ` ${resetWords(item.resetsAt)}`}`);
   }
 }
 

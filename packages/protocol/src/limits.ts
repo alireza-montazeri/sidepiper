@@ -1,6 +1,12 @@
 /** The whole request counts, not the files inside it. Images grow by a third when sent as JSON. */
 export const MAX_REQUEST_BYTES = 25 * 1024 * 1024;
 
+/**
+ * The latest moment a JavaScript date can hold, in milliseconds since 1970: about the year 275760. Drawing a later one
+ * throws, so no time from the server may be later, nor before 1970.
+ */
+export const MAX_TIME = 8_640_000_000_000_000;
+
 /** The event stream is never quiet for longer than this, so a longer silence means the connection is dead. */
 export const KEEP_ALIVE_MS = 15_000;
 
@@ -37,3 +43,9 @@ export const MAX_STORED_BYTES = 250 * 1024 * 1024;
 /** Conversations in one project, and on the whole server. Each is loaded when the server starts. */
 export const MAX_PROJECT_SESSIONS = 200;
 export const MAX_SESSIONS = 1_000;
+
+/**
+ * Calls that one hello names as waiting. Far more than an honest server has: at most 4 conversations work at once, and
+ * the extension itself carries out 4 calls and keeps 100 waiting in a window.
+ */
+export const MAX_WAITING_CALLS = 1_000;

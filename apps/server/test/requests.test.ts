@@ -84,3 +84,19 @@ async function sendUntilCutOff(url: string, giveUpAfter: number): Promise<'cut o
   outgoing.destroy();
   return 'still accepted';
 }
+
+/** Each would be read as another address than the one sent, some of them as Claude's tools, which the key doesn't open. */
+test.each(['/v1/..\\mcp/x', '/v1/../mcp/x', '/v1/%2e%2e/mcp/x', '/v1/%2E%2E/health', '/v1/./health', '/v1/health/..', '/v1\\health', '/v1/health#part', '/v1/events?project="project-one"'])(
+  'the address %s, which changes when it is read, is refused with or without the key',
+  async (path) => {
+    const printed = captureOutput();
+    const server = await startTestServer();
+
+    for (const headers of [bearer(server.key), {}]) {
+      const answer = await send(server.url, path, { headers });
+      expect(answer.status).toBe(400);
+      expect(ErrorAnswerSchema.parse(JSON.parse(answer.body)).error).toMatch(/address isn't valid/);
+    }
+    expect(printed()).toBe('');
+  },
+);

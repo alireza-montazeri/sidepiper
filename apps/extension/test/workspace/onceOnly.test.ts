@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { settle, until } from '../../../../test/support/clock';
@@ -8,7 +8,7 @@ import { captureOutput } from '../../../server/test/support/captureOutput';
 import { never } from '../../../server/test/support/toolServer';
 import type { ToolCallControl } from '../../src/workspace/toolCallControl';
 import { openCalls, read } from './support/calls';
-import { MARK, nodeRuns, timesRun } from './support/programs';
+import { MARK, nodeRuns, PROGRAMS, timesRun } from './support/programs';
 import { openServerAndFolder, type Kept, type Window } from './support/window';
 
 const INTERRUPTED = /may or may not have finished.*unknown/is;
@@ -35,6 +35,25 @@ test.each<[string, string, (window: Window) => Promise<void>]>([
   expect((await chat.client.load(id)).history[1]).toEqual({ kind: 'step', tool, target: command, status: 'stopped', interrupted: true });
   expect(window.control.approvals.of(id), 'nothing was asked again').toBeNull();
   expect(await timesRun(folder)).toBe(1);
+}, 20_000);
+
+test('an app that started before VS Code closed, whose result the server didn\'t get, is told to Claude as ended since, because closing VS Code stopped it', async () => {
+  const command = nodeRuns('serve.cjs');
+  const { chat, relay, openWindow } = await openServerAndFolder({ reply: [{ call: { tool: 'start_app', args: { command } } }, { write: 'Done.' }] }, { 'serve.cjs': PROGRAMS['serve.cjs'] });
+  const window = await openWindow();
+  const id = await window.start();
+  await window.say(id, 'Start it');
+  const lost = relay.lose(requestTo('POST', '/v1/tool-results'), 'there');
+  await window.answer(id, true);
+  await lost;
+
+  await window.restart();
+  await chat.client.ended(id);
+
+  const [received] = await chat.claude.received();
+  expect(received?.text).toMatch(/started.*VS Code closed.*stopped it.*doesn't run now/is);
+  expect(received?.text).not.toMatch(/keeps running/);
+  expect(window.control.approvals.of(id)).toBeNull();
 }, 20_000);
 
 test('a command that ended before VS Code closed, whose result the server didn\'t get, gives Claude that result afterwards, and doesn\'t run again', async () => {
@@ -143,6 +162,33 @@ test.each(MOMENTS.flatMap(([moment, at], index) => [['an edit', moment, at, fals
   20_000,
 );
 
+test('an edit that brings a file back to its original, which VS Code ended right after, is told to Claude as done, and is made once', async () => {
+  const back = { call: { tool: 'edit_file', args: { path: 'style.css', old_text: '11px', new_text: '1px' } } };
+  const { chat, relay, folder, openWindow } = await openServerAndFolder({ reply: [EDIT, back, { write: 'Done.' }] }, { 'style.css': 'a { border: 1px; }' });
+  const window = await openWindow();
+  const id = await window.start();
+  let changes = 0;
+  let taken: Kept | undefined;
+  window.hooks.onChanged = () => {
+    changes += 1;
+    if (changes !== 2) return;
+    // With the file back to its original, nothing is left to undo, so its record of originals goes.
+    void relay.lose(requestTo('POST', '/v1/tool-results'), 'there');
+    taken = window.snapshot();
+  };
+  await window.say(id, 'Make the border thicker, then thin again');
+  await until(() => taken !== undefined);
+
+  await window.restart(taken);
+  await chat.client.ended(id);
+
+  expect(await readFile(join(folder, 'style.css'), 'utf8')).toBe('a { border: 1px; }');
+  expect((await chat.claude.received()).map(({ text, isError }) => ({ text, isError }))).toEqual([
+    { text: 'Changed style.css.', isError: false },
+    { text: 'Changed style.css.', isError: false },
+  ]);
+}, 20_000);
+
 /** Drops the connection at one moment of a call, as a network does, and lets the call go on. */
 const DROPS: [string, (window: Window, relay: Relay, folder: string) => Promise<void>][] = [
   ['before the call reaches the computer', async (_window, relay, folder) => {
@@ -204,9 +250,34 @@ test.each([
   if (what === 'a command') await window.answer(id, true);
   await chat.client.ended(id);
 
-  expect(await chat.claude.received()).toMatchObject([{ isError: true, text: expect.stringMatching(/couldn't note.*so it wasn't done.*has space/is) as string }]);
+  // A folder in the way is no full drive, so the words say what the system said instead (92).
+  const [received] = await chat.claude.received();
+  expect(received).toMatchObject({
+    isError: true,
+    text: expect.stringMatching(/^SidePiper couldn't note on the user's computer that it was doing this, so it wasn't done \(the system said E[A-Z]+\)\. Try it once more\./) as string,
+  });
+  expect(received?.text).not.toMatch(/full|space/);
   expect(await readFile(join(folder, 'style.css'), 'utf8')).toBe('a { border: 1px; }');
   expect(await timesRun(folder)).toBe(0);
+}, 20_000);
+
+// Writing to /dev/full always fails as on a full drive, and only Linux has it.
+test.runIf(process.platform === 'linux')("a call that SidePiper can't note because the drive is full is called that, with what the user can do", async () => {
+  const { chat, folder, openWindow } = await openServerAndFolder({ reply: [EDIT, { write: 'Done.' }] }, { 'style.css': 'a { border: 1px; }' });
+  const window = await openWindow();
+  await mkdir(window.storage, { recursive: true });
+  await symlink('/dev/full', join(window.storage, 'handled-calls.json.new'));
+  const id = await window.start();
+  await window.say(id, 'Do it');
+  await chat.client.ended(id);
+
+  expect(await chat.claude.received()).toMatchObject([
+    {
+      isError: true,
+      text: "SidePiper couldn't note on the user's computer that it was doing this, because the drive with VS Code's data is full, so it wasn't done. Ask the user to make space on it, then try again.",
+    },
+  ]);
+  expect(await readFile(join(folder, 'style.css'), 'utf8')).toBe('a { border: 1px; }');
 }, 20_000);
 
 test('with a damaged record, a command waiting from before VS Code started again is answered as interrupted, and the record is set aside', async () => {
@@ -227,6 +298,30 @@ test('with a damaged record, a command waiting from before VS Code started again
   expect(window.control.approvals.of(id)).toBeNull();
   expect(await timesRun(folder)).toBe(0);
   expect((await readdir(window.storage)).filter((name) => name.startsWith('handled-calls.damaged-'))).toHaveLength(1);
+}, 20_000);
+
+test('a damaged record that was set aside more than 30 days ago is deleted when VS Code starts, because it may hold command output and file text', async () => {
+  const { openWindow } = await openServerAndFolder({ reply: [{ write: 'Hello.' }] }, {});
+  const window = await openWindow();
+  await mkdir(window.storage, { recursive: true });
+  const DAY = 24 * 60 * 60 * 1000;
+  const setAside = async (name: string, daysAgo: number) => {
+    const file = join(window.storage, name);
+    await writeFile(file, '{"version":1,"calls":[{"result":{"text":"secret output"');
+    const at = new Date(Date.now() - daysAgo * DAY);
+    await utimes(file, at, at);
+  };
+  await setAside('handled-calls.damaged-old.json', 31);
+  await setAside('handled-calls.damaged-recent.json', 29);
+  await writeFile(join(window.storage, 'handled-calls.damaged-notes.txt'), 'Not one of SidePiper\'s.');
+  await utimes(join(window.storage, 'handled-calls.damaged-notes.txt'), new Date(Date.now() - 40 * DAY), new Date(Date.now() - 40 * DAY));
+
+  await window.restart();
+
+  expect((await readdir(window.storage)).filter((name) => name.startsWith('handled-calls.damaged-')).sort()).toEqual([
+    'handled-calls.damaged-notes.txt',
+    'handled-calls.damaged-recent.json',
+  ]);
 }, 20_000);
 
 test('two windows on the same folder each carry out only the calls of their own conversations, once, also after both start again', async () => {

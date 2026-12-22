@@ -33,7 +33,7 @@ type Drawn = z.infer<typeof DrawnSchema>;
 const RETRYING = "Claude can't reach Anthropic right now, so it tries again";
 
 /** Until the extension has said otherwise. It always does with its first message. */
-const NO_DRAFT: DraftView = { key: 'new', text: '', textRevision: 0, files: [], lostFiles: [] };
+const NO_DRAFT: DraftView = { key: 'new', text: '', textRevision: 0, files: [], lostFiles: [], refusals: [] };
 
 /** A conversation that the user chose somewhere else, and where the keyboard goes once it shows. */
 export interface Opening {
@@ -178,7 +178,7 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
               ))}
             </>
           ) : (
-            <p className="loading">Loading the conversation…</p>
+            <p className="loading">{loadingWords(connection.status)}</p>
           )}
           {partial && <Writing text={partial} />}
           {retry ? (
@@ -230,6 +230,21 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
       </div>
     </div>
   );
+}
+
+/** A conversation loads only through the connection, and the extension loads it again by itself once that is back. */
+function loadingWords(connection: PanelState['connection']['status']): string {
+  const cantReach = "SidePiper can't load this conversation while it can't reach your server.";
+  switch (connection) {
+    case 'connecting':
+    case 'connected':
+      return 'Loading the conversation…';
+    case 'reconnecting':
+      return `${cantReach} It keeps trying, and the conversation loads by itself once it can. The notice above says what you can do.`;
+    case 'stopped':
+    case 'notConnected':
+      return `${cantReach} Do what the notice above says, and the conversation then loads by itself.`;
+  }
 }
 
 /** Tells the extension which question's card is on screen, so that VS Code tells the user about any other (D-87). */

@@ -1,5 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { MAX_FILE_BYTES, MAX_TOOL_RESULT_LENGTH } from '@sidepiper/protocol';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { openProject, type ProjectTools } from './support/project';
 
@@ -144,3 +145,19 @@ test('when the user has unsaved changes, Claude gets the saved file and a note s
   });
   expect(await tools.run(read({ path: 'about.html' }))).toEqual({ text: '1\t<h1>About</h1>', isError: false });
 });
+
+// Windows has no named pipes in folders, so there is nothing to refuse there. Run on Linux and macOS.
+test.skipIf(process.platform === 'win32')('a pipe in the project is refused before it is opened, so no tool waits for it, not even Stop', async () => {
+  const { tools, folder } = await openProject({ 'notes.txt': 'price' });
+  const made = spawnSync('mkfifo', [join(folder, 'pipe')], { encoding: 'utf8' });
+  expect(made.status, made.stderr).toBe(0);
+  const notOrdinary = { text: expect.stringMatching(/pipe isn't an ordinary file, so SidePiper leaves it alone/) as string, isError: true };
+
+  expect(await tools.run(read({ path: 'pipe' }))).toEqual(notOrdinary);
+  expect(await tools.run({ tool: 'search_text', args: { text: 'price', path: 'pipe' } })).toEqual(notOrdinary);
+  expect(await tools.run({ tool: 'edit_file', args: { path: 'pipe', old_text: 'a', new_text: 'b' } })).toEqual(notOrdinary);
+  expect(await tools.run({ tool: 'write_file', args: { path: 'pipe', content: 'b' } })).toEqual(notOrdinary);
+  expect(await tools.run({ tool: 'delete_file', args: { path: 'pipe' } })).toEqual(notOrdinary);
+  // A search of the whole project passes it by.
+  expect(await tools.run({ tool: 'search_text', args: { text: 'price' } })).toEqual({ text: 'notes.txt:1: price', isError: false });
+}, 10_000);

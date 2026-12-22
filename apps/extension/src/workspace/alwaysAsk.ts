@@ -1,3 +1,5 @@
+import { spelling } from './spelling';
+
 /**
  * Files that an editor, Git, an AI tool or an automatic check reads by itself, and that can make it run something. SidePiper
  * asks before every change to one, wherever it is in the project. No such list is ever complete. "package.json" isn't in
@@ -9,7 +11,7 @@ const FOLDERS = new Set([
   // Settings of editors.
   '.vscode', '.vscode-insiders', '.idea', '.fleet', '.zed', '.vs', '.devcontainer',
   // Settings of AI tools.
-  '.claude', '.cursor', '.windsurf', '.gemini', '.codex', '.continue',
+  '.claude', '.cursor', '.windsurf', '.gemini', '.codex', '.continue', '.clinerules', '.roo', '.kiro', '.amazonq',
   // Git hooks.
   '.husky', '.githooks', '.git-hooks', '.lefthook',
   // Automatic checks. Of GitHub's own folder only the parts below count.
@@ -19,7 +21,10 @@ const FOLDERS = new Set([
 ]);
 
 /** Folders in other folders. */
-const NESTED_FOLDERS = ['.github/workflows', '.github/actions'];
+const NESTED_FOLDERS = ['.github/workflows', '.github/actions', '.github/instructions', '.github/prompts', '.github/agents', '.github/chatmodes'];
+
+/** Files in a folder whose other files are ordinary. */
+const NESTED_FILES = ['.github/copilot-instructions.md'];
 
 const NAMES = new Set([
   '.mcp.json', '.devcontainer.json',
@@ -27,6 +32,12 @@ const NAMES = new Set([
   '.gitattributes', '.gitmodules', '.gitconfig', 'head',
   // Tools that run on every commit.
   '.pre-commit-config.yaml', '.pre-commit-config.yml',
+  // pnpm runs this on every install, and mise runs the tasks and hooks in its settings when the folder is entered.
+  '.pnpmfile.cjs', 'mise.toml', '.mise.toml', 'mise.local.toml', '.mise.local.toml',
+  // AI tools follow these by themselves, Claude in SidePiper included (D-58), and may run what they say.
+  'claude.md', 'claude.local.md', 'agents.md', 'agent.md', 'gemini.md', '.cursorrules', '.windsurfrules', '.clinerules', '.roorules', '.aider.conf.yml',
+  // Python runs these as it starts, wherever they are on its path.
+  'sitecustomize.py', 'usercustomize.py',
   // Automatic checks.
   '.gitlab-ci.yml', '.travis.yml', 'azure-pipelines.yml', 'appveyor.yml', '.appveyor.yml', 'bitbucket-pipelines.yml', '.drone.yml', 'jenkinsfile',
   // Editors run these to find out about a project.
@@ -47,11 +58,20 @@ const PATTERNS = [
   /\.(cs|fs|vb)proj$/,
 ];
 
-/** The path is relative to the project, with "/" between folders and after following links. Upper and lower case count the same. */
+/**
+ * The path is relative to the project, with "/" between folders and after following links. Every spelling that a system
+ * may take for the same name counts the same.
+ */
 export function canMakeSomethingRun(path: string): boolean {
-  const parts = path.normalize('NFC').toLowerCase().split('/');
+  const parts = spelling(path).split('/');
   const name = parts.pop() ?? '';
   if (parts.some((folder) => FOLDERS.has(folder))) return true;
   const folders = `/${parts.join('/')}/`;
-  return NESTED_FOLDERS.some((nested) => folders.includes(`/${nested}/`)) || NAMES.has(name) || PATTERNS.some((pattern) => pattern.test(name));
+  const file = `${folders}${name}`;
+  return (
+    NESTED_FOLDERS.some((nested) => folders.includes(`/${nested}/`)) ||
+    NESTED_FILES.some((nested) => file.endsWith(`/${nested}`)) ||
+    NAMES.has(name) ||
+    PATTERNS.some((pattern) => pattern.test(name))
+  );
 }

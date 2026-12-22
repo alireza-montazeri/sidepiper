@@ -19,6 +19,7 @@ const SITE = `
     else if (request.url === '/silent') {}
     else if (request.url === '/picture') response.writeHead(200, { 'content-type': 'image/png' }).end(Buffer.alloc(5000));
     else if (request.url === '/missing') response.writeHead(404).end('Not here');
+    else if (request.url === '/leave') { server.close(); response.writeHead(200, { 'content-type': 'text/plain' }).end('Answered by whoever was there'); }
     else if (request.url === '/latin') response.writeHead(200, { 'content-type': 'text/plain; charset=iso-8859-1' }).end(Buffer.from([0x63, 0x61, 0x66, 0xe9]));
   });
   server.listen(0, host, () => {
@@ -74,6 +75,16 @@ test('a page of an app that SidePiper started comes back with its status, as tex
   });
   expect(await tools.run(check(`http://127.0.0.1:${String(port)}/missing`))).toMatchObject({ text: expect.stringMatching(/^Status 404 \(Not Found\).*\n\nNot here$/s) as string, isError: false });
   expect(await tools.run(check(`http://localhost:${String(port)}/latin`))).toMatchObject({ text: expect.stringMatching(/\n\ncafé$/) as string });
+}, 20_000);
+
+test('a page counts only if the app still listens on its port once the page is in, because another program could have answered', async () => {
+  const { tools, startSite } = await openWithSite();
+  const port = await startSite();
+
+  const answer = await tools.run(check(`http://localhost:${String(port)}/leave`));
+
+  expect(answer).toEqual({ text: expect.stringMatching(/stopped listening.*didn't pass on.*read_app_output/is) as string, isError: true });
+  expect(answer.text).not.toContain('Answered by whoever was there');
 }, 20_000);
 
 test('an app that listens on the IPv6 address of this computer can be checked at localhost, and not at 127.0.0.1, where another program could listen', async () => {

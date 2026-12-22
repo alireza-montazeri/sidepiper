@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { ErrorAnswerSchema } from '@sidepiper/protocol';
 import { splitFirstSentence } from '../text/sentences';
+import { visible } from '../text/visible';
 import { parseJson } from './parseJson';
 import { keyRefused, notSidePiper, ProblemError, serverFault, serverOff, uploadTooSlow, type Problem } from './problems';
 import type { ServerAddress } from './serverAddress';
@@ -60,9 +61,9 @@ export async function readJson(answer: IncomingMessage, maxLength = MAX_ANSWER_L
   return parseJson(text);
 }
 
-/** The server's words say what happened, then what to do. */
+/** The server's words say what happened, then what to do. They show as SidePiper's own, so nothing in them may hide. */
 function inWords(text: string): Problem {
-  const { first, rest } = splitFirstSentence(text);
+  const { first, rest } = splitFirstSentence(visible(text));
   // The server refuses only what the user asked for, such as a message too large, or a fifth conversation at once.
   return { summary: first, nextStep: rest, field: null, actor: 'user', kind: 'refused' };
 }

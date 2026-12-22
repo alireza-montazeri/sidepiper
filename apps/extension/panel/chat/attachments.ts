@@ -7,6 +7,7 @@ import {
   type Attachment,
   type PictureType,
 } from '@sidepiper/protocol';
+import { refusal, tooManyFiles } from '../../src/chat/refusals';
 import type { DraftFile, Problem } from '../../src/panel/messages';
 import { decodeText } from '../../src/text/decodeText';
 
@@ -14,6 +15,12 @@ import { decodeText } from '../../src/text/decodeText';
 const MAX_PICTURE_SIDE = 2000;
 
 const JPEG_QUALITY = 0.85;
+
+/**
+ * The largest file that is read at all. A file is read whole before its kind is known, and one of several GB would fill
+ * the memory first. Every other limit is smaller, apart from a picture that is shrunk.
+ */
+const MAX_READ_BYTES = 50 * 1024 * 1024;
 
 const ACCEPTED = 'SidePiper can attach PNG, JPEG, GIF and WebP pictures, and text files.';
 
@@ -74,15 +81,7 @@ export async function readFiles(picked: readonly Picked[], attached: readonly Dr
     used.textBytes += textSize(read);
     used.sentBytes += sentSize(read);
   }
-  if (left.length > 0) {
-    const names = listed(left.map((name) => `"${name}"`));
-    problems.push(
-      refusal(
-        `You can attach up to ${MAX_ATTACHMENTS} files to one message, so ${names} ${left.length === 1 ? "wasn't" : "weren't"} attached.`,
-        left.length === 1 ? 'Send it in another message.' : 'Send them in another message.',
-      ),
-    );
-  }
+  if (left.length > 0) problems.push(tooManyFiles(left));
   return { files, problems };
 }
 
@@ -115,6 +114,9 @@ function sentSize(file: Attachment): number {
 
 async function readFile({ file, isFolder }: Picked, name: string, onProgress: (doing: string) => void): Promise<Attachment | Problem> {
   if (isFolder) return refusal(`"${name}" is a folder.`, 'Attach the files in it instead.');
+  if (file.size > MAX_READ_BYTES) {
+    return refusal(`"${name}" is too big to attach.`, `SidePiper reads files of up to ${MAX_READ_BYTES / 1024 / 1024} MB. Attach a smaller file, or a screenshot of it.`);
+  }
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
@@ -269,15 +271,6 @@ function otherKind(bytes: Uint8Array, name: string): Problem | null {
   if (start.startsWith('BM')) return photo('a BMP picture');
   if (start.startsWith('II*\0') || start.startsWith('MM\0*')) return photo('a TIFF picture');
   return null;
-}
-
-function refusal(summary: string, nextStep: string): Problem {
-  return { summary, nextStep, field: null, actor: 'user', kind: 'attachRefused' };
-}
-
-/** "a, b and c". */
-export function listed(names: readonly string[]): string {
-  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 }
 
 /**

@@ -1,4 +1,5 @@
-import { chmod, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { chmod, link, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, expect, test } from 'vitest';
 import { createFakeClaude, type FakeClaude } from '../../../test/fake-claude/createFakeClaude';
@@ -72,3 +73,19 @@ async function asOneProgram({ program: { command, args } }: FakeClaude): Promise
   await chmod(file, 0o755);
   return file;
 }
+
+test('a new key never goes into a file that was left beside the key file, and only the owner can read it', async () => {
+  const dataDir = await temporaryFolder();
+  const elsewhere = join(dataDir, 'elsewhere.txt');
+  await writeFile(elsewhere, 'not a key');
+  // A link shares its contents, so writing into the leftover file would write there too.
+  await link(elsewhere, join(dataDir, 'access-key.new'));
+
+  const change = await program.run('--new-key', '--data', dataDir);
+
+  expect(change).toMatchObject({ code: 0, problems: '' });
+  expect(await readFile(elsewhere, 'utf8')).toBe('not a key');
+  expect(await keyIn(dataDir)).toBe(change.printed.trim());
+  expect(existsSync(join(dataDir, 'access-key.new'))).toBe(false);
+  if (process.platform !== 'win32') expect((await stat(join(dataDir, 'access-key'))).mode & 0o777).toBe(0o600);
+});

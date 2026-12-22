@@ -3,6 +3,11 @@
 [Unit]
 Description=SidePiper server
 After=network.target
+# The system holds the port in sidepiper.socket. Without that file, as in a version from before it, SidePiper listens by itself.
+Wants=sidepiper.socket
+After=sidepiper.socket
+# The home folder may be on a drive that is mounted late.
+RequiresMountsFor=@HOME@
 # Never gives up for good after many crashes. The pauses between them get longer instead.
 StartLimitIntervalSec=0
 
@@ -10,7 +15,13 @@ StartLimitIntervalSec=0
 Type=exec
 User=@OWNER@
 WorkingDirectory=@HOME@
-ExecStart=@NODE@ /opt/sidepiper/@BUILD@/sidepiper-server.mjs
+# With "!", systemd starts it as root, and every setting below still applies. setpriv then becomes the owner, with only the
+# owner's own group: User= would also give it every other group of the owner, such as docker, lxd or adm, which can lead to
+# root. It also drops the rights it used for that, and becomes Node.js in the same process, which keeps the port. The
+# installer puts the number of the owner's own group after --regid=, whatever its name.
+ExecStart=!/usr/bin/setpriv --reuid=@OWNER@ --regid=@OWNER@ --clear-groups --inh-caps=-all --bounding-set=-all -- @NODE@ /opt/sidepiper/@BUILD@/sidepiper-server.mjs
+# The log names SidePiper, not setpriv, which is the program systemd starts.
+SyslogIdentifier=sidepiper
 
 # Everything the service is told. It doesn't see the settings of the owner's shell, so an API key there can't cause costs.
 Environment=SIDEPIPER_PORT=@PORT@ SIDEPIPER_DATA=@HOME@/.sidepiper SIDEPIPER_CLAUDE=@CLAUDE@
@@ -18,9 +29,9 @@ Environment=PATH=@NODE_FOLDER@:/usr/local/bin:/usr/bin:/bin
 # The owner updates Claude Code, so that it doesn't change by itself.
 Environment=DISABLE_AUTOUPDATER=1
 
-# Comes back after a crash, but not after 78: that is a problem only the owner can fix, such as a damaged access key.
+# Comes back after a crash. After 78, a problem only the owner can fix, such as a damaged access key, it tries again too, with
+# the same pauses, so that the port stays held and SidePiper comes back by itself once the owner has fixed it.
 Restart=always
-RestartPreventExitStatus=78
 RestartSec=2
 RestartSteps=5
 RestartMaxDelaySec=60
@@ -36,7 +47,8 @@ OOMPolicy=continue
 # keeps its own files. Someone who takes it over can still get further, through what the owner starts from there later.
 # DESIGN D-66 says what follows from that.
 NoNewPrivileges=yes
-CapabilityBoundingSet=
+# Only what setpriv needs to become the owner. It drops them before SidePiper starts.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SETPCAP
 ProtectSystem=strict
 ReadWritePaths=@HOME@
 # A key added here would let someone sign in to the server. This helps only if the folder is there when SidePiper starts.

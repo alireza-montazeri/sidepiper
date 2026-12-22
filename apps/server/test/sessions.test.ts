@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { link, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ErrorAnswerSchema } from '@sidepiper/protocol';
 import { expect, test, vi } from 'vitest';
@@ -165,6 +165,21 @@ test.skipIf(process.platform === 'win32')('only the owner can read a saved conve
   expect(await permissions()).toBe(0o700);
   expect(await permissions(id)).toBe(0o700);
   expect(await permissions(id, 'session.json')).toBe(0o600);
+});
+
+test('a conversation is never saved into a file that was left beside its own', async () => {
+  const { dataDir, client } = await startChat();
+  const id = await client.start();
+  const elsewhere = join(dataDir, 'elsewhere.txt');
+  await writeFile(elsewhere, 'something else');
+  // A link shares its contents, so writing into the leftover file would write there too, and keep its permissions.
+  await link(elsewhere, join(dataDir, 'sessions', id, 'session.json.new'));
+
+  await client.say(id, 'My secret plan');
+  await client.ended(id);
+
+  expect(await readFile(elsewhere, 'utf8')).toBe('something else');
+  expect(await readFile(join(dataDir, 'sessions', id, 'session.json'), 'utf8')).toContain('My secret plan');
 });
 
 test('a fifth conversation has to wait while four are working, and so does a second message', async () => {

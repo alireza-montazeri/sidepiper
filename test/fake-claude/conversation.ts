@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isAlive, type Mark } from './alive.ts';
 import { describePicture } from './describePicture.ts';
-import { isRunning } from './isRunning.ts';
 import type { Asked, Failure, Received, Scenario, Step, ToolCall } from './scenario';
-import { connectToolServers, type ToolResult, type ToolServer } from './toolServers.ts';
+import { connectToolServers, RefusedMessage, type ToolResult, type ToolServer } from './toolServers.ts';
 
 /** Long enough for any test. It only makes sure that a failed test leaves nothing running. */
 const LONGEST_HOLD_MS = 60_000;
@@ -37,12 +37,12 @@ interface FailureLines {
   /** The tries before it gives up, each with the status Anthropic answered and Claude Code's mark for it. */
   readonly retries?: { readonly status: number; readonly error: string };
   readonly text: string;
-  readonly mark: string;
+  readonly mark: string | null;
   readonly status: number | null;
   readonly type?: string;
   readonly apiError?: string;
   /** Why the request ended. "api_error" unless there is another. */
-  readonly reason?: string;
+  readonly reason?: string | null;
 }
 
 /**
@@ -122,7 +122,7 @@ interface OpenCall {
  * still knows afterwards copy what the real program was seen to do on 18 December 2026, when Anthropic was a stand-in.
  * Fields that say nothing about a conversation, such as costs, are left out.
  */
-export function holdConversation(folder: string, given: readonly string[]): void {
+export async function holdConversation(folder: string, mark: Mark, given: readonly string[]): Promise<void> {
   const valueOf = (option: string): string | undefined => (given.includes(option) ? given[given.indexOf(option) + 1] : undefined);
   const id = valueOf('--resume') ?? valueOf('--session-id') ?? '';
   const memoryFile = join(folder, 'memory', `${id}.json`);
@@ -146,9 +146,12 @@ export function holdConversation(folder: string, given: readonly string[]): void
   const openCalls = new Set<OpenCall>();
 
   // The real program doesn't notice a second one, and both would write to the same conversation.
-  const runningFile = join(folder, 'running', id);
-  if (existsSync(runningFile) && isRunning(Number(readFileSync(runningFile, 'utf8')))) throw new Error('Two Claudes for one conversation.');
-  writeFileSync(runningFile, String(process.pid));
+  // Each adds itself before it looks, so that of two that start together at least one finds the other.
+  const startsFile = join(folder, 'running', id);
+  appendFileSync(startsFile, `${mark}\n`);
+  for (const other of readFileSync(startsFile, 'utf8').split('\n')) {
+    if (other !== '' && other !== mark && (await isAlive(folder, other))) throw new Error('Two Claudes for one conversation.');
+  }
 
   const known = isKnown ? (JSON.parse(readFileSync(memoryFile, 'utf8')) as string[]) : [];
   // Seen on 22 December 2026, both after the server stopped properly and after it was ended at once.
@@ -210,7 +213,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
     const builtIn = valueOf('--tools')?.split(',') ?? [];
     const tools = scenario.tools ?? [...builtIn, ...(await toolServers).flatMap((server) => server.tools)];
     isReady = true;
-    const apiKeySource = KEY_SOURCES[scenario.signIn];
+    const apiKeySource = scenario.keySourceIsNull === true ? null : KEY_SOURCES[scenario.signIn];
     print({ type: 'system', subtype: 'init', session_id: id, apiKeySource, tools, mcp_servers: [], model: valueOf('--model'), slash_commands: [], skills: [] });
     print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
     // With a picture, the real program took "/clear" for a command again. Which part it looks at isn't known, so here any does.
@@ -321,7 +324,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
       } else if ('print' in step) {
         process.stdout.write(step.isUnended === true ? step.print : `${step.print}\n`);
       } else if ('error' in step) {
-        fail({ text: step.error, mark: step.mark ?? 'unknown', status: null });
+        fail({ text: step.error, mark: step.mark === undefined ? 'unknown' : step.mark, status: null, ...(step.reason !== undefined && { reason: step.reason }) });
         return;
       } else {
         const lines = FAILURES[step.fail];
@@ -425,8 +428,9 @@ export function holdConversation(folder: string, given: readonly string[]): void
       return await server.call(tool, args, open.controller.signal, (requestId) => {
         open.requestId = requestId;
       });
-    } catch {
+    } catch (error) {
       if (open.controller.signal.aborted) return { text: INTERRUPTED_CALL, isError: true };
+      if (error instanceof RefusedMessage) return { text: `Error calling tool: ${error.message}`, isError: true };
       return { text: 'Error calling tool: the connection to the tool server was lost.', isError: true };
     } finally {
       openCalls.delete(open);
@@ -463,7 +467,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
 
   async function hold(): Promise<void> {
     const file = join(folder, 'holding', String(process.pid));
-    writeFileSync(file, '');
+    writeFileSync(file, mark);
     const giveUpAt = Date.now() + LONGEST_HOLD_MS;
     while (existsSync(file) && !interrupted) {
       if (Date.now() > giveUpAt) process.exit(3);

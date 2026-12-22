@@ -52,6 +52,15 @@ test.each([
   '.lefthook.toml', '.pre-commit-config.yaml', '.lintstagedrc.json', '.gitattributes', 'docs/.gitattributes', '.gitmodules', '.github/workflows/check.yml', '.gitlab-ci.yml', '.circleci/config.yml',
   'eslint.config.js', 'packages/web/eslint.config.mts', '.eslintrc.json', '.prettierrc', 'prettier.config.cjs', 'vite.config.ts', 'tailwind.config.js',
   'node_modules/left-pad/index.js', 'packages/web/node_modules/.bin/run', '.venv/lib/site.py', 'vendor/autoload.php', 'conftest.py', 'build.rs', 'app/build.gradle.kts', 'tools/HEAD',
+  // The same under spellings that a system may take for them.
+  '.vſcode/tasks.json',
+  // Task 14.3, decision 3: what pnpm and mise run by themselves, and what AI tools follow by themselves.
+  '.pnpmfile.cjs', 'mise.toml', '.mise.toml', 'CLAUDE.md', 'packages/web/CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'GEMINI.md', '.cursorrules',
+  '.github/copilot-instructions.md',
+  // Task 14a, finding 97: more instructions that AI tools follow by themselves, and files that Python runs as it starts.
+  '.github/instructions/web.instructions.md', '.github/prompts/release.prompt.md', '.github/agents/reviewer.md', '.github/chatmodes/plan.chatmode.md',
+  'AGENT.md', '.clinerules', '.clinerules/style.md', '.roo/rules/web.md', '.roorules', '.kiro/steering/product.md', '.amazonq/rules/style.md',
+  '.aider.conf.yml', 'sitecustomize.py', 'lib/usercustomize.py', '.ROO/mcp.json',
 ])('%s always asks, because it can make something run', async (path) => {
   const { tools, approve, folder, before } = await openWithUser({ 'a.txt': '' }, NO);
 
@@ -61,7 +70,11 @@ test.each([
   expect(await contentsOf(folder)).toEqual(before);
 });
 
-test.each(['index.html', 'package.json', 'src/hooks/useTheme.ts', 'config.js', 'src/config/site.js', '.github/ISSUE_TEMPLATE.md', 'vscode/readme.md', 'tsconfig.json', 'header.html', '.gitignore'])(
+test.each(['index.html', 'package.json', 'src/hooks/useTheme.ts', 'config.js', 'src/config/site.js', '.github/ISSUE_TEMPLATE.md', 'vscode/readme.md', 'tsconfig.json', 'header.html', '.gitignore',
+  // They do nothing until someone runs a tool, as package.json does.
+  'Makefile', 'justfile', 'pyproject.toml', 'tox.ini', '.tool-versions', 'README.md', 'docs/agents-overview.md', '.github/pull_request_template.md',
+  // Next to the files of finding 97, and ordinary.
+  '.github/ISSUE_TEMPLATE/bug.md', 'docs/agents/readme.md', 'src/prompts/welcome.md', 'roo/notes.md', 'src/customize.py', '.aider.chat.history.md'])(
   '%s is changed without a question',
   async (path) => {
     const { tools, approve } = await openWithUser({}, NO);

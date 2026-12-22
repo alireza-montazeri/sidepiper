@@ -1,5 +1,5 @@
 import type { ServerResponse } from 'node:http';
-import { MAX_REQUEST_BYTES, type ServerEvent } from '@sidepiper/protocol';
+import { MAX_EVENT_LENGTH, type ServerEvent } from '@sidepiper/protocol';
 import { expect, test, vi } from 'vitest';
 import { controlClock, settle, until } from '../../../../test/support/clock';
 import { startTestServer, temporaryFolder } from '../../../server/test/support/testServer';
@@ -215,7 +215,7 @@ test.each([
   ['of a type from a newer version', asData({ type: 'weather', rain: true })],
   ['missing a part', asData({ type: 'hello' })],
   ['empty', 'data:\n\n'],
-  ['too large to keep', `data: "${'x'.repeat(MAX_REQUEST_BYTES)}"\n\n`],
+  ['too large to keep', `data: "${'x'.repeat(MAX_EVENT_LENGTH)}"\n\n`],
 ])('an event that is %s is left out, and the next one still arrives', async (_description, odd) => {
   const server = await startOddServer(withEvents((_request, response) => response.write(asData(FIRST) + odd + asData(LAST))));
   const { events, states, heard } = connectTo({ address: server.url });

@@ -1,4 +1,4 @@
-import { open, stat } from 'node:fs/promises';
+import { open, stat, type FileHandle } from 'node:fs/promises';
 import { MAX_FILE_BYTES, MAX_TOOL_RESULT_LENGTH } from '@sidepiper/protocol';
 import { decodeText, type DecodedText } from '../text/decodeText';
 import { splitLines } from '../text/splitLines';
@@ -111,7 +111,7 @@ export async function readVersion(file: ProjectPath, { most, tooBig }: { readonl
     try {
       const { size, mode } = await handle.stat();
       if (size > most) throw new TooBig(tooBig);
-      version = { bytes: await handle.readFile(), mode };
+      version = { bytes: await readAtMost(handle, most + 1), mode };
     } finally {
       await handle.close();
     }
@@ -121,6 +121,22 @@ export async function readVersion(file: ProjectPath, { most, tooBig }: { readonl
   // The file may have grown since it was measured.
   if (version.bytes.length > most) throw new TooBig(tooBig);
   return version;
+}
+
+const PIECE_BYTES = 1024 * 1024;
+
+/** To its end, but never more than this, because another program may make it grow while it is read. */
+async function readAtMost(handle: FileHandle, most: number): Promise<Buffer> {
+  const pieces: Buffer[] = [];
+  let length = 0;
+  while (length < most) {
+    const piece = Buffer.alloc(Math.min(PIECE_BYTES, most - length));
+    const { bytesRead } = await handle.read(piece, 0, piece.length, null);
+    if (bytesRead === 0) break;
+    pieces.push(piece.subarray(0, bytesRead));
+    length += bytesRead;
+  }
+  return Buffer.concat(pieces, length);
 }
 
 function cutNote(cut: readonly number[]): string {

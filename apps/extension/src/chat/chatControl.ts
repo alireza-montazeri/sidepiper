@@ -19,6 +19,7 @@ import { RefusedError } from '../connection/answers';
 import { UnansweredError, type Request } from '../connection/connection';
 import { ProblemError, type Problem } from '../connection/problems';
 import type { ChatView, DraftView, ListedConversation, PictureView, SendView } from '../panel/messages';
+import { visible } from '../text/visible';
 import type { OpenRequests } from '../workspace/openRequests';
 import { Drafts, NEW, type Kept, type SavedDrafts } from './drafts';
 
@@ -61,7 +62,11 @@ export interface ChatControlOptions {
 /** The events that change what a conversation shows, in the order of their revision numbers. */
 type Change = Extract<ServerEvent, { type: 'session' | 'delta' | 'item' }>;
 
-/** A conversation may go past its limit by the reply that crosses it. */
+/**
+ * A conversation may go past its limit by the reply that crosses it. Counts what is loaded, and what the open conversation
+ * holds while events change it: its entries as JSON and the text being written. Past it, an event is left out as one that
+ * breaks a rule, because a server that sends a reply without end would otherwise fill VS Code's memory and hold it up.
+ */
 const MAX_HISTORY_LENGTH = 2 * MAX_SESSION_BYTES;
 
 const FIRST_RETRY_MS = 1_000;
@@ -109,10 +114,14 @@ interface Shown {
   retry: Retry | null;
   entries: HistoryItem[];
   partial: string;
+  /** Of the entries as JSON, and the text being written. */
+  length: number;
   /** The last event that is part of what is shown. Null until the first load. */
   rev: number | null;
   /** Events that arrived while the history was loading, oldest first. Null while no load is waiting. */
   waiting: Change[] | null;
+  /** Of the events that wait, as JSON. */
+  waitingLength: number;
   /** Only the newest load counts. */
   latestLoad: number;
 }
@@ -432,7 +441,7 @@ export class ChatControl {
         this.#onDeleted(id);
         return true;
       }
-      const title = listed.title === '' ? 'this conversation' : `"${listed.title}"`;
+      const title = listed.title === '' ? 'this conversation' : `"${visible(listed.title)}"`;
       this.#notice = { summary: `SidePiper couldn't delete ${title}.`, nextStep: `${problemOf(error).summary} Try again.`, field: null, actor: 'user', kind: 'notDeleted' };
       this.#options.onChange();
       return false;
@@ -504,7 +513,10 @@ export class ChatControl {
   /** What is shown stays until the history has arrived. Events that arrive meanwhile wait, and nothing is lost. */
   async #load(shown: Shown): Promise<void> {
     const attempt = ++shown.latestLoad;
-    shown.waiting ??= [];
+    if (!shown.waiting) {
+      shown.waiting = [];
+      shown.waitingLength = 0;
+    }
     clearTimeout(this.#retry);
     try {
       const history = await this.#options.request({
@@ -516,7 +528,8 @@ export class ChatControl {
       if (shown !== this.#shown || attempt !== shown.latestLoad) return;
       const { waiting } = shown;
       const { status, retry = null } = history.session;
-      Object.assign(shown, { entries: history.history, partial: history.partial, rev: history.rev, status, retry, waiting: null });
+      const length = history.history.reduce((sum, item) => sum + lengthOf(item), history.partial.length);
+      Object.assign(shown, { entries: history.history, partial: history.partial, length, rev: history.rev, status, retry, waiting: null, waitingLength: 0 });
       this.#retryWait = FIRST_RETRY_MS;
       if (this.#notice === LOAD_FAILED) this.#notice = null;
       this.#options.onEntries(0);
@@ -541,18 +554,24 @@ export class ChatControl {
 
   #receive(shown: Shown, change: Change): void {
     if (shown.waiting) {
-      shown.waiting.push(change);
+      this.#wait(shown, change);
       return;
     }
     // Only before the first load, and then events are waiting.
     if (shown.rev === null || change.rev <= shown.rev) return;
     if (change.rev > shown.rev + 1 || (change.type === 'item' && change.index > shown.entries.length)) {
       // Something was missed. Only the history can tell what.
-      shown.waiting = [change];
+      shown.waiting = [];
+      shown.waitingLength = 0;
+      this.#wait(shown, change);
       void this.#load(shown);
       return;
     }
+    const length = lengthAfter(shown, change);
+    // Left out as if it had never come, so the next event is a jump, and the history is loaded again.
+    if (length > MAX_HISTORY_LENGTH) return;
     shown.rev = change.rev;
+    shown.length = length;
     switch (change.type) {
       case 'delta':
         shown.partial = change.startsOver ? change.text : shown.partial + change.text;
@@ -570,6 +589,14 @@ export class ChatControl {
         break;
     }
     this.#options.onChange();
+  }
+
+  /** Events that wait for a load have the same limit as what is shown. One that goes past it is left out. */
+  #wait(shown: Shown, change: Change): void {
+    const length = JSON.stringify(change).length;
+    if (shown.waitingLength + length > MAX_HISTORY_LENGTH) return;
+    shown.waitingLength += length;
+    shown.waiting?.push(change);
   }
 
   /** A message that got no answer has arrived if the history has it. Only a whole history can say that it hasn't. */
@@ -628,7 +655,26 @@ export class ChatControl {
 }
 
 function unloaded(id: string): Shown {
-  return { id, isRestoring: false, status: 'idle', retry: null, entries: [], partial: '', rev: null, waiting: null, latestLoad: 0 };
+  return { id, isRestoring: false, status: 'idle', retry: null, entries: [], partial: '', length: 0, rev: null, waiting: null, waitingLength: 0, latestLoad: 0 };
+}
+
+function lengthOf(item: HistoryItem): number {
+  return JSON.stringify(item).length;
+}
+
+/** What the open conversation would hold with this change. */
+function lengthAfter({ length, partial, entries }: Shown, change: Change): number {
+  switch (change.type) {
+    case 'delta':
+      return change.startsOver ? length - partial.length + change.text.length : length + change.text.length;
+    case 'item': {
+      const replaced = entries[change.index];
+      const written = change.item.kind === 'assistant' ? partial.length : 0;
+      return length - (replaced ? lengthOf(replaced) : 0) - written + lengthOf(change.item);
+    }
+    case 'session':
+      return length;
+  }
 }
 
 /** Those in which nothing was sent are left out: they have nothing to show. */

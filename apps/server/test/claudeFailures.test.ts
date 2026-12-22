@@ -81,3 +81,26 @@ test.each([
   expect(entry.said).not.toBe('');
   expect(entry.text, "Claude Code's words aren't in SidePiper's").not.toContain(entry.said?.slice(0, 20));
 });
+
+/** Invented: a newer Claude Code may send a mark as null, or as another kind of value. */
+test.each([
+  ['a mark', { reply: [{ write: 'One ' }, { error: 'Something new', mark: null }] }],
+  ['a reason the request ended', { reply: [{ write: 'One ' }, { error: 'Something new', mark: 'brand_new', reason: null }] }],
+  ['the source of the key', { keySourceIsNull: true, reply: [{ write: 'One ' }, { error: 'Something new', mark: 'brand_new' }] }],
+] as const)('%s of an unexpected kind still leaves the reply with the general message', async (_case, scenario) => {
+  const entry = await failWith(scenario);
+
+  expect(entry).toEqual({ kind: 'error', text: expect.stringMatching(/for a reason SidePiper doesn't know.*send your message again/is) as string, actor: 'user', cause: 'other', said: 'Something new' });
+});
+
+test('a known mark without any words still gets its own message', async () => {
+  const entry = await failWith({ reply: [{ error: '', mark: 'billing_error' }] });
+
+  expect(entry).toEqual({ kind: 'error', text: expect.stringMatching(/no credit left.*whoever set up the server to add credit/is) as string, actor: 'owner', cause: 'noCredit' });
+});
+
+test('a mark SidePiper does not know, without any words, says Claude didn\'t say why', async () => {
+  const entry = await failWith({ reply: [{ error: '', mark: 'brand_new' }] });
+
+  expect(entry).toMatchObject({ cause: 'gaveUp', actor: 'user' });
+});

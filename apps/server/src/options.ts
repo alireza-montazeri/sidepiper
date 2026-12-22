@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ClaudeProgram } from './claude/claudeProgram';
+import type { ServerLimits } from './limits';
 import { StartupError } from './startupError';
 
 export interface ServerOptions {
@@ -9,6 +10,10 @@ export interface ServerOptions {
   readonly port: number;
   readonly dataDir: string;
   readonly claude: ClaudeProgram;
+  /** A socket that is already open, to take in place of listening at host and port: the one systemd holds for the service. */
+  readonly socket?: number;
+  /** Only for tests. The owner gets SERVER_LIMITS. */
+  readonly limits?: Partial<ServerLimits>;
 }
 
 export type Command =

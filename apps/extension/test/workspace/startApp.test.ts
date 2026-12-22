@@ -3,6 +3,7 @@ import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { until } from '../../../../test/support/clock';
+import { memoryInUse } from '../../../../test/support/memory';
 import { Commands } from '../../src/commands/commands';
 import type { Approve } from '../../src/workspace/workspaceTools';
 import { openProject } from './support/project';
@@ -189,3 +190,27 @@ test('"for this conversation" for an app doesn\'t count for the same text as a c
 
   expect(await tools.run({ tool: 'run_command', args: { command } })).toMatchObject({ outcome: 'declined' });
 }, 20_000);
+
+test('an app that prints without end keeps only the end of it in memory, and Claude still gets its last part', async () => {
+  const { tools, folder } = await openWithApps();
+  // 100 MB, a block at a time, each once the one before is on its way, then a last line and a file that says it is out.
+  await addProgram(folder, 'loud.cjs', `
+    const block = ('x'.repeat(1023) + '\\n').repeat(1024);
+    let left = 100;
+    const next = () => {
+      if (left-- > 0) process.stdout.write(block, next);
+      else process.stdout.write('the last line\\n', () => require('node:fs').writeFileSync('printed', ''));
+    };
+    next();
+    setInterval(() => {}, 1000);`);
+  const before = await memoryInUse();
+
+  expect(await tools.run(start(nodeRuns('loud.cjs')))).toMatchObject({ text: expect.stringMatching(/^Started app-1\./) as string });
+  await until(async () => (await readdir(folder)).includes('printed'));
+  await until(async () => (await tools.run(read('app-1'))).text.includes('the last line'));
+  const used = (await memoryInUse()) - before;
+
+  expect((await tools.run(read('app-1'))).text).toMatch(/x\nthe last line\n\n\(The beginning of what it printed was left out, because it was longer than 30,000 characters\.\)$/);
+  expect(used, 'held for an app that still runs').toBeLessThan(20 * 1024 * 1024);
+  await tools.run(stop('app-1'));
+}, 60_000);

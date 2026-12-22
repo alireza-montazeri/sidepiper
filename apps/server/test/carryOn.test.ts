@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import type { FakeClaude } from '../../../test/fake-claude/createFakeClaude';
 import { controlClock, settle, until } from '../../../test/support/clock';
 import { runningClaudes, startChat } from './support/startChat';
 
@@ -57,6 +58,67 @@ test('a Claude with nothing to do is ended after 10 minutes, and the next messag
   expect((await claude.asked()).at(-1)?.known[0]).toContain('My number is 7');
 });
 
+test('at most four Claudes wait with nothing to do: the one that waited longest ends first, and its next message brings it back with what came before', async () => {
+  const { claude, client } = await startChat();
+  const ids: string[] = [];
+  for (const number of [1, 2, 3, 4]) {
+    const id = await client.start();
+    await client.say(id, `My number is ${number}`);
+    await client.ended(id);
+    ids.push(id);
+  }
+  await settle();
+  expect(await runningFor(claude, ids), 'four may wait').toEqual([true, true, true, true]);
+
+  const fifth = await client.start();
+  await client.say(fifth, 'My number is 5');
+  await client.ended(fifth);
+  ids.push(fifth);
+  await until(async () => (await runningClaudes(claude)) === 4);
+  expect(await runningFor(claude, ids)).toEqual([false, true, true, true, true]);
+
+  await client.say(ids[0] ?? '', 'What is my number?');
+  await client.ended(ids[0] ?? '', 2);
+  expect((await claude.asked()).at(-1)?.known[0]).toContain('My number is 1');
+  await until(async () => (await runningClaudes(claude)) === 4);
+  expect(await runningFor(claude, ids), 'the second one has waited longest by now').toEqual([true, false, true, true, true]);
+});
+
+test('a Claude that works, or that a message has just taken up, is never ended for one that waits', async () => {
+  const { claude, client } = await startChat({ replies: { Wait: ['hold', { write: 'Done.' }] } });
+  const ids: string[] = [];
+  for (const number of [1, 2, 3, 4]) {
+    const id = await client.start();
+    await client.say(id, `My number is ${number}`);
+    await client.ended(id);
+    ids.push(id);
+  }
+  const busy = await client.start();
+  await client.say(busy, 'Wait');
+  await claude.holding();
+  await client.say(ids[0] ?? '', 'Wait');
+  await claude.holding(2);
+
+  const last = await client.start();
+  await client.say(last, 'My number is 6');
+  await client.ended(last);
+  await settle();
+
+  expect(await runningFor(claude, [...ids, busy, last]), 'three wait, and two work').toEqual([true, true, true, true, true, true]);
+  expect(await claude.calls(), 'the first one kept its Claude').toHaveLength(6);
+  await claude.goOn();
+  await client.ended(busy);
+  await client.ended(ids[0] ?? '', 2);
+  await until(async () => (await runningClaudes(claude)) === 4);
+  expect(await runningFor(claude, [...ids, busy, last]), 'the two that waited longest').toEqual([true, false, false, true, true, true]);
+});
+
+/** Whether a Claude runs for each of these conversations. */
+async function runningFor(claude: FakeClaude, ids: readonly string[]): Promise<boolean[]> {
+  const running = await claude.running();
+  return ids.map((id) => running.some(({ args }) => args.includes(id)));
+}
+
 test('a message can change the model, and the conversation goes on with that one', async () => {
   const { claude, client } = await startChat({ endsSlowly: true });
   const id = await client.start({ model: 'haiku' });
@@ -103,7 +165,7 @@ test('a first reply that ended before Claude saved it goes on, and is not taken 
   const { session, history } = await client.load(id);
   expect(session.lastRequest).toBe('completed');
   expect(history.map(({ kind }) => kind)).toEqual(['user', 'assistant', 'error', 'user', 'assistant']);
-  expect((await claude.asked()).at(-1)?.known).toEqual([expect.stringMatching(/^user: .*cut off.*One \n\nGo on$/s)]);
+  expect((await claude.asked()).at(-1)?.known).toEqual([expect.stringMatching(/^user: .*cut off.*-----\nOne \n----- end of your cut-off reply \w+ -----\n\nGo on$/s)]);
 });
 
 test('a conversation that Claude has forgotten keeps its history, says so, and goes on', async () => {

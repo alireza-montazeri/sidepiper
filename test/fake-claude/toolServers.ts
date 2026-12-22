@@ -6,6 +6,12 @@ export interface ToolResult {
   readonly isError: boolean;
 }
 
+/**
+ * The tool server refused a message. Claude Code's tool client puts what the server answered into the error that Claude
+ * gets, as the MCP SDK it is built on does. Not seen with the real Claude Code: assumed from that SDK.
+ */
+export class RefusedMessage extends Error {}
+
 /** A tool server that Claude connected to, and the tools it got from it. */
 export interface ToolServer {
   readonly name: string;
@@ -54,7 +60,7 @@ async function connect(name: string, url: string, headers: Record<string, string
       body: JSON.stringify({ jsonrpc: '2.0', ...message }),
       ...(signal && { signal }),
     });
-    if (!response.ok) throw new Error(`The tool server answered ${String(response.status)}.`);
+    if (!response.ok) throw new RefusedMessage(`Error POSTing to endpoint (HTTP ${String(response.status)}): ${await response.text()}`);
     return response.status === 202 ? null : await response.json();
   };
   await send({ id: nextId++, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '2.1.351' } } });

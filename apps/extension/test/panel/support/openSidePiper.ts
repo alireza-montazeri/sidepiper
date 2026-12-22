@@ -5,11 +5,12 @@ import { onTestFinished } from 'vitest';
 import type { LastConversation } from '../../../src/chat/chatControl';
 import type { SavedDrafts } from '../../../src/chat/drafts';
 import type { Choice, ShownChange } from '../../../src/changesControl';
-import type { Credentials } from '../../../src/connectionControl';
+import type { Credentials, ServerStore } from '../../../src/connectionControl';
 import { SidePiper, type KeptByTab, type Question } from '../../../src/sidePiper';
 import { Changes } from '../../../src/workspace/changes';
 import { HandledCalls } from '../../../src/workspace/handledCalls';
 import type { SavedRequests } from '../../../src/workspace/openRequests';
+import type { PanelState } from '../../../src/panel/messages';
 import type { ProjectFolder } from '../../../src/workspace/toolCallControl';
 import { temporaryFolder } from '../../workspace/support/project';
 import { fakeVsCode } from './fakeVsCode';
@@ -41,6 +42,8 @@ export interface Kept {
 export interface RunningSidePiper {
   readonly sidePiper: SidePiper;
   readonly kept: Kept;
+  /** What a window whose panel isn't drawn would show, oldest first. */
+  readonly shown: PanelState[];
   /** Every address the extension asked VS Code to open, oldest first. */
   readonly opened: string[];
   /** Every question VS Code was asked to show, oldest first. */
@@ -75,7 +78,7 @@ export interface RunningSidePiper {
  */
 export async function openSidePiper(
   server: { readonly url: string; readonly key: string },
-  { remembered, rememberedCode, lastModel = null, folder, asked = [] }: OpenOptions = {},
+  { remembered, rememberedCode, lastModel = null, folder, asked = [], shared, isDrawn = true }: OpenOptions = {},
 ) {
   const lastUsed = (id: string | undefined) => (id === undefined ? null : { server: server.url, id });
   const kept: Kept = {
@@ -89,7 +92,7 @@ export async function openSidePiper(
     storage: await temporaryFolder(),
     handledCalls: join(await temporaryFolder(), 'handled-calls.json'),
   };
-  return start(kept, folder);
+  return start(kept, folder, { shared, isDrawn });
 }
 
 interface OpenOptions {
@@ -100,9 +103,65 @@ interface OpenOptions {
   readonly folder?: ProjectFolder;
   /** Code conversations in which the user had asked for something before VS Code started, and Claude wasn't done. */
   readonly asked?: readonly string[];
+  /** The saved server that every window of the computer shares, instead of one for this window alone. */
+  readonly shared?: SharedServer;
+  /** False for a second window, whose panel isn't drawn: what it would show is kept in `shown` instead. */
+  readonly isDrawn?: boolean;
 }
 
-async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder' }): Promise<RunningSidePiper> {
+interface WindowOptions {
+  readonly shared?: SharedServer | undefined;
+  readonly isDrawn: boolean;
+}
+
+/**
+ * VS Code's store for the saved server, as every window of one computer shares it. Each window hears of a change a moment
+ * later, its own changes included, as VS Code tells them.
+ */
+export class SharedServer {
+  saved: Credentials | null;
+  #lastAddress: string;
+  readonly #listeners = new Set<() => void>();
+
+  constructor(saved: Credentials | null = null) {
+    this.saved = saved;
+    this.#lastAddress = saved?.address ?? '';
+  }
+
+  /** What one window gets. */
+  store(): ServerStore {
+    const lastAddress = () => this.#lastAddress;
+    return {
+      get lastAddress() {
+        return lastAddress();
+      },
+      load: () => Promise.resolve(this.saved),
+      save: (credentials) => {
+        this.saved = credentials;
+        this.#lastAddress = credentials.address;
+        this.#tell();
+        return Promise.resolve();
+      },
+      forgetKey: () => {
+        this.saved = null;
+        this.#tell();
+        return Promise.resolve();
+      },
+      onChange: (listener) => {
+        this.#listeners.add(listener);
+        return { dispose: () => this.#listeners.delete(listener) };
+      },
+    };
+  }
+
+  #tell(): void {
+    soon(() => {
+      for (const listener of this.#listeners) listener();
+    });
+  }
+}
+
+async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder' }, { shared, isDrawn }: WindowOptions = { isDrawn: true }): Promise<RunningSidePiper> {
   let folder = openedWith;
   const helped: RunningSidePiper['helped'] = [];
   let isRunning = true;
@@ -113,6 +172,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
   const copied: string[] = [];
   let waiting = 0;
   const listeners = new Set<() => void>();
+  const shown: PanelState[] = [];
   const sidePiper = new SidePiper({
     project: { id: 'project-one', name: null },
     folder: () => folder,
@@ -120,7 +180,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     askBeforeEveryChange: () => running.asksAlways,
     changes: await Changes.open(kept.storage),
     handledCalls: await HandledCalls.open(kept.handledCalls),
-    servers: {
+    servers: shared?.store() ?? {
       lastAddress: kept.server?.address ?? '',
       load: () => Promise.resolve(kept.server),
       save(credentials) {
@@ -158,6 +218,10 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
       },
     },
     post(message) {
+      if (!isDrawn) {
+        if (message.type === 'state') shown.push(structuredClone(message.state));
+        return;
+      }
       soon(() => {
         if (!isRunning) return;
         act(() => {
@@ -195,11 +259,13 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     vsCodeVersion: '1.99.0-test',
     copyDetails: (report) => copied.push(report),
   });
-  fakeVsCode.deliver = (message) => {
-    soon(() => {
-      if (isRunning) sidePiper.receive(structuredClone(message));
-    });
-  };
+  if (isDrawn) {
+    fakeVsCode.deliver = (message) => {
+      soon(() => {
+        if (isRunning) sidePiper.receive(structuredClone(message));
+      });
+    };
+  }
   const stop = () => {
     isRunning = false;
     return sidePiper.close();
@@ -209,6 +275,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
   const running: RunningSidePiper = {
     sidePiper,
     kept,
+    shown,
     opened,
     asked,
     helped,
@@ -228,7 +295,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     },
     async restart() {
       await stop();
-      return start(kept, folder);
+      return start(kept, folder, { shared, isDrawn });
     },
   };
   return running;

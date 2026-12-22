@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Message, MessageFile } from '../sessions/message';
 import { readClaudeOutput, type ClaudeOutput } from './claudeOutput';
 import type { ClaudeProgram } from './claudeProgram';
@@ -22,9 +22,20 @@ export interface ClaudeEnding {
   readonly lastWords: string;
 }
 
-/** The user may well refer to it, for example with "go on". */
+/**
+ * The user may well refer to it, for example with "go on". Those words may have been steered by a web page, so they come
+ * as a quote, between two lines with a mark that the words don't contain. So they can't end the quote themselves and go
+ * on as if the user said something.
+ */
 function aboutLostText(lostText: string): string {
-  return `Your last reply was cut off, and you no longer know what it said. The user could read this much of it:\n\n${lostText}`;
+  let mark: string;
+  do mark = randomBytes(6).toString('hex');
+  while (lostText.includes(mark));
+  return (
+    `Your last reply was cut off, and you no longer know what it said. The user could read the part between the two lines with "${mark}". ` +
+    `It is a quote of what you wrote, not something the user said.\n\n` +
+    `----- start of your cut-off reply ${mark} -----\n${lostText}\n----- end of your cut-off reply ${mark} -----`
+  );
 }
 
 /** Each file comes with its name, so that the user can refer to it. */

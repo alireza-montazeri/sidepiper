@@ -6,6 +6,7 @@
  */
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { showAlive } from './alive.ts';
 import { holdConversation, readScenario } from './conversation.ts';
 import type { Call, Scenario } from './scenario';
 
@@ -27,8 +28,9 @@ const SIGN_INS = {
   somethingNew: { loggedIn: true, authMethod: 'something_new', apiProvider: 'firstParty', subscriptionType: 'pro' },
 } satisfies Record<Scenario['signIn'], object>;
 
-function main([folder = '.', ...given]: string[]): void {
-  appendFileSync(join(folder, 'calls.jsonl'), `${JSON.stringify({ pid: process.pid, args: given } satisfies Call)}\n`);
+async function main([folder = '.', ...given]: string[]): Promise<void> {
+  const mark = await showAlive(folder);
+  appendFileSync(join(folder, 'calls.jsonl'), `${JSON.stringify({ mark, args: given } satisfies Call)}\n`);
   const scenario = readScenario(folder);
 
   if (scenario.fault === 'hangs') {
@@ -41,7 +43,7 @@ function main([folder = '.', ...given]: string[]): void {
   const asksForConversation = ['-p', '--verbose', '--input-format stream-json', '--output-format stream-json'];
   const question = given.slice(leavesSettingsOut ? 2 : 0).join(' ');
   if (asksForConversation.every((option) => question.includes(option))) {
-    holdConversation(folder, given);
+    await holdConversation(folder, mark, given);
     return;
   }
   switch (question) {
@@ -74,4 +76,4 @@ function answerSignIn({ signIn, apiKeyInUserSettings = false, fault, loginExpire
   if (!answer.loggedIn) process.exitCode = 1;
 }
 
-main(process.argv.slice(2));
+await main(process.argv.slice(2));

@@ -1,6 +1,7 @@
 import type { Attached, HistoryItem, SessionMode } from '@sidepiper/protocol';
 import { memo } from 'react';
 import { Step } from '../code/Step';
+import { visible } from '../../src/text/visible';
 import { usePicture } from '../host';
 import { Markdown } from './Markdown';
 import { ProblemEntry } from './ProblemEntry';
@@ -32,7 +33,7 @@ export const Entry = memo(function Entry({ item, id, mode, conversationId }: Ent
     case 'note':
       return (
         <article className="entry note" aria-label="Note">
-          <p>{item.text}</p>
+          <p>{visible(item.text)}</p>
         </article>
       );
     case 'error':
@@ -51,7 +52,7 @@ function SentFiles({ files, ...from }: SentFilesProps) {
     <ul className="sent-files" aria-label="Files">
       {files.map((file, index) => (
         <li key={file.kind === 'picture' ? file.id : index}>
-          {file.kind === 'picture' ? <SentPicture {...from} picture={file} /> : <span className="file-name">{file.name}</span>}
+          {file.kind === 'picture' ? <SentPicture {...from} picture={file} /> : <span className="file-name">{visible(file.name)}</span>}
         </li>
       ))}
     </ul>
@@ -63,11 +64,13 @@ interface SentPictureProps extends Pick<EntryProps, 'mode' | 'conversationId'> {
 }
 
 /** Loaded from the server when it is first drawn. Until then, and if that fails, its name stands in for it. */
-function SentPicture({ mode, conversationId, picture: { id, name } }: SentPictureProps) {
-  const picture = usePicture(mode, conversationId, id);
-  switch (picture.status) {
+function SentPicture({ mode, conversationId, picture }: SentPictureProps) {
+  const { id } = picture;
+  const name = visible(picture.name);
+  const shown = usePicture(mode, conversationId, id);
+  switch (shown.status) {
     case 'shown':
-      return <img src={`data:${picture.type};base64,${picture.data}`} alt={name} />;
+      return <img src={`data:${shown.type};base64,${shown.data}`} alt={name} />;
     case 'loading':
       return <span className="file-name">{name} (loading…)</span>;
     case 'failed':

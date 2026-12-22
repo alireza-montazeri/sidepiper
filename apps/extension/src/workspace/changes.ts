@@ -5,7 +5,8 @@ import { StepOutcomeSchema, type StepOutcome } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { parseJson } from '../connection/parseJson';
 import { countLines, type LineCounts } from './countLines';
-import { codeOf, fileKey, hashOf, isMissing, isWithoutLinks, mayWrite, placeOf, removeFile, removeIfEmpty, replaceFile, temporaryFor, type FileVersion } from './projectFiles';
+import { codeOf, fileKey, hashOf, hashOfFile, isMissing, isWithoutLinks, mayWrite, placeOf, removeFile, removeIfEmpty, replaceFile, temporaryFor, type FileVersion } from './projectFiles';
+import { notKept } from './notKept';
 import { Refusal } from './projectPath';
 
 /** One file of a project. The root is the project folder's real path, and the other path has "/" between folders. */
@@ -26,6 +27,11 @@ export interface NewChange extends FileInProject {
   readonly newFolders: readonly string[];
   /** Asked again as the last thing before anything changes. Throws if it may not change after all. */
   readonly check: () => Promise<void>;
+  /**
+   * Told once the file has changed, before anything else may change and before the record is settled, which may let go of
+   * it. So whatever notes the result holds it while this change is still the last one.
+   */
+  readonly onMade?: () => Promise<void>;
 }
 
 /** A file that differs from what it was before Claude first changed it in a conversation. */
@@ -213,7 +219,7 @@ export class Changes {
 
   /** Call inside "exclusively". Throws a Refusal if nothing was changed because the original couldn't be kept. */
   async make(change: NewChange): Promise<void> {
-    const { conversation, call, root, path, before, after, newFolders, check } = change;
+    const { conversation, call, root, path, before, after, newFolders, check, onMade } = change;
     const known = this.#find(conversation, change);
     const hashBefore = before && hashOf(before.bytes);
     const hashAfter = after && hashOf(after);
@@ -230,15 +236,21 @@ export class Changes {
     const outcome = after === null ? 'deleted' : before === null ? 'created' : 'changed';
     const folders = newFolders.map((folder) => ({ root, path: folder }));
     const record = this.#record(conversation);
+    let original: Uint8Array | null;
     try {
-      entry.lines = countLines(known ? await this.original(conversation, change) : (before?.bytes ?? null), after);
+      original = known ? await this.original(conversation, change) : (before?.bytes ?? null);
+    } catch (error) {
+      throw new Refusal(
+        `SidePiper couldn't read the copy it kept of ${path} from before your first change (the system said ${codeOf(error) ?? 'nothing more'}), so nothing was changed. Ask the user to keep or undo the changes in the Code tab, then try again.`,
+      );
+    }
+    try {
+      entry.lines = countLines(original, after);
       if (!known && before) await this.#keepOriginal(conversation, entry, before.bytes);
       await this.#save(conversation, { ...record, pending: { call, outcome, before: hashBefore, entry, folders } });
     } catch (error) {
       await this.#settle(conversation, record);
-      throw new Refusal(
-        `SidePiper couldn't keep the original of ${path}, so nothing was changed (the system said ${codeOf(error) ?? 'nothing more'}). Ask the user to check that the drive with VS Code's data has space.`,
-      );
+      throw cantKeep(path, error);
     }
     const file = placeOf(root, path);
     /** Someone else may make one of them first. That one is theirs, and stays when it is empty. */
@@ -256,6 +268,7 @@ export class Changes {
       throw error;
     }
     this.#problems.delete(entry.id);
+    await onMade?.();
     await this.#settle(conversation, made(record, { call, outcome, entry, folders }));
   }
 
@@ -449,6 +462,10 @@ export class Changes {
   }
 }
 
+function cantKeep(path: string, error: unknown): Refusal {
+  return notKept(`SidePiper couldn't keep the original of ${path}`, 'so nothing was changed', error);
+}
+
 /** The record once a change is made. A file that is back to its original is no longer in it. */
 function made(record: ChangeRecord, { call, outcome, entry, folders }: Omit<NonNullable<ChangeRecord['pending']>, 'before'>): ChangeRecord {
   const files = record.files.filter(({ id }) => id !== entry.id);
@@ -460,7 +477,7 @@ function made(record: ChangeRecord, { call, outcome, entry, folders }: Omit<NonN
 async function afterCrash(record: ChangeRecord, pending: NonNullable<ChangeRecord['pending']>): Promise<ChangeRecord> {
   const { entry, before, folders } = pending;
   const file = placeOf(entry.root, entry.path);
-  const now = await readFile(file).then(hashOf, () => null);
+  const now = await hashOfFile(file).catch(() => null);
   // It is moved to the file's place, so as long as it is there, the change wasn't made. The user may have edited the file since.
   const isHere = await isWithoutLinks(file).catch(() => false);
   const hadBegun = isHere && (await rm(temporaryFor(file, entry.id)).then(() => true, () => false));
@@ -475,7 +492,7 @@ function isConversationId(name: string): boolean {
 /** Null if there is no file. */
 async function hashNow(file: string): Promise<string | null> {
   try {
-    return hashOf(await readFile(file));
+    return await hashOfFile(file);
   } catch (error) {
     if (isMissing(error)) return null;
     throw error;

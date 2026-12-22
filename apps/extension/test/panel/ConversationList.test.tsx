@@ -2,7 +2,7 @@
 import { fakeVsCode } from './support/fakeVsCode';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { settle, until } from '../../../../test/support/clock';
 import { ConversationList } from '../../panel/chat/ConversationList';
 import { openSidePiper } from './support/openSidePiper';
@@ -36,7 +36,23 @@ async function openList(server: ScriptedServer) {
   return running;
 }
 
-test('the list shows conversations in which something was sent, newest first, with when and how they went', async () => {
+/** As the computer writes them, in its own language, digits and order: the hour and minute, and the day of the month. */
+const timeOf = (date: Date) => date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const dayOf = (date: Date) => new Intl.DateTimeFormat(undefined, { day: 'numeric' }).format(date);
+
+// The oldest was used three hours before: at 9 that morning, or at 10 in the evening before.
+test.each<[string, Date, (oldest: Date) => (title: string) => boolean]>([
+  ['the time of one used today', new Date(2026, 11, 23, 12), (oldest) => (title) => title.startsWith(`Plan a trip${timeOf(oldest)}`)],
+  [
+    'the day of one used before today',
+    new Date(2026, 11, 23, 1),
+    (oldest) => (title) => title.startsWith('Plan a trip') && title.includes(dayOf(oldest)) && !title.includes(timeOf(oldest)),
+  ],
+])('the list shows conversations in which something was sent, newest first, with how they went and %s', async (_case, now, isOldestShown) => {
+  vi.useFakeTimers({ toFake: ['Date'], now });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const server = await startScriptedServer();
   fourConversations(server);
 
@@ -45,8 +61,10 @@ test('the list shows conversations in which something was sent, newest first, wi
   expect(listed()).toEqual([
     [expect.stringMatching(/^Write a poem.+Claude is working$/), 'Delete'],
     [expect.stringMatching(/^Fix my code.+The last request failed$/), 'Delete'],
-    [expect.stringMatching(/^Plan a trip\d[^A-Za-z]*(am|pm|AM|PM)?$|^Plan a trip\d+ \w+$/), 'Delete'],
+    [expect.any(String), 'Delete'],
   ]);
+  const oldest = listed()[2]?.[0] ?? '';
+  expect(isOldestShown(new Date(now.getTime() - 3 * HOUR))(oldest), oldest).toBe(true);
   expect(screen.getAllByRole('button', { name: /^Delete/ }).map((button) => button.getAttribute('aria-label'))).toEqual([
     'Delete "Write a poem"',
     'Delete "Fix my code"',

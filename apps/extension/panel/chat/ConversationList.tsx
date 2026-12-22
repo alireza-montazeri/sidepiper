@@ -1,6 +1,7 @@
 import type { SessionMode } from '@sidepiper/protocol';
 import { useId } from 'react';
 import type { ListedConversation } from '../../src/panel/messages';
+import { visible } from '../../src/text/visible';
 import { tell, usePanel } from '../host';
 import { ProblemText } from '../shared/ProblemText';
 
@@ -93,7 +94,8 @@ interface ListedProps {
 }
 
 function Listed({ conversation: { title, updated, status, lastRequest }, isOpen, canOpen, isAsking, onOpen, onDelete }: ListedProps) {
-  const name = title === '' ? UNTITLED : title;
+  // The server's words, so a character that shows as nothing, or turns the text around, shows and is read as a code.
+  const name = title === '' ? UNTITLED : visible(title);
   const state = isAsking ? 'Waiting for your answer' : status === 'working' ? 'Claude is working' : lastRequest === 'failed' ? 'The last request failed' : null;
   return (
     <li>

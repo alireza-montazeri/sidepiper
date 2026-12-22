@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { settle, until } from '../../../test/support/clock';
 import { captureOutput } from './support/captureOutput';
 import { Client } from './support/client';
@@ -275,4 +275,56 @@ test("a command whose program isn't installed keeps the program in its step, als
   expect((await client.load(id)).history[1]).toEqual(step);
   const again = await chat.restart();
   expect((await again.client.load(id)).history[1]).toEqual(step);
+});
+
+describe('steps in one request', () => {
+  const read = (path: string) => ({ call: { tool: 'read_file', args: { path } } });
+
+  /** Answers every call that reaches the computer, until the request has ended. */
+  async function answerAll(client: Client, id: string, count = 1): Promise<void> {
+    let answered = 0;
+    while (client.heard(id).filter((event) => event.type === 'session' && event.session.status === 'idle' && event.session.lastRequest !== 'none').length < count) {
+      const waiting = client.toolCalls.slice(answered);
+      for (const call of waiting) await client.answerCall(call, 'Read.');
+      answered += waiting.length;
+      await settle();
+    }
+  }
+
+  test('a request may take as many steps as the limit allows', async () => {
+    const { client } = await startChat({ reply: [read('a'), read('b'), read('c'), { write: 'Done.' }] }, { steps: 3 });
+    const id = await client.start(CODE);
+
+    await client.say(id, 'Read them');
+    await answerAll(client, id);
+
+    expect(client.toolCalls).toHaveLength(3);
+    expect((await client.load(id)).session.lastRequest).toBe('completed');
+  });
+
+  test('one step more stops Claude, the user reads that they can say "go on", and then Claude carries on with what it knew', async () => {
+    const { client, claude, imitate } = await startChat({ reply: [read('a'), read('b'), read('c'), read('d'), { write: 'Done.' }] }, { steps: 3 });
+    const id = await client.start(CODE);
+
+    await client.say(id, 'Read them');
+    await answerAll(client, id);
+
+    expect(client.toolCalls.map(({ args }) => args)).toEqual([{ path: 'a' }, { path: 'b' }, { path: 'c' }]);
+    expect((await claude.received()).at(-1)).toMatchObject({ args: { path: 'd' }, isError: true, text: expect.stringMatching(/3 steps.*stop/is) as string });
+    const { session, history } = await client.load(id);
+    expect(session.lastRequest).toBe('failed');
+    expect(history.at(-1)).toEqual({
+      kind: 'error',
+      text: expect.stringMatching(/^Claude was stopped after 3 steps for one message.*say "go on"/s) as string,
+      actor: 'user',
+      cause: 'tooManySteps',
+    });
+    expect(history.filter((item) => item.kind === 'step')).toHaveLength(3);
+
+    await imitate({ reply: [read('d'), { write: 'Done.' }] });
+    await client.say(id, 'go on');
+    await answerAll(client, id, 2);
+    expect((await client.load(id)).session.lastRequest).toBe('completed');
+    expect((await claude.asked()).at(-1)?.known.join('\n')).toContain('call: read_file {"path":"c"}');
+  });
 });

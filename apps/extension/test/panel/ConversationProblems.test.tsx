@@ -50,13 +50,22 @@ test.each<[string, Date, Date]>([
     'Nobody has to do anything. It passes by itself.',
     'Send your message again once it resets.',
   ]);
-  // The order of the date, its commas and the 12 or 24 hours are the computer's own.
-  const shown = /^It resets (?:on (.+), )?at (\d{1,2})[:.](\d{2})/.exec(when ?? '');
-  expect([Number(shown?.[2]) % 12, shown?.[3]]).toEqual([reset.getHours() % 12, '37']);
-  expect(/\d+/.exec(shown?.[1] ?? '')?.[0]).toBe(reset.getDate() === now.getDate() ? undefined : '23');
+  // The language, the digits, the order of the date and the 12 or 24 hours are the computer's own.
+  const time = reset.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (reset.getDate() === now.getDate()) expect(when).toBe(`It resets at ${time}.`);
+  else {
+    expect(when).toMatch(/^It resets on .+, at .+\.$/);
+    expect(when?.endsWith(`, at ${time}.`)).toBe(true);
+    expect(when?.slice(0, -time.length)).toContain(new Intl.DateTimeFormat(undefined, { day: 'numeric' }).format(reset));
+  }
 });
 
 test("a screen reader is told the problem once, with when it resets, but not Claude Code's words", async () => {
+  // At noon, so that the reset an hour later is on the same day whenever the test runs.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 12) });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const { conversation } = await openRemembered();
   const resetsAt = Date.now() + 60 * 60 * 1000;
 
@@ -68,6 +77,17 @@ test("a screen reader is told the problem once, with when it resets, but not Cla
   const announced = [...screen.getByRole('log', { name: 'New messages' }).children].map(({ textContent }) => textContent);
   const reset = lastProblem()[1];
   expect(announced).toEqual([`Problem: ${SIGNED_OUT.text} ${reset ?? ''}`, 'Note: Stopped.']);
+});
+
+test("Claude Code's words under Details show a code for each character that shows as nothing or turns the text around", async () => {
+  const user = userEvent.setup();
+  const { conversation } = await openRemembered();
+
+  conversation.end('failed', { ...SIGNED_OUT, said: 'Not logged in \u202e· Please run /login\u2060' });
+  await until(() => screen.queryByRole('article', { name: 'Problem' }) !== null);
+  await user.click(within(screen.getByRole('article', { name: 'Problem' })).getByRole('button', { name: 'Details' }));
+
+  expect(lastProblem().at(-2)).toBe('Not logged in \\u{202e}· Please run /login\\u{2060}');
 });
 
 test("a failed reply says what happened, who acts and what to do next, and keeps Claude Code's words under Details, closed", async () => {

@@ -154,6 +154,8 @@ const DraftViewSchema = z.object({
   files: z.array(DraftFileSchema),
   /** Of files that were attached before VS Code closed. They weren't kept, so they have to be attached again. */
   lostFiles: z.array(z.string()),
+  /** Files that the extension left out of the last attach, after the panel had let them through, each saying why. */
+  refusals: z.array(ProblemSchema),
 });
 
 /** Lines added and removed, or why there are none to count. */
@@ -346,8 +348,8 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   /** Files the panel has read and checked, for the message box of this conversation. */
   z.object({ type: z.literal('attach'), ...ofBox, key: z.string().max(100), files: z.array(AttachmentSchema).max(MAX_ATTACHMENTS) }),
   z.object({ type: z.literal('detach'), ...ofBox, key: z.string().max(100), id: z.string().max(100) }),
-  /** A picture of a sent message, by its ID in the conversation's history. */
-  z.object({ type: z.literal('loadPicture'), ...ofTab, conversationId: z.string().max(100), id: z.string().max(100) }),
+  /** A picture of a sent message, by its ID in the conversation's history. Both are IDs the server gave, so nothing else passes. */
+  z.object({ type: z.literal('loadPicture'), ...ofTab, conversationId: z.uuid(), id: z.uuid() }),
   /** Applies from the next message of this conversation, and to new ones. */
   z.object({ type: z.literal('chooseModel'), ...ofBox, key: z.string().max(100), model: z.string().max(100) }),
   /** The panel names each message, so that it can tell when the extension has it. */
@@ -356,8 +358,8 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('newConversation'), ...ofTab }),
   /** One from the list of past conversations. */
   z.object({ type: z.literal('open'), ...ofTab, id: z.string().max(100) }),
-  /** The extension asks first. */
-  z.object({ type: z.literal('delete'), ...ofTab, id: z.string().max(100) }),
+  /** The extension asks first. An ID the server gave, so nothing else passes. */
+  z.object({ type: z.literal('delete'), ...ofTab, id: z.uuid() }),
   /** A task from the Agents tab, shown in the Code tab. */
   z.object({ type: z.literal('openTask'), id: z.uuid() }),
   z.object({ type: z.literal('stopTask'), id: z.uuid() }),

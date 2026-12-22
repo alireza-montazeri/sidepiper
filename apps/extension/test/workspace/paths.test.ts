@@ -57,6 +57,40 @@ const SECRET_FILES = [
   'infra/terraform.tfstate.backup',
   'prod.tfvars',
   'infra/prod.auto.tfvars.json',
+  // Task 14.3, decision 2: more saved sign-ins, settings with passwords, and keys.
+  '.yarnrc.yml',
+  'packages/web/.yarnrc',
+  '.pnpmrc',
+  'wp-config.php',
+  'site/wp-config.php',
+  'api/local.settings.json',
+  'appsettings.Production.json',
+  'src/Api/appsettings.Staging.json',
+  'deploy.secret',
+  'ci/build.secrets',
+  'auth.json',
+  '.bash_history',
+  'keys/release.asc',
+  'private.gpg',
+  'photos-app-firebase-adminsdk-x1y2z-0123456789.json',
+  'config/serviceAccountKey-firebase-adminsdk.json',
+  // Task 14a, finding 98: Cloudflare's local secrets, Ansible's vault password, VPN profiles, and the GitHub command's sign-in.
+  '.dev.vars',
+  'workers/api/.dev.vars.staging',
+  '.vault_pass',
+  'vpn/office.ovpn',
+  '.secrets/token',
+  'deploy/.Secrets/prod.txt',
+  '.config/gh/hosts.yml',
+  // Finding 126: sign-ins that Google's examples, Sentry and rclone save in the project.
+  'token.json',
+  'scripts/token.pickle',
+  '.sentryclirc',
+  'backup/rclone.conf',
+  // Letters that macOS may take for others, because it ignores case the way Unicode does: "ſ" is "s", and the Kelvin sign is "k".
+  '.ſſh/config',
+  '.\u212Aube/config',
+  'ſecrets.json',
 ];
 
 test.each(SECRET_FILES)('"%s" is refused, and nothing of it is shown', async (path) => {
@@ -83,6 +117,28 @@ const READABLE_FILES = [
   'terraform.tfvars.example',
   'settings.json',
   'environment.ts',
+  // Close to the names of decision 2, and ordinary.
+  'locales/en/auth.json',
+  'src/auth.json',
+  'appsettings.json',
+  'appsettings.Development.json',
+  'src/Api/appsettings.development.json',
+  'Makefile',
+  'package.json',
+  'pyproject.toml',
+  'yarn.lock',
+  'src/firebase.ts',
+  'docs/wp-config-guide.md',
+  'local.settings.example.json',
+  // Next to the names of finding 98, and ordinary: a folder named "secrets" is often code.
+  'src/secrets/index.ts',
+  'secrets/README.md',
+  '.dev.vars.example',
+  '.config/git/ignore',
+  'docs/vault_pass.md',
+  'design/tokens.json',
+  'src/token.ts',
+  'gradle.properties',
 ];
 
 test.each(READABLE_FILES)('"%s" can be read', async (path) => {
@@ -91,7 +147,7 @@ test.each(READABLE_FILES)('"%s" can be read', async (path) => {
   expect(await tools.run(read(path))).toEqual({ text: expect.stringContaining('ordinary text') as string, isError: false });
 });
 
-test.each(['.git/config', '.GIT/config', 'src/../.git/config', '.git'])('"%s" in the .git folder is refused', async (path) => {
+test.each(['.git/config', '.GIT/config', 'src/../.git/config', '.git', '.gıt/config'])('"%s" in the .git folder is refused', async (path) => {
   const { tools } = await openProject({ '.git/config': '[remote] url = https://token-pelican@example.com', 'src/index.html': '' });
 
   const refused = await tools.run(read(path));

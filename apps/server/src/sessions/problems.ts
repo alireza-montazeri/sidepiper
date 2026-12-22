@@ -1,7 +1,8 @@
 /** What the user reads when a request fails. Each one says what happened, who has to act, and what to do next. */
 
-import type { ErrorItem } from '@sidepiper/protocol';
+import { MAX_SAID_LENGTH, type ErrorItem } from '@sidepiper/protocol';
 import type { ClaudeEnding } from '../claude/claudeProcess';
+import type { ToolOutcome } from '../tools/toolCalls';
 
 export const LOST_CLAUDE: Record<ClaudeEnding['how'], ErrorItem> = {
   missing: {
@@ -41,6 +42,21 @@ const GAVE_UP: ErrorItem = {
 
 /** For each conversation that was working when the server stopped, whether it was asked to stop or crashed. */
 export const RESTARTED: ErrorItem = { kind: 'error', text: 'The server restarted. Send your message again.', actor: 'user', cause: 'restarted' };
+
+/** Claude was misled into calling tools without end, or is stuck. The user decides whether it goes on. */
+export function tooManySteps(limit: number): ErrorItem {
+  return {
+    kind: 'error',
+    text: `Claude was stopped after ${limit.toLocaleString('en')} steps for one message, the most SidePiper allows. To let it carry on, say "go on". Or tell it what to do instead.`,
+    actor: 'user',
+    cause: 'tooManySteps',
+  };
+}
+
+/** What Claude is told for the call that went past the limit. */
+export function tooManyStepsCall(limit: number): ToolOutcome {
+  return { text: `SidePiper stopped this reply, because it took ${limit.toLocaleString('en')} steps, the most for one message. Stop now. The user can tell you to go on.`, isError: true };
+}
 
 /** Not a failure: the user asked for it. */
 export const STOPPED = 'Stopped.';
@@ -92,21 +108,19 @@ const REFUSED_MODEL = /issue with the selected model/i;
 /** Claude Code takes the picture out and says so as if Claude had written it, with a code. */
 const REFUSED_PICTURE = /image .*could not be processed/i;
 
-/** Claude's own words can be long, and only help whoever looks into the problem. */
-const MAX_SAID_LENGTH = 2000;
-
 /**
  * SidePiper's words for a failure of Claude's. The kind comes from Claude Code's marks, because its wording changes with
- * every version. Only two cases have no mark of their own, and are recognised by their words.
+ * every version. Only two cases have no mark of their own, and are recognised by their words. A known mark is enough
+ * without any words.
  */
 export function inPlainWords({ said, mark, reason, usesKey, resetsAt, model }: ClaudeFailure): ErrorItem {
-  if (said.trim() === '') return GAVE_UP;
+  const saidNothing = said.trim() === '';
   const failure = (actor: ErrorItem['actor'], cause: ErrorItem['cause'], text: string): ErrorItem => ({
     kind: 'error',
     text,
     actor,
     cause,
-    said: said.slice(0, MAX_SAID_LENGTH),
+    ...(!saidNothing && { said: said.slice(0, MAX_SAID_LENGTH) }),
   });
   if (REFUSED_MODEL.test(said)) {
     return failure('user', 'refusedModel', `Claude can't use the model "${model}" with the account on the server. It may not exist, or the account may not include it. Choose another model, then send your message again.`);
@@ -134,6 +148,7 @@ export function inPlainWords({ said, mark, reason, usesKey, resetsAt, model }: C
     case 'max_output_tokens':
       return failure('user', 'cutOff', "Claude's reply became longer than it can write at once, so it was cut off. Ask for a shorter answer, or for one part at a time.");
     default:
+      if (saidNothing) return GAVE_UP;
       return failure('user', 'other', "Claude couldn't finish this reply, for a reason SidePiper doesn't know. Send your message again. If this keeps happening, show the details to whoever set up the server.");
   }
 }

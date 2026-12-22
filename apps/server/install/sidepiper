@@ -28,6 +28,9 @@ main() {
     'update ') fail 'Name the package too. For example: sidepiper update sidepiper-server-0.2.0.tar.gz' ;;
     *) fail "SidePiper has no such command. To see what there is: sidepiper help" ;;
   esac
+  # A package that holds what no package of SidePiper does is refused before administrator rights are used, and again
+  # below, because it can change in between.
+  if [ "$1" = update ] && [ "$(id -u)" != 0 ]; then check_package_file "$2"; fi
   # The same with and without sudo. Root is needed for the service, and what belongs to the owner is done as the owner.
   [ "$(id -u)" = 0 ] || exec sudo -- "$HERE/sidepiper" "$@"
   load_settings
@@ -38,9 +41,9 @@ main() {
     'key ') server_program --show-key ;;
     'key --new') change_key ;;
     'restart ') restart && say 'SidePiper is running.' ;;
-    update*) update "$2" ;;
-    'rollback ') rollback ;;
-    uninstall*) uninstall "${2:-}" ;;
+    update*) take_lock && update "$2" ;;
+    'rollback ') take_lock && rollback ;;
+    uninstall*) take_lock && uninstall "${2:-}" ;;
   esac
 }
 
@@ -76,14 +79,32 @@ change_key() {
   say "$key"
 }
 
+# What verify_package checks, for a package that isn't unpacked yet, so that nothing in it is made on the disk: no link,
+# device or name that leads out of the folder it is unpacked in.
+check_package_file() { # <package>
+  local listing mode name top=''
+  [ -f "$1" ] || fail "There is no file $1. To see what is in this folder: ls"
+  listing=$(LC_ALL=C tar -tvzf "$1" 2> /dev/null) || damaged_package
+  while read -r mode _ _ _ _ name; do
+    [[ $name =~ ^(sidepiper-server-[0-9]+\.[0-9]+\.[0-9]+)(/|$) ]] && [ "${top:-${BASH_REMATCH[1]}}" = "${BASH_REMATCH[1]}" ] ||
+      fail 'This is not a package of the SidePiper server. Its name starts with sidepiper-server. Nothing was changed.'
+    top=${BASH_REMATCH[1]}
+    case $mode in -* | d*) ;; *) odd_package ;; esac
+    [[ $name =~ ^$top(/$PACKAGE_NAME)?/?$ ]] || odd_package
+  done <<< "$listing"
+}
+
 update() {
-  local package=$1 folder found
-  [ -f "$package" ] || fail "There is no file $package. To see what is in this folder: ls"
+  local folder found
   folder=$(mktemp -d)
   # shellcheck disable=SC2064 # The name is known now, and not any more when the script ends.
   trap "rm -rf -- '$folder'" EXIT
-  tar -xzf "$package" -C "$folder" --no-same-owner --no-same-permissions 2> /dev/null ||
+  # A copy that only root can change, so that what is unpacked is what was checked.
+  cat -- "$1" > "$folder/package" 2> /dev/null || check_package_file "$1"
+  check_package_file "$folder/package"
+  tar -xzf "$folder/package" -C "$folder" --no-same-owner --no-same-permissions 2> /dev/null ||
     fail 'This package is damaged or not complete. Copy it to the server again. Nothing was changed.'
+  rm -- "$folder/package"
   found=("$folder"/*/)
   if [ ${#found[@]} != 1 ] || [ ! -f "${found[0]}install.sh" ]; then
     fail 'This is not a package of the SidePiper server. Its name starts with sidepiper-server. Nothing was changed.'
@@ -103,18 +124,21 @@ uninstall() {
   local data
   data=$(data_folder)
   say 'This removes SidePiper from this server. Replies that are being written now will stop.'
-  say 'Claude Code, its sign-in and its files, and Node.js stay as they are.'
+  say 'Claude Code, its sign-in and its files, Node.js, and the folder ~/.ssh stay as they are.'
   confirm 'Remove SidePiper?' || fail 'Nothing was changed.'
   if [ "$1" = --delete-data ]; then
     say "This also deletes the access key and every conversation in $data. Nobody can get them back."
     confirm 'Delete them for good?' || fail 'Nothing was changed.'
   fi
 
-  systemctl disable --now --quiet sidepiper || true
-  rm -f -- "$UNIT" "$COMMAND"
+  # The port too, which the system holds for SidePiper.
+  systemctl disable --now --quiet sidepiper.socket sidepiper 2> /dev/null || true
+  # With what an installer that was cut off may have left beside them.
+  rm -f -- "$UNIT" "$UNIT.new" "$SOCKET" "$SOCKET.new" "$COMMAND" "$COMMAND.new"
   systemctl daemon-reload
-  systemctl reset-failed sidepiper 2> /dev/null || true
+  systemctl reset-failed sidepiper sidepiper.socket 2> /dev/null || true
   rm -rf -- "$PROGRAM_DIR"
+  rm -f -- "$LOCK"
   say 'SidePiper is removed.'
   if [ "$1" = --delete-data ]; then
     as_owner rm -rf -- "$data"

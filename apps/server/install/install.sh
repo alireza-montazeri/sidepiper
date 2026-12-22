@@ -5,7 +5,9 @@
 #   bash install.sh --check         only checks
 #   bash install.sh --port <number> uses another port than 8765
 #
-# It changes only these places: /opt/sidepiper, /etc/systemd/system/sidepiper.service and /usr/local/bin/sidepiper.
+# It changes only these places: /opt/sidepiper, /etc/systemd/system/sidepiper.service and sidepiper.socket, and
+# /usr/local/bin/sidepiper, and /run/sidepiper.lock while it runs. If you have no .ssh in your home folder, it makes an empty
+# one that only you can open, so that the service can always keep it out of its reach.
 # The service itself makes .sidepiper in your home folder, for the access key and the conversations.
 # It never asks for, reads or changes anything about your Claude sign-in, and it downloads nothing.
 set -euo pipefail
@@ -25,6 +27,7 @@ main() {
   if [ "${1:-}" = --as-root ]; then
     # Started by the part below, or by "sidepiper update".
     read -r OWNER NODE CLAUDE PORT <<< "${*:2}"
+    take_lock
     check_system
     report
     install_build
@@ -94,6 +97,8 @@ check_system() {
     PROBLEMS+=('This system does not run systemd, which starts SidePiper with the server. Use a system that does, such as Ubuntu, Debian or Raspberry Pi OS. To see what runs: ps -p 1')
   fi
   [ "$(id -u)" = 0 ] || command -v sudo > /dev/null || PROBLEMS+=('The command sudo is missing. Install it and allow your account to use it. Part 1 of GUIDE.md says how.')
+  # The service starts through it, to leave out the other groups of the owner.
+  [ -x /usr/bin/setpriv ] || PROBLEMS+=('The program setpriv is missing. It comes with util-linux. Install it with: sudo apt install util-linux')
 
   if [ -z "$NODE" ]; then
     PROBLEMS+=("Node.js is not installed. SidePiper needs version $LOWEST_NODE. Install it with these commands:
@@ -128,14 +133,21 @@ $(guide_commands node)")
       PROBLEMS+=("SidePiper can't work with the name \"$value\". Use an account and folders with only letters, digits and the characters / . _ + @ -")
   done
 
+  if [ -L "$(owner_home)/.ssh" ]; then
+    WARNINGS+=("$(owner_home)/.ssh is a link. SidePiper keeps this folder out of its own reach, so that a break-in can't add a key to sign in with, but a link could be replaced. Put the folder itself there. If SidePiper is installed already, then run: sidepiper restart")
+  fi
+
   memory=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
   if [ "$memory" -lt 3500 ]; then
     WARNINGS+=("This server has $memory MB of memory, and Claude Code asks for 4 GB. SidePiper will run, but Claude may be slow or stop in the middle of a reply.")
   fi
 }
 
-# Whether the SidePiper that is installed runs there, so that installing again isn't refused because of itself.
-uses_port() { [ "$(installed Environment=SIDEPIPER_PORT=)" = "$1" ] && systemctl is-active --quiet sidepiper; }
+# Whether the SidePiper that is installed holds it, so that installing again isn't refused because of itself. Also while
+# the service is stopped and the system holds the port for it, where a connection to try it would start the service.
+uses_port() {
+  [ "$(installed Environment=SIDEPIPER_PORT=)" = "$1" ] && { systemctl is-active --quiet sidepiper.socket || systemctl is-active --quiet sidepiper; }
+}
 
 # The commands in GUIDE.md between the lines <!-- name --> and <!-- name end -->, so that they are written down only once.
 guide_commands() {
@@ -159,18 +171,32 @@ install_build() {
   local build folder file is_first=no
   umask 022
   [ -L "$PROGRAM_DIR/current" ] || is_first=yes
-  build="$(cat "$HERE/VERSION")-$(sha256sum "$HERE/SHA256SUMS" | cut -c 1-8)"
+  build=$(build_of "$HERE")
+  # The package was checked, but the owner can change it since.
+  [[ $build =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{8}$ ]] || odd_package
   folder=$PROGRAM_DIR/$build
 
   if is_running "$build"; then
     say "SidePiper $build is already installed and running. Nothing was changed."
+  elif verify_installed "$build"; then
+    # The same build again, for example with another port. Kept, so that it is never missing for a moment.
+    change_to "$build"
+    say "SidePiper $build is installed and running. It starts with this server from now on."
   else
     mkdir -p "$PROGRAM_DIR"
     rm -rf -- "$folder.new" "$folder.old"
-    while read -r _ file; do install -D -m 0644 "$HERE/$file" "$folder.new/$file"; done < "$HERE/SHA256SUMS"
-    install -m 0644 "$HERE/SHA256SUMS" "$folder.new"
+    mkdir "$folder.new"
+    # The owner can change the package while this runs. So nothing is read through a link or from what isn't a file, and
+    # the copy, which only root can change, is checked again before it is used.
+    copy_in SHA256SUMS "$folder.new"
+    listed_files "$folder.new/SHA256SUMS" > /dev/null || { rm -rf -- "$folder.new" && odd_package; }
+    while read -r file; do copy_in "$file" "$folder.new"; done < <(listed_files "$folder.new/SHA256SUMS")
+    (verify_package "$folder.new") || { rm -rf -- "$folder.new" && exit 1; }
+    [ "$(build_of "$folder.new")" = "$build" ] || { rm -rf -- "$folder.new" && odd_package; }
     chmod 0755 "$folder.new/sidepiper"
-    # The same build again, for example with another port. Replaced as a whole, in case it was damaged.
+    # On the disk before any name or service file leads to it, so that a power cut can't leave half a build to start.
+    sync
+    # A damaged copy of the same build is replaced as a whole.
     if [ -d "$folder" ]; then mv -T "$folder" "$folder.old"; fi
     mv -T "$folder.new" "$folder"
     rm -rf -- "$folder.old"
@@ -184,11 +210,21 @@ install_build() {
   say 'VS Code asks for that address and the access key. To see the key: sidepiper key'
 }
 
+# Named after its content too, because two builds of the same version can differ while nothing is published.
+build_of() { say "$(< "$1/VERSION")-$(sha256sum "$1/SHA256SUMS" | cut -c 1-8)"; }
+
+copy_in() { # <name in the package> <folder>
+  mkdir -p "$(dirname "$2/$1")"
+  dd if="$HERE/$1" of="$2/$1" iflag=nofollow,nonblock status=none 2> /dev/null || { rm -rf -- "$2" && odd_package; }
+}
+
 is_running() { # <build>, exactly as it would be installed now
   [ "$(readlink "$PROGRAM_DIR/current" || true)" = "$1" ] &&
     verify_installed "$1" &&
     [ "$(settings)" = "$(cat "$PROGRAM_DIR/settings" 2> /dev/null)" ] &&
     [ "$(unit_for "$1")" = "$(cat "$UNIT")" ] &&
+    [ "$(socket_for "$1")" = "$(cat "$SOCKET" 2> /dev/null)" ] && systemctl is-enabled --quiet sidepiper.socket &&
+    [ -e "$(owner_home)/.ssh" ] &&
     [ -x "$COMMAND" ] && systemctl is-enabled --quiet sidepiper && wait_for_answer
 }
 
