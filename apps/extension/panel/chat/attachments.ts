@@ -15,6 +15,12 @@ const MAX_PICTURE_SIDE = 2000;
 
 const JPEG_QUALITY = 0.85;
 
+/**
+ * The largest file that is read at all. A file is read whole before its kind is known, and one of several GB would fill
+ * the memory first. Every other limit is smaller, apart from a picture that is shrunk.
+ */
+const MAX_READ_BYTES = 50 * 1024 * 1024;
+
 const ACCEPTED = 'SidePiper can attach PNG, JPEG, GIF and WebP pictures, and text files.';
 
 /** A file the user attached in one of three ways: the Attach button, pasting or dropping. */
@@ -115,6 +121,9 @@ function sentSize(file: Attachment): number {
 
 async function readFile({ file, isFolder }: Picked, name: string, onProgress: (doing: string) => void): Promise<Attachment | Problem> {
   if (isFolder) return refusal(`"${name}" is a folder.`, 'Attach the files in it instead.');
+  if (file.size > MAX_READ_BYTES) {
+    return refusal(`"${name}" is too big to attach.`, `SidePiper reads files of up to ${MAX_READ_BYTES / 1024 / 1024} MB. Attach a smaller file, or a screenshot of it.`);
+  }
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());

@@ -171,6 +171,42 @@ test('a message can carry 22 MB as sent, with pictures counted a third larger th
   expect(attached()).toEqual(['big.png']);
 }, 120_000);
 
+test('a file larger than 50 MB is refused by its size alone, before any of it is read', async () => {
+  const user = await openEmpty();
+  /** Says it holds 4 GB, and counts every way of reading it. */
+  class HugeFile extends File {
+    reads = 0;
+    override get size() {
+      return 4 * 1024 ** 3;
+    }
+    override arrayBuffer() {
+      this.reads += 1;
+      return super.arrayBuffer();
+    }
+    override text() {
+      this.reads += 1;
+      return super.text();
+    }
+    override stream() {
+      this.reads += 1;
+      return super.stream();
+    }
+    override slice(...args: Parameters<File['slice']>) {
+      this.reads += 1;
+      return super.slice(...args);
+    }
+  }
+  const huge = new HugeFile([picture('png', 400, 300)], 'film.png');
+
+  await user.upload(attachInput(), [huge, file('notes.txt', 'Buy milk')]);
+
+  // Both are done once anything is attached, because files are read one after the other.
+  await until(() => attached().length > 0);
+  expect(alertText()).toBe('"film.png" is too big to attach. You can fix this yourself. SidePiper reads files of up to 50 MB. Attach a smaller file, or a screenshot of it.');
+  expect(huge.reads).toBe(0);
+  expect(attached()).toEqual(['notes.txt']);
+});
+
 test('a name is cut to 100 letters, keeping its ending, and letters that could mislead Claude are replaced', async () => {
   const user = await openEmpty();
   const fits = `${'n'.repeat(96)}.txt`;
