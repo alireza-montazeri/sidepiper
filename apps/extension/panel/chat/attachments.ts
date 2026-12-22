@@ -7,6 +7,7 @@ import {
   type Attachment,
   type PictureType,
 } from '@sidepiper/protocol';
+import { refusal, tooManyFiles } from '../../src/chat/refusals';
 import type { DraftFile, Problem } from '../../src/panel/messages';
 import { decodeText } from '../../src/text/decodeText';
 
@@ -80,15 +81,7 @@ export async function readFiles(picked: readonly Picked[], attached: readonly Dr
     used.textBytes += textSize(read);
     used.sentBytes += sentSize(read);
   }
-  if (left.length > 0) {
-    const names = listed(left.map((name) => `"${name}"`));
-    problems.push(
-      refusal(
-        `You can attach up to ${MAX_ATTACHMENTS} files to one message, so ${names} ${left.length === 1 ? "wasn't" : "weren't"} attached.`,
-        left.length === 1 ? 'Send it in another message.' : 'Send them in another message.',
-      ),
-    );
-  }
+  if (left.length > 0) problems.push(tooManyFiles(left));
   return { files, problems };
 }
 
@@ -278,15 +271,6 @@ function otherKind(bytes: Uint8Array, name: string): Problem | null {
   if (start.startsWith('BM')) return photo('a BMP picture');
   if (start.startsWith('II*\0') || start.startsWith('MM\0*')) return photo('a TIFF picture');
   return null;
-}
-
-function refusal(summary: string, nextStep: string): Problem {
-  return { summary, nextStep, field: null, actor: 'user', kind: 'attachRefused' };
-}
-
-/** "a, b and c". */
-export function listed(names: readonly string[]): string {
-  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 }
 
 /**

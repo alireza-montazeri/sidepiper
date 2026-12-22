@@ -33,7 +33,7 @@ type Drawn = z.infer<typeof DrawnSchema>;
 const RETRYING = "Claude can't reach Anthropic right now, so it tries again";
 
 /** Until the extension has said otherwise. It always does with its first message. */
-const NO_DRAFT: DraftView = { key: 'new', text: '', textRevision: 0, files: [], lostFiles: [] };
+const NO_DRAFT: DraftView = { key: 'new', text: '', textRevision: 0, files: [], lostFiles: [], refusals: [] };
 
 /** A conversation that the user chose somewhere else, and where the keyboard goes once it shows. */
 export interface Opening {

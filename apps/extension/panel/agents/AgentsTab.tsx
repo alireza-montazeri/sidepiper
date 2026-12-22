@@ -32,7 +32,7 @@ interface News {
 let lastNews = 0;
 
 /** Until the extension has said otherwise. It always does with its first message. */
-const NO_DRAFT: DraftView = { key: 'new', text: '', textRevision: 0, files: [], lostFiles: [] };
+const NO_DRAFT: DraftView = { key: 'new', text: '', textRevision: 0, files: [], lostFiles: [], refusals: [] };
 
 /** Where the keyboard goes once the Code tab shows the task. */
 export type OpenAt = 'messageBox' | 'question';

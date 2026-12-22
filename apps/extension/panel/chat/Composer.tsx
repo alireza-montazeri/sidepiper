@@ -7,7 +7,8 @@ import { ErrorIcon } from '../shared/icons';
 import { ProblemText } from '../shared/ProblemText';
 import { Warning } from '../shared/Warning';
 import { AttachedFiles } from './AttachedFiles';
-import { listed, readFiles, type Picked } from './attachments';
+import { listed } from '../../src/chat/refusals';
+import { readFiles, type Picked } from './attachments';
 import { describeModel, nameModel } from './models';
 
 const TOO_LONG: Problem = {
@@ -75,7 +76,7 @@ export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerPro
   const action = isSending ? 'sending' : isWorking ? (chat.isStopping ? 'stopping' : 'stop') : 'send';
   const notSent = chat.send?.status === 'failed' ? chat.send.problem : null;
   const sendProblem = isTooLong ? TOO_LONG : notSent;
-  const problems = [...refusals, ...(sendProblem ? [sendProblem] : [])];
+  const problems = [...refusals, ...draft.refusals, ...(sendProblem ? [sendProblem] : [])];
 
   const attach = async (picked: readonly Picked[]) => {
     if (picked.length === 0) return;

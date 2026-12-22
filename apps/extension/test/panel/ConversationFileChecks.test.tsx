@@ -7,6 +7,7 @@ import { afterEach, expect, test } from 'vitest';
 import { until } from '../../../../test/support/clock';
 import { picture, readPicture } from '../../../../test/support/pictures';
 import { Conversation } from '../../panel/chat/Conversation';
+import type { PanelMessage } from '../../src/panel/messages';
 import { openSidePiper } from './support/openSidePiper';
 import { startScriptedServer } from './support/scriptedServer';
 
@@ -133,6 +134,50 @@ test('ten files can go with one message, and the files past that are refused', a
   await until(() => attached().length === 10);
   expect(attached()).toEqual(names.slice(0, 10));
   expect(alertText()).toContain('You can attach up to 10 files to one message, so "k.txt" and "l.txt" weren\'t attached.');
+});
+
+test('a second attach that the panel counts before the extension has heard of the first names the files past ten that were left out', async () => {
+  const user = await openEmpty();
+  const names = Array.from('abcdefghijkl', (letter) => `${letter}.txt`);
+  // VS Code passes messages on later, so the panel may count the files attached before without the newest ones.
+  const deliver = fakeVsCode.deliver;
+  const held: PanelMessage[] = [];
+  fakeVsCode.deliver = (message) => (message.type === 'attach' ? held.push(message) : deliver?.(message));
+
+  await user.upload(attachInput(), names.slice(0, 9).map((name) => file(name, name)));
+  await until(() => held.length === 1);
+  await user.upload(attachInput(), names.slice(9).map((name) => file(name, name)));
+  await until(() => held.length === 2);
+  fakeVsCode.deliver = deliver;
+  for (const message of held) deliver?.(message);
+
+  await until(() => attached().length === 10);
+  expect(attached()).toEqual(names.slice(0, 10));
+  expect(alertText()).toBe('You can attach up to 10 files to one message, so "k.txt" and "l.txt" weren\'t attached. You can fix this yourself. Send them in another message.');
+});
+
+test('a picture is kept as the extension checked it, and one that is not the picture it says is refused by name, not dropped', async () => {
+  const server = await startScriptedServer();
+  const running = await openSidePiper(server);
+  render(<Conversation />);
+  await until(() => screen.queryByRole('textbox') !== null);
+  const png = Buffer.from(picture('png', 400, 300)).toString('base64');
+
+  running.sidePiper.receive({
+    type: 'attach',
+    mode: 'chat',
+    key: 'new',
+    files: [
+      // Node.js reads base64 with line breaks in it, but the panel takes only the letters of base64.
+      { kind: 'picture', name: 'loose.png', type: 'image/png', data: png.replaceAll(/.{4}/g, '$&\r\n') },
+      { kind: 'picture', name: 'other.png', type: 'image/png', data: Buffer.from(picture('gif', 40, 30)).toString('base64') },
+    ],
+  });
+
+  await until(() => attached().length > 0 && alertText() !== '');
+  expect(attached()).toEqual(['loose.png']);
+  expect(screen.getByRole('list', { name: 'Attached files' }).querySelector('img')?.src).toBe(`data:image/png;base64,${png}`);
+  expect(alertText()).toBe('"other.png" isn\'t the picture it says it is, so it wasn\'t attached. You can fix this yourself. Attach it again, or a screenshot of it.');
 });
 
 test('attached text can be 500 KB in all, and a file past that is refused', async () => {

@@ -154,6 +154,8 @@ const DraftViewSchema = z.object({
   files: z.array(DraftFileSchema),
   /** Of files that were attached before VS Code closed. They weren't kept, so they have to be attached again. */
   lostFiles: z.array(z.string()),
+  /** Files that the extension left out of the last attach, after the panel had let them through, each saying why. */
+  refusals: z.array(ProblemSchema),
 });
 
 /** Lines added and removed, or why there are none to count. */
