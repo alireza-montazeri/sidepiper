@@ -217,6 +217,8 @@ const TaskViewSchema = z.object({
   updated: z.int(),
   /** The user stopped it, and the server hasn't said yet that it has. */
   isStopping: z.boolean(),
+  /** SidePiper's words for how it failed. Missing if it didn't, or the server is older. */
+  problem: z.string().optional(),
 });
 
 /** The message box of the Agents tab, which starts a new task each time. */

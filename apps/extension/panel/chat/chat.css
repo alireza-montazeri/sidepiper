@@ -305,6 +305,21 @@
   color: var(--vscode-inputValidation-errorForeground, var(--vscode-foreground));
 }
 
+.entry.error .problem {
+  flex: 1;
+  min-width: 0;
+}
+
+.entry.error .details-button {
+  justify-self: start;
+}
+
+/* Claude Code's words are as it wrote them, and may hold a long address. */
+.entry.error .said {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .chat-notice {
   display: flex;
   flex: none;

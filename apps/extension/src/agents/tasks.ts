@@ -25,9 +25,10 @@ export function tasksOf({ sessions, asking, stopping }: TasksInput): Omit<Agents
   const known = [...listed.values()]
     // By when they started, so that a card never moves while the mouse or the keyboard is on it.
     .sort((one, other) => other.created - one.created || (one.id < other.id ? -1 : 1))
-    .flatMap(({ id, title, updated, ...session }) => {
+    .flatMap(({ id, title, updated, problem, ...session }) => {
       const state = waits.has(id) ? 'needsApproval' : stateOf(session);
-      return state === null ? [] : [{ id, title, state, updated, isStopping: stopping.has(id) }];
+      const failure = state === 'failed' && problem !== undefined ? { problem } : {};
+      return state === null ? [] : [{ id, title, state, updated, isStopping: stopping.has(id), ...failure }];
     });
   const tasks = [...unlisted, ...known];
   const count = (state: TaskState) => tasks.filter((task) => task.state === state).length;

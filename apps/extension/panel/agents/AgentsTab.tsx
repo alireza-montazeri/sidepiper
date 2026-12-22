@@ -6,6 +6,7 @@ import { FolderNeeded } from '../code/FolderNeeded';
 import { tell, usePanel } from '../host';
 import { DoneIcon, ErrorIcon, RunningIcon, StoppedIcon, WarningIcon } from '../shared/icons';
 import { ProblemText } from '../shared/ProblemText';
+import { splitFirstSentence } from '../../src/text/sentences';
 
 /** In words, and an icon that only repeats them. */
 const STATES: Record<TaskState, { readonly words: string; readonly Icon: () => React.JSX.Element }> = {
@@ -156,10 +157,12 @@ function summaryOf(needsYou: number, working: number): string {
   return working === 0 ? `Nothing needs you, ${busy}` : `Nothing needs you. ${busy}`;
 }
 
-function Task({ task: { id, title, state, updated, isStopping }, onOpen }: AgentsTabProps & { readonly task: TaskView }) {
+function Task({ task: { id, title, state, updated, isStopping, problem }, onOpen }: AgentsTabProps & { readonly task: TaskView }) {
   const titleId = useId();
   const stateId = useId();
-  const { words, Icon } = STATES[state];
+  const { Icon } = STATES[state];
+  // The rest of the problem says what to do, which needs the whole of it, in the conversation.
+  const words = problem === undefined ? STATES[state].words : `Failed: ${splitFirstSentence(problem).first}`;
   const name = title === '' ? UNTITLED : title;
   // The question is answered in its conversation only, where the whole of it shows (D-89).
   const at: OpenAt = state === 'needsApproval' ? 'question' : 'messageBox';

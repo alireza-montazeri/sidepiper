@@ -188,7 +188,11 @@ export class ScriptedConversation {
   end(lastRequest: SessionSummary['lastRequest'] = 'completed', last?: HistoryItem): void {
     if (this.partial !== '') this.add({ kind: 'assistant', text: this.partial });
     if (last) this.add(last);
-    this.#change({ status: 'idle', lastRequest });
+    // As the server does, only a request that failed says how.
+    const summary = { ...this.summary };
+    delete summary.problem;
+    this.summary = summary;
+    this.#change({ status: 'idle', lastRequest, ...(lastRequest === 'failed' && last?.kind === 'error' && { problem: last.text }) });
   }
 
   /** Changes that nobody hears of, as when the connection loses an event. */
