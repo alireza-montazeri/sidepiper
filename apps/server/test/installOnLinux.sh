@@ -127,6 +127,7 @@ service() { systemctl show sidepiper --property "$1" --value; }
 # Another user of the server who takes SidePiper's port, answers as SidePiper would, and writes down what it is sent.
 # It takes the port at once, or once the settings of SidePiper name it, so after the installer has checked it.
 impostor() { # <port> [--when-named]
+  # shellcheck disable=SC2024 # On purpose: what it is sent goes to a file of this script, not one of nobody's.
   sudo -n -u nobody "$NODE" -e '
     const [port, when] = process.argv.slice(1);
     const listen = () => require("node:net").createServer((socket) => socket.on("data", (data) => {
@@ -155,6 +156,15 @@ repack() { # <name> <line>
   echo "$2" >> "$folder/sidepiper-server.mjs"
   (cd "$folder" && find . -type f ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum > "$WORK/sums" && mv "$WORK/sums" SHA256SUMS)
   tar -czf "$WORK/$1.tar.gz" -C "$WORK/$1" sidepiper-server-0.1.0
+}
+
+# A package with something in it that SidePiper never makes, and checksums that fit, so that only a check of what it holds
+# can find it. Its install.sh leaves the file "ran" once it runs as root. Gives the folder odd/<name>/sidepiper-server-0.1.0.
+odd() { # <name> <commands, run in its folder>
+  local folder=$WORK/odd/$1/sidepiper-server-0.1.0
+  unpack "$PACKAGE" "odd/$1/sidepiper-server-0.1.0"
+  sed -i "2i [ \"\$(id -u)\" != 0 ] || touch $WORK/ran" "$folder/install.sh"
+  (cd "$folder" && find . ! -type d ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum > "$WORK/sums" && mv "$WORK/sums" SHA256SUMS && eval "$2")
 }
 
 mkdir -p "$WORK/bin" "$WORK/empty" "$FAKE"/{memory,holding,running}
@@ -219,6 +229,20 @@ also 'and little memory is only a note' '^Note: This server has 1855 MB'
 says 'it refuses to run as root' 1 'Run this without sudo' sudo bash install.sh
 unpack "$PACKAGE" damaged && echo '# changed' >> "$WORK/damaged/common.sh"
 says 'a damaged package is refused' 1 'damaged or not complete' bash "$WORK/damaged/install.sh"
+# Stands in for sudo, to see whether the installer got as far as asking for administrator rights.
+mkdir "$WORK/nosudo" && printf '#!/bin/sh\ntouch %s/asked-for-sudo\nexit 1\n' "$WORK" > "$WORK/nosudo/sudo" && chmod +x "$WORK/nosudo/sudo"
+echo 'An outside file' > "$WORK/outside"
+odd link 'mv GUIDE.md "$WORK/guide" && ln -s "$WORK/guide" GUIDE.md'
+odd dots 'cp "$WORK/outside" .. && sha256sum ../outside >> SHA256SUMS'
+odd absolute 'sha256sum "$WORK/outside" >> SHA256SUMS'
+odd hidden 'cp GUIDE.md .profile && sha256sum .profile >> SHA256SUMS && sort -k 2 -o SHA256SUMS SHA256SUMS'
+odd unlisted 'echo "Not in SHA256SUMS" > extra'
+odd version 'echo "0.1.0/../../../tmp/x" > VERSION && sed -i "s|^.*  VERSION\$|$(sha256sum VERSION)|" SHA256SUMS'
+for kind in link dots absolute hidden unlisted version; do
+  rm -f "$WORK/asked-for-sudo"
+  says "a package with an odd $kind is refused" 1 'never does' env PATH="$WORK/nosudo:$PATH" bash "$WORK/odd/$kind/sidepiper-server-0.1.0/install.sh"
+  check '... before administrator rights are used' not test -e "$WORK/asked-for-sudo"
+done
 snapshot after
 check 'none of this changed anything on the system' diff "$WORK/before" "$WORK/after"
 
@@ -387,6 +411,14 @@ tar -czf other.tar.gz bin
 says 'half a package is refused' 1 'damaged or not complete' sidepiper update half.tar.gz
 says 'a package with a changed file is refused' 1 'damaged or not complete' sidepiper update changed.tar.gz
 says 'another archive is refused' 1 'not a package of the SidePiper server' sidepiper update other.tar.gz
+tar -czf link.tar.gz -C odd/link sidepiper-server-0.1.0
+tar -czf hidden.tar.gz -C odd/hidden sidepiper-server-0.1.0
+odd device :
+tar -czf device.tar.gz -C odd/device sidepiper-server-0.1.0 -C / --transform 's|^dev/null$|sidepiper-server-0.1.0/null|' dev/null
+for kind in link hidden device; do
+  says "an update with an odd $kind is refused" 1 'never does' sidepiper update $kind.tar.gz
+  check '... before anything of it runs' not test -e "$WORK/ran"
+done
 says 'a missing file is named' 1 'no file nothing.tar.gz' sidepiper update nothing.tar.gz
 check '... and none of them changed anything' [ "$(build current) $(build previous)" = "$second $first" ]
 

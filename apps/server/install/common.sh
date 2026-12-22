@@ -56,10 +56,45 @@ Your access key and conversations stay as they are."
 
 settings() { printf '%s=%s\n' OWNER "$OWNER" NODE "$NODE" CLAUDE "$CLAUDE" PORT "$PORT"; }
 
-# Finds damage, for example from copying. $1 is the folder of an unpacked package.
+# A name in a package: letters, digits, ".", "_" and "-", in at most one folder, and never starting with a dot or "-". So no
+# name can lead out of the package, hide, or be read as an option.
+PACKAGE_NAME='[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?'
+# A package can't work without these.
+NEEDED_FILES='VERSION common.sh install.sh sidepiper sidepiper-server.mjs sidepiper.service'
+
+damaged_package() {
+  fail 'This package is damaged or not complete. Copy it to the server again, unpack it, and try once more. Nothing was changed.'
+}
+
+odd_package() {
+  fail 'This package holds something that a package of SidePiper never does, such as a link or a name it does not know. Copy it to the server again from where you got it, unpack it, and try once more. Nothing was changed.'
+}
+
+# The names in SHA256SUMS, one on each line. Fails at a line that isn't a checksum and a name a package can have.
+listed_files() { # <SHA256SUMS>
+  local line
+  while IFS= read -r line; do
+    [[ $line =~ ^[0-9a-f]{64}\ \ ($PACKAGE_NAME)$ ]] || return 1
+    say "${BASH_REMATCH[1]}"
+  done < "$1"
+}
+
+# Refuses a package that holds anything but ordinary files and their folders, under names a package can have and that
+# SHA256SUMS lists, and finds damage, for example from copying. Run before administrator rights are used, and before
+# anything of it runs as root. $1 is the folder of an unpacked package.
 verify_package() {
-  (cd "$1" && sha256sum --check --strict --quiet SHA256SUMS) > /dev/null 2>&1 ||
-    fail 'This package is damaged or not complete. Copy it to the server again, unpack it, and try once more. Nothing was changed.'
+  local names name
+  [ -f "$1/SHA256SUMS" ] && [ ! -L "$1/SHA256SUMS" ] || damaged_package
+  names=$(listed_files "$1/SHA256SUMS") || odd_package
+  [ -z "$(sort <<< "$names" | uniq -d)" ] || odd_package
+  [ -z "$(find "$1" -mindepth 1 ! -type f ! -type d -print -quit)" ] || odd_package
+  # Everything there, folders included, has to be listed, or be the folder of something listed.
+  [ -z "$(comm -13 <({ printf '%s\n' "$names" SHA256SUMS; sed -n 's|/[^/]*$||p' <<< "$names"; } | sort -u) \
+    <(find "$1" -mindepth 1 -printf '%P\n' | sort))" ] || odd_package
+  for name in $NEEDED_FILES; do grep -qxF "$name" <<< "$names" || damaged_package; done
+  (cd "$1" && sha256sum --check --strict --quiet SHA256SUMS) > /dev/null 2>&1 || damaged_package
+  # It becomes the name of a folder.
+  [[ $(< "$1/VERSION") =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || odd_package
 }
 
 # Succeeds once SidePiper answers with its own access key. The key is never printed, and goes only to the service itself:

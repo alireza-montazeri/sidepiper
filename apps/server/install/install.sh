@@ -159,7 +159,9 @@ install_build() {
   local build folder file is_first=no
   umask 022
   [ -L "$PROGRAM_DIR/current" ] || is_first=yes
-  build="$(cat "$HERE/VERSION")-$(sha256sum "$HERE/SHA256SUMS" | cut -c 1-8)"
+  build=$(build_of "$HERE")
+  # The package was checked, but the owner can change it since.
+  [[ $build =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{8}$ ]] || odd_package
   folder=$PROGRAM_DIR/$build
 
   if is_running "$build"; then
@@ -167,8 +169,14 @@ install_build() {
   else
     mkdir -p "$PROGRAM_DIR"
     rm -rf -- "$folder.new" "$folder.old"
-    while read -r _ file; do install -D -m 0644 "$HERE/$file" "$folder.new/$file"; done < "$HERE/SHA256SUMS"
-    install -m 0644 "$HERE/SHA256SUMS" "$folder.new"
+    mkdir "$folder.new"
+    # The owner can change the package while this runs. So nothing is read through a link or from what isn't a file, and
+    # the copy, which only root can change, is checked again before it is used.
+    copy_in SHA256SUMS "$folder.new"
+    listed_files "$folder.new/SHA256SUMS" > /dev/null || { rm -rf -- "$folder.new" && odd_package; }
+    while read -r file; do copy_in "$file" "$folder.new"; done < <(listed_files "$folder.new/SHA256SUMS")
+    (verify_package "$folder.new") || { rm -rf -- "$folder.new" && exit 1; }
+    [ "$(build_of "$folder.new")" = "$build" ] || { rm -rf -- "$folder.new" && odd_package; }
     chmod 0755 "$folder.new/sidepiper"
     # The same build again, for example with another port. Replaced as a whole, in case it was damaged.
     if [ -d "$folder" ]; then mv -T "$folder" "$folder.old"; fi
@@ -182,6 +190,14 @@ install_build() {
   if [ "$is_first" = no ]; then return; fi
   say "What is left is an https:// address. Part 5 of the guide says how: less $PROGRAM_DIR/current/GUIDE.md"
   say 'VS Code asks for that address and the access key. To see the key: sidepiper key'
+}
+
+# Named after its content too, because two builds of the same version can differ while nothing is published.
+build_of() { say "$(< "$1/VERSION")-$(sha256sum "$1/SHA256SUMS" | cut -c 1-8)"; }
+
+copy_in() { # <name in the package> <folder>
+  mkdir -p "$(dirname "$2/$1")"
+  dd if="$HERE/$1" of="$2/$1" iflag=nofollow,nonblock status=none 2> /dev/null || { rm -rf -- "$2" && odd_package; }
 }
 
 is_running() { # <build>, exactly as it would be installed now
