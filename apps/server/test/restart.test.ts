@@ -3,7 +3,7 @@ import { captureOutput } from './support/captureOutput';
 import { startChat, type Chat } from './support/startChat';
 
 const CODE = { mode: 'code', env: { system: 'linux' } };
-const RESTARTED = { kind: 'error', text: 'The server restarted. Send your message again.' };
+const RESTARTED = { kind: 'error', text: 'The server restarted. Send your message again.', actor: 'user', cause: 'restarted' };
 
 const RESTARTS: [string, (chat: Chat) => Promise<Chat>][] = [
   ['stopped properly', (chat) => chat.restart()],

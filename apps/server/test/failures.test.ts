@@ -26,7 +26,7 @@ test('a crash keeps what was written, ends only that request, and Claude is told
   expect(history).toEqual([
     { kind: 'user', text: 'Count' },
     { kind: 'assistant', text: 'One two ' },
-    { kind: 'error', text: expect.stringMatching(/Claude stopped unexpectedly.*send your message again/is) as string },
+    { kind: 'error', text: expect.stringMatching(/Claude stopped unexpectedly.*send your message again/is) as string, actor: 'user', cause: 'claudeEnded' },
   ]);
   expect(JSON.stringify([history, client.heard(id)]), 'nothing from inside Claude').not.toMatch(/CRASH OUTPUT|exit|code/i);
   expect((await client.load(other)).history.at(-1)).toEqual({ kind: 'assistant', text: 'Fine here' });
@@ -37,7 +37,7 @@ test('a crash keeps what was written, ends only that request, and Claude is told
   expect((await claude.asked()).at(-1)?.known.at(-1)).toMatch(/cut off.*One two \n\nGo on$/s);
 });
 
-test("Claude's own error is shown as it is, once, and the conversation goes on", async () => {
+test("Claude's own error is kept apart from SidePiper's words, once, and the conversation goes on", async () => {
   const { claude, client, imitate } = await startChat({ reply: [{ write: 'One ' }, 'retry', { error: 'API Error: 529 Overloaded.' }] });
   const id = await client.start();
   await client.say(id, 'Count');
@@ -48,7 +48,7 @@ test("Claude's own error is shown as it is, once, and the conversation goes on",
   expect(history).toEqual([
     { kind: 'user', text: 'Count' },
     { kind: 'assistant', text: 'One ' },
-    { kind: 'error', text: 'API Error: 529 Overloaded.' },
+    { kind: 'error', text: expect.stringMatching(/send your message again/i) as string, actor: 'user', cause: 'other', said: 'API Error: 529 Overloaded.' },
   ]);
 
   await imitate({});
@@ -72,7 +72,7 @@ test.each([
   expect((await client.load(id)).history).toEqual([
     { kind: 'user', text: 'Count' },
     { kind: 'assistant', text: 'One ' },
-    { kind: 'error', text: expect.stringMatching(/couldn't understand.*send your message again/is) as string },
+    { kind: 'error', text: expect.stringMatching(/couldn't understand.*send your message again/is) as string, actor: 'user', cause: 'unreadable' },
   ]);
   // It might go on working otherwise.
   await until(async () => (await runningClaudes(claude)) === 0);
@@ -92,7 +92,7 @@ test('a request fails if Claude prints a line that is longer than any real one a
   expect((await client.load(id)).history).toEqual([
     { kind: 'user', text: 'Count' },
     { kind: 'assistant', text: 'One ' },
-    { kind: 'error', text: expect.stringMatching(/couldn't understand.*send your message again/is) as string },
+    { kind: 'error', text: expect.stringMatching(/couldn't understand.*send your message again/is) as string, actor: 'user', cause: 'unreadable' },
   ]);
 });
 
@@ -104,7 +104,7 @@ test('a server without Claude Code says so, and keeps running', async () => {
 
   expect((await client.load(id)).history).toEqual([
     { kind: 'user', text: 'Hi' },
-    { kind: 'error', text: expect.stringMatching(/Claude Code.*isn't installed.*then send your message again/is) as string },
+    { kind: 'error', text: expect.stringMatching(/Claude Code.*isn't installed.*then send your message again/is) as string, actor: 'owner', cause: 'claudeMissing' },
   ]);
 });
 
@@ -118,7 +118,7 @@ test('a server that cannot start Claude says so, and keeps running', async () =>
 
   expect((await client.load(id)).history).toEqual([
     { kind: 'user', text: 'Hi' },
-    { kind: 'error', text: expect.stringMatching(/couldn't start Claude.*then send your message again/is) as string },
+    { kind: 'error', text: expect.stringMatching(/couldn't start Claude.*then send your message again/is) as string, actor: 'owner', cause: 'claudeNotStarted' },
   ]);
 });
 
@@ -139,7 +139,7 @@ test.each([
   expect([...history, partial]).toEqual([
     { kind: 'user', text: 'Count' },
     ...(keepsText ? [{ kind: 'assistant', text: 'One two ' }] : []),
-    { kind: 'error', text: 'The server restarted. Send your message again.' },
+    { kind: 'error', text: 'The server restarted. Send your message again.', actor: 'user', cause: 'restarted' },
     '',
   ]);
   await imitate({});
@@ -173,6 +173,9 @@ test('whatever happens, the server prints neither what was said nor the key', as
   const id = await client.start();
   const failures: Conversation[] = [
     { reply: [{ write: said }, { error: said }] },
+    { reply: [{ write: said }, { error: said, mark: 'authentication_failed' }] },
+    { reply: [{ write: said }, { fail: 'busy' }] },
+    { reply: [{ write: said }, { fail: 'usageLimit' }] },
     { reply: [{ write: said }, { print: said }] },
     { start: 'crashesAfterSaving' },
     { tools: [said] },

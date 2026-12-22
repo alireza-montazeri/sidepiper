@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Attached, HistoryItem, PictureAnswer, ProjectEnvironment, ProjectId, ServerEvent, ToolCallEvent, ToolName } from '@sidepiper/protocol';
+import type { Attached, ErrorItem, HistoryItem, PictureAnswer, ProjectEnvironment, ProjectId, ServerEvent, ToolCallEvent, ToolName } from '@sidepiper/protocol';
 import type { ClaudeOutput } from '../claude/claudeOutput';
 import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
@@ -42,6 +42,12 @@ interface Request {
   hasTriedBoth: boolean;
   /** Told once it has ended. The user asked to stop it if somebody is waiting here. */
   readonly waiting: (() => void)[];
+  /** Claude uses an API key, rather than a sign-in. Known once it is ready. */
+  usesKey: boolean;
+  /** Claude Code's mark on Anthropic's last answer, if that was a failure. */
+  mark: string | undefined;
+  /** When a plan's usage limit resets, if Claude Code said that it was reached. */
+  resetsAt: number | undefined;
 }
 
 /** In the conversation's folder, so that deleting it removes them too. */
@@ -87,7 +93,7 @@ export class Session {
     this.#publish = options.publish;
     this.#env = options.saved.env;
     // The server stopped in the middle of a reply, and Claude stopped with it.
-    if (this.isWorking) this.record.endRequest('failed', { kind: 'error', text: RESTARTED });
+    if (this.isWorking) this.record.endRequest('failed', RESTARTED);
   }
 
   get isWorking(): boolean {
@@ -97,7 +103,7 @@ export class Session {
   send(message: Message, model = this.record.summary.model): void {
     clearTimeout(this.#idleTimer);
     if (model !== this.record.summary.model) this.#dismiss();
-    const request = { message, isReady: false, hasTriedBoth: false, waiting: [] };
+    const request: Request = { message, isReady: false, hasTriedBoth: false, waiting: [], usesKey: false, mark: undefined, resetsAt: undefined };
     this.#request = request;
     this.record.beginRequest(message.text, this.#keep(message.files), model);
     if (this.#claude) this.#claude.send(message, this.record.lostText);
@@ -339,9 +345,9 @@ export class Session {
     this.#end('stopped', { kind: 'note', text: STOPPED });
   }
 
-  #fail(problem: string): void {
+  #fail(problem: ErrorItem): void {
     this.#kill();
-    this.#end('failed', { kind: 'error', text: problem });
+    this.#end('failed', problem);
   }
 
   #onLost(how: ClaudeEnding['how'], reason: string): void {
@@ -362,6 +368,7 @@ export class Session {
     switch (output.type) {
       case 'ready': {
         request.isReady = true;
+        request.usesKey = output.usesKey;
         const { missing, unexpected } = compareTools(this.record.summary.mode, output.tools);
         if (unexpected.length > 0) this.#fail(unexpectedTools(unexpected));
         else if (missing.length > 0) {
@@ -394,7 +401,17 @@ export class Session {
         }
         if (this.record.knownToClaude === 'no') this.record.knownToClaude = 'likely';
         if (request.waiting.length > 0) this.#endStopped();
-        else this.#end('failed', { kind: 'error', text: inPlainWords(output.text, this.record.summary.model) });
+        else {
+          const { mark, usesKey, resetsAt } = request;
+          const { text: said, reason } = output;
+          this.#end('failed', inPlainWords({ said, mark, reason, usesKey, resetsAt, model: this.record.summary.model }));
+        }
+        break;
+      case 'failure':
+        request.mark = output.mark;
+        break;
+      case 'limit':
+        request.resetsAt = output.resetsAt;
         break;
       case 'unreadable':
         this.#fail(UNREADABLE);

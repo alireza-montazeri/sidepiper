@@ -139,7 +139,7 @@ test('a Claude with more tools than web search is stopped before it answers', as
 
   const { session, history } = await client.load(id);
   expect(session.lastRequest).toBe('failed');
-  expect(history).toEqual([{ kind: 'user', text: 'Hi' }, { kind: 'error', text: expect.stringMatching(/tools.*Bash.*whoever set up the server/is) as string }]);
+  expect(history).toEqual([{ kind: 'user', text: 'Hi' }, { kind: 'error', text: expect.stringMatching(/tools.*Bash.*whoever set up the server/is) as string, actor: 'owner', cause: 'unexpectedTools' }]);
   await until(async () => (await runningClaudes(claude)) === 0);
   expect(await claude.asked()).toEqual([]);
 });

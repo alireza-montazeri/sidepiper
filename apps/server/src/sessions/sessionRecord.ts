@@ -154,7 +154,8 @@ export class SessionRecord {
       if (item.kind === 'step' && item.status === 'running') changes.push(this.#replace(index, { ...item, status: 'stopped', interrupted: true }));
     }
     if (lastItem) changes.push(this.#add(lastItem));
-    this.#commit(...changes, this.#change({ status: 'idle', lastRequest: how }));
+    const failure = how === 'failed' && lastItem?.kind === 'error' ? { problem: lastItem.text } : {};
+    this.#commit(...changes, this.#change({ status: 'idle', lastRequest: how, ...failure }));
   }
 
   /** Throws if the file can't be deleted, because the conversation would be back after a restart. */
@@ -185,8 +186,11 @@ export class SessionRecord {
     return { type: 'item', index, item };
   }
 
-  #change(details: Partial<SessionSummary>): Change {
-    this.#saved.session = { ...this.summary, ...details, updated: Date.now() };
+  /** Only the end of a request says how it failed, so every other change leaves that out. */
+  #change({ problem, ...details }: Partial<SessionSummary>): Change {
+    const session: SessionSummary = { ...this.summary, ...details, updated: Date.now() };
+    delete session.problem;
+    this.#saved.session = problem === undefined ? session : { ...session, problem };
     return { type: 'session', session: this.summary };
   }
 

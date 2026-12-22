@@ -5,7 +5,7 @@ import { never } from '../../../server/test/support/toolServer';
 import { MARK, nodeRuns, PROGRAMS, stillRunning, timesRun, untilStarted } from './support/programs';
 import { openServerAndFolder } from './support/window';
 
-const RESTARTED = { kind: 'error', text: 'The server restarted. Send your message again.' };
+const RESTARTED = { kind: 'error', text: 'The server restarted. Send your message again.', actor: 'user', cause: 'restarted' };
 
 test.each(['restart', 'restartAfterCrash'] as const)('after a %s of the server while a question waits, the question is gone, and a late yes changes nothing', async (how) => {
   const command = nodeRuns('mark.cjs');

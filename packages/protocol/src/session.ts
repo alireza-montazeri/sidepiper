@@ -22,6 +22,8 @@ export const SessionSummarySchema = z.object({
   model: z.string(),
   status: z.enum(['idle', 'working']),
   lastRequest: LastRequestSchema,
+  /** SidePiper's words for how the last request failed, if it did. Missing from a server from before Task 13. */
+  problem: z.string().optional(),
   /** Milliseconds since 1970, like the next one. */
   created: z.int(),
   /** When the last request started or ended. */
@@ -43,6 +45,34 @@ export const StepStatusSchema = z.enum(['running', 'done', 'failed', 'stopped'])
 /** What a step did to a file, or that the user said no to it. */
 export const StepOutcomeSchema = z.enum(['created', 'changed', 'deleted', 'declined']);
 
+/** Who has to do something about a problem: the user, whoever set up the server, or nobody, because it passes by itself. */
+export const ActorSchema = z.enum(['user', 'owner', 'nobody']);
+
+/** What made a request fail. Only a name, so that the report for support can say it without anything that was said. */
+export const CauseSchema = z.enum([
+  // Claude Code's own failures, read from its marks.
+  'signedOut',
+  'keyRefused',
+  'noCredit',
+  'usageLimit',
+  'rateLimit',
+  'busy',
+  'tooLong',
+  'cutOff',
+  'refusedModel',
+  'refusedPicture',
+  'gaveUp',
+  'other',
+  // SidePiper's own.
+  'claudeMissing',
+  'claudeNotStarted',
+  'claudeEnded',
+  'unreadable',
+  'restarted',
+  'unexpectedTools',
+  'missingTools',
+]);
+
 /** One entry in a conversation, in the order the user saw them. */
 export const HistoryItemSchema = z.discriminatedUnion('kind', [
   /** Files are listed in the order Claude got them, before the text. */
@@ -51,7 +81,21 @@ export const HistoryItemSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('assistant'), text: z.string() }),
   // Something SidePiper has to say, such as "Stopped.".
   z.object({ kind: z.literal('note'), text: z.string() }),
-  z.object({ kind: z.literal('error'), text: z.string() }),
+  /**
+   * A request that failed. Everything but the text is new in Task 13, so it is missing in conversations saved before. A
+   * value that a newer server adds is left out rather than refuse the whole conversation.
+   */
+  z.object({
+    kind: z.literal('error'),
+    /** SidePiper's own words: what happened, then what to do next. All that a server or extension from before has. */
+    text: z.string(),
+    actor: ActorSchema.optional().catch(undefined),
+    cause: CauseSchema.optional().catch(undefined),
+    /** Claude Code's own words, which can mean little to the user. Shown only when asked for, and never logged. */
+    said: z.string().optional(),
+    /** When a usage limit resets, in milliseconds since 1970. */
+    resetsAt: z.int().optional().catch(undefined),
+  }),
   /**
    * One use of a tool on the project, such as reading a file. Changes in place as it goes. Never holds what the tool
    * found or wrote, only what it was used on: a path, or the text it searched for.
@@ -128,6 +172,9 @@ export type StepOutcome = z.infer<typeof StepOutcomeSchema>;
 export type LastRequest = z.infer<typeof LastRequestSchema>;
 export type SessionSummary = z.infer<typeof SessionSummarySchema>;
 export type HistoryItem = z.infer<typeof HistoryItemSchema>;
+export type ErrorItem = Extract<HistoryItem, { kind: 'error' }>;
+export type Actor = z.infer<typeof ActorSchema>;
+export type Cause = z.infer<typeof CauseSchema>;
 export type StartSession = z.infer<typeof StartSessionSchema>;
 export type SendMessage = z.infer<typeof SendMessageSchema>;
 export type PictureType = z.infer<typeof PictureTypeSchema>;
