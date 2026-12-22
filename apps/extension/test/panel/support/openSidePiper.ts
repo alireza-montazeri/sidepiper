@@ -161,6 +161,8 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
       });
     },
     showChange: (change) => views.push(change),
+    showWaiting: () => undefined,
+    tellWaiting: () => undefined,
   });
   fakeVsCode.deliver = (message) => {
     soon(() => {

@@ -1,5 +1,5 @@
 import type { HistoryItem, SessionMode } from '@sidepiper/protocol';
-import { useDeferredValue, useId, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useRef, useState } from 'react';
 import * as z from 'zod';
 import type { DraftView, PanelState } from '../../src/panel/messages';
 import { announcementOf, ApprovalCard } from '../code/ApprovalCard';
@@ -61,6 +61,7 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
     setListOpen(open);
     saveDraft(`${mode}.list`, open);
   };
+  useSeeing(mode === 'code' && isShown && !isListOpen && approval ? approval.id : null);
   const items = conversation && entries?.conversationId === conversation.id ? entries.items : null;
   const { from, drawEarlier } = useDrawn(`${mode}.drawn`, conversation && items ? { conversationId: conversation.id, items } : null);
   const writing = items ? (conversation?.partial ?? '') : '';
@@ -185,6 +186,22 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
         <Composer key={(draft ?? NO_DRAFT).key} mode={mode} chat={chat} draft={draft ?? NO_DRAFT} isConnected={connection.status === 'connected'} onSend={follow} />
       </div>
     </div>
+  );
+}
+
+/** Tells the extension which question's card is on screen, so that VS Code tells the user about any other (D-87). */
+function useSeeing(id: string | null) {
+  const told = useRef<string | null>(null);
+  useEffect(() => {
+    if (told.current === id) return;
+    told.current = id;
+    tell({ type: 'seeing', approvalId: id });
+  }, [id]);
+  useEffect(
+    () => () => {
+      if (told.current !== null) tell({ type: 'seeing', approvalId: null });
+    },
+    [],
   );
 }
 

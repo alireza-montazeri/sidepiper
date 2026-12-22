@@ -6,21 +6,33 @@ export interface PanelViewOptions {
   readonly extensionUri: vscode.Uri;
   /** Unchecked: whatever the panel sent. */
   readonly onMessage: (message: unknown) => void;
+  /** The panel is hidden or gone, and shows nothing. */
+  readonly onHidden: () => void;
 }
 
 /** The side panel as VS Code sees it. */
 export class PanelView implements vscode.WebviewViewProvider {
   readonly #options: PanelViewOptions;
   #webview: vscode.Webview | undefined;
+  #view: vscode.WebviewView | undefined;
+  #waiting = 0;
 
   constructor(options: PanelViewOptions) {
     this.#options = options;
   }
 
-  resolveWebviewView({ webview, onDidDispose }: vscode.WebviewView): void {
+  resolveWebviewView(view: vscode.WebviewView): void {
+    const { webview, onDidDispose, onDidChangeVisibility } = view;
     this.#webview = webview;
+    this.#view = view;
+    this.setWaiting(this.#waiting);
     onDidDispose(() => {
       if (this.#webview === webview) this.#webview = undefined;
+      if (this.#view === view) this.#view = undefined;
+      this.#options.onHidden();
+    });
+    onDidChangeVisibility(() => {
+      if (!view.visible) this.#options.onHidden();
     });
     webview.onDidReceiveMessage((message: unknown) => {
       this.#options.onMessage(message);
@@ -30,6 +42,16 @@ export class PanelView implements vscode.WebviewViewProvider {
     // Left out, localResourceRoots would let the panel read the open project.
     webview.options = { enableScripts: true, localResourceRoots: [folder] };
     webview.html = page(webview, folder);
+  }
+
+  /**
+   * The number on SidePiper's icon, which stays until each question is answered (D-87). VS Code can show it only once the
+   * panel has been opened since it started.
+   */
+  setWaiting(count: number): void {
+    this.#waiting = count;
+    if (!this.#view) return;
+    this.#view.badge = count === 0 ? undefined : { value: count, tooltip: count === 1 ? 'Claude is waiting for your answer' : `${String(count)} questions wait for your answer` };
   }
 
   /** Lost while the panel is hidden. It asks for everything when it is shown again. */

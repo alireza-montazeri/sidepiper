@@ -1,7 +1,7 @@
-import type { Work } from './panel/messages';
+import type { Approval, Work } from './panel/messages';
 import { visible } from './text/visible';
 import { names } from './workspace/answer';
-import type { Approvals } from './workspace/approvals';
+import type { Approvals, OpenQuestion } from './workspace/approvals';
 import type { Changes, UndoReview } from './workspace/changes';
 
 /** A change to look at in VS Code's before-and-after view. Null stands for no file. */
@@ -31,6 +31,13 @@ export interface ChangesControlOptions {
   readonly choose: (question: Choice) => Promise<string | null>;
   readonly showChange: (change: ShownChange) => void;
   readonly onChange: () => void;
+}
+
+/** Only what the card shows. */
+function approvalOf(question: OpenQuestion): Approval {
+  const { id, kind } = question;
+  if (kind === 'run' || kind === 'start') return { id, kind, command: question.command, seconds: kind === 'run' ? question.seconds : null };
+  return { id, kind, path: question.path, why: question.why, lines: question.lines };
 }
 
 const UNDO_ALL = 'Undo all';
@@ -63,8 +70,7 @@ export class ChangesControl {
     const result = this.#result?.conversation === shown ? (this.#result?.text ?? null) : null;
     const isEmpty = files.length === 0 && !isDamaged && result === null;
     return {
-      // The card for a command comes with the panel's part of it.
-      approval: question && 'path' in question ? { id: question.id, path: question.path, kind: question.kind, why: question.why, lines: question.lines } : null,
+      approval: question && approvalOf(question),
       modified: shown === undefined || isEmpty ? null : { conversationId: shown, isGone: conversation === null, files, isDamaged, result, isBusy: this.#isUndoing || isBusy(shown) },
       asking: approvals.conversations,
     };

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ComputerSystem, ProjectId, SessionMode } from '@sidepiper/protocol';
 import { ChatControl, type ConversationKind, type ConversationMemory } from './chat/chatControl';
 import type { Kept, SavedDrafts } from './chat/drafts';
@@ -43,7 +44,14 @@ export interface SidePiperOptions {
   readonly confirm: (question: Question) => Promise<boolean>;
   readonly choose: ChangesControlOptions['choose'];
   readonly showChange: ChangesControlOptions['showChange'];
+  /** The number on SidePiper's icon: how many questions wait for the user. */
+  readonly showWaiting: (count: number) => void;
+  /** A message from VS Code that a question waits in this conversation, because its card isn't on screen. */
+  readonly tellWaiting: (conversation: string) => void;
 }
+
+/** The panel says within moments whether it shows a new question. Only then does VS Code tell the user about it. */
+const NOTICE_AFTER_MS = 1_000;
 
 export interface Question {
   readonly message: string;
@@ -70,6 +78,12 @@ export class SidePiper {
   readonly #tools: ToolCallControl;
   readonly #changes: ChangesControl;
   #isStatePending = false;
+  /** The question whose card the panel shows. */
+  #seeing: string | null = null;
+  /** Questions that VS Code was asked to tell about, if need be. */
+  readonly #noticed = new Map<string, ReturnType<typeof setTimeout>>();
+  #waiting = 0;
+  #reveal: string | null = null;
 
   constructor(options: SidePiperOptions) {
     this.#options = options;
@@ -172,8 +186,22 @@ export class SidePiper {
     await this.#control.disconnect();
   }
 
+  /** The panel is hidden or gone, so it shows no card. */
+  panelHidden(): void {
+    this.#seeing = null;
+  }
+
+  /** Opens the conversation in which a question waits, or waited: a message clicked late still leads there. */
+  reveal(conversation: string): void {
+    this.#changes.goOn();
+    this.#tabs.code.control.openListed(conversation);
+    this.#reveal = randomUUID();
+    this.#showState();
+  }
+
   /** Settles once every command and app that SidePiper started has ended. */
   close(): Promise<void> {
+    for (const timer of this.#noticed.values()) clearTimeout(timer);
     this.#control.close();
     for (const { control } of this.#allTabs) control.close();
     return this.#tools.dispose();
@@ -233,6 +261,9 @@ export class SidePiper {
         break;
       case 'answerApproval':
         this.#changes.answer(data.id, data.isAllowed, data.forConversation === true);
+        break;
+      case 'seeing':
+        this.#seeing = data.approvalId;
         break;
       case 'viewApproval':
         this.#changes.showApproval(data.id);
@@ -310,7 +341,30 @@ export class SidePiper {
       chat: this.#tabs.chat.control.view,
       code: code.view,
       work: this.#changes.view(conversation?.id ?? null, gone),
+      reveal: this.#reveal,
     };
+  }
+
+  /** Keeps the number on the icon right, and has VS Code tell about a question that the panel doesn't show. */
+  #checkWaiting(): void {
+    const approvals = this.#tools.approvals;
+    const open = approvals.conversations.flatMap((conversation) => approvals.of(conversation) ?? []);
+    if (open.length !== this.#waiting) {
+      this.#waiting = open.length;
+      this.#options.showWaiting(open.length);
+    }
+    for (const [id, timer] of this.#noticed) {
+      if (open.some((question) => question.id === id)) continue;
+      clearTimeout(timer);
+      this.#noticed.delete(id);
+    }
+    for (const { id, conversation } of open) {
+      if (this.#noticed.has(id)) continue;
+      const timer = setTimeout(() => {
+        if (approvals.find(id) !== null && this.#seeing !== id) this.#options.tellWaiting(conversation);
+      }, NOTICE_AFTER_MS);
+      this.#noticed.set(id, timer);
+    }
   }
 
   /** A burst of changes, as when a load catches up, goes to the panel once. */
@@ -324,6 +378,7 @@ export class SidePiper {
   }
 
   #post(): void {
+    this.#checkWaiting();
     this.#options.post({ type: 'state', state: this.#state(), changes: { chat: takeChanges(this.#tabs.chat), code: takeChanges(this.#tabs.code) } });
   }
 }

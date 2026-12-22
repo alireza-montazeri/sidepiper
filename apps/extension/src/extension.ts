@@ -19,6 +19,7 @@ export function activate(context: vscode.ExtensionContext): void {
     extensionUri: context.extensionUri,
     // Until SidePiper has started, the panel shows that it is starting.
     onMessage: (message) => running?.receive(message),
+    onHidden: () => running?.panelHidden(),
   });
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('sidepiper.panel', panel),
@@ -75,6 +76,16 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     },
     confirm: async ({ message, detail, action }) => (await vscode.window.showWarningMessage(message, { modal: true, detail }, action)) === action,
     choose: async ({ message, detail, actions }) => (await vscode.window.showWarningMessage(message, { modal: true, detail }, ...actions)) ?? null,
+    showWaiting: (count) => {
+      panel.setWaiting(count);
+    },
+    tellWaiting: (conversation) => {
+      void vscode.window.showInformationMessage('Claude is waiting for your answer in SidePiper.', 'Show').then((choice) => {
+        if (choice !== 'Show') return;
+        sidePiper.reveal(conversation);
+        void vscode.commands.executeCommand('sidepiper.panel.focus');
+      });
+    },
     showChange: (change) => {
       changeView.show(change).catch(() => {
         void vscode.window.showErrorMessage("VS Code couldn't show this change. Open the file itself to look at it.");

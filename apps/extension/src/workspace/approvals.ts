@@ -51,12 +51,10 @@ export class Approvals {
     }
   }
 
-  /** Does nothing if the question is no longer there. Only a command can be allowed for the rest of the conversation. */
+  /** Does nothing if the question is no longer there. Only a command remembers an answer for the rest of the conversation. */
   answer(id: string, decision: Decision): void {
     const question = this.find(id);
-    if (!question) return;
-    const isCommand = question.kind === 'run' || question.kind === 'start';
-    this.#close(question.conversation, decision === 'forConversation' && !isCommand ? true : decision);
+    if (question) this.#close(question.conversation, decision);
   }
 
   withdraw(conversation: string): void {

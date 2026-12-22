@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { announcementOf, ApprovalCard } from '../../panel/code/ApprovalCard';
-import type { Approval } from '../../src/panel/messages';
+import type { Approval, FileApproval } from '../../src/panel/messages';
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -14,7 +14,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const DELETE: Approval = { id: 'one', path: 'src/index.html', kind: 'delete', why: 'delete', lines: { added: 0, removed: 12 } };
+const DELETE: FileApproval = { id: 'one', path: 'src/index.html', kind: 'delete', why: 'delete', lines: { added: 0, removed: 12 } };
 
 /** Shows a card for long enough to be read. */
 function show(approval: Approval) {
@@ -26,7 +26,7 @@ function show(approval: Approval) {
 const card = () => screen.getByRole('region');
 const button = (name: string) => within(card()).getByRole('button', { name });
 
-test.each<[string, Partial<Approval>, RegExp[]]>([
+test.each<[string, Partial<FileApproval>, RegExp[]]>([
   ['a file to delete', {}, [/^Claude wants to delete a file/, /12 lines/, /always asks before.*delete.*can undo/is]],
   ['a new file that can make something run', { kind: 'create', why: 'runs', path: '.vscode/tasks.json', lines: { added: 3, removed: 0 } }, [/^Claude wants to create a file/, /3 lines/, /can make.*run something.*by itself.*look at the change/is]],
   ['a change while the setting is on', { kind: 'change', why: 'setting', lines: { added: 1, removed: 2 } }, [/^Claude wants to change a file/, /1 line added, 2 lines removed/, /chose to be asked before every change/i]],
@@ -90,4 +90,73 @@ test('says so when it goes while the keyboard is on it, so that the keyboard can
   unmount();
 
   expect(onGone).toHaveBeenCalledOnce();
+});
+
+const RUN: Approval = { id: 'two', kind: 'run', command: 'npm test', seconds: 180 };
+const START: Approval = { id: 'three', kind: 'start', command: 'npm run dev', seconds: null };
+
+/** The command as the card shows it, with the words a screen reader hears for spaces that would otherwise not show. */
+const shownCommand = () => within(card()).getByText((_, element) => element?.tagName === 'BDO');
+
+test.each<[string, Approval, RegExp[]]>([
+  ['a command', RUN, [/^Claude wants to run a command/, /until it finishes, for at most 3 minutes/]],
+  ['a command with a long time limit', { ...RUN, seconds: 900 }, [/for at most 15 minutes/]],
+  ['a command with a short one', { ...RUN, seconds: 45 }, [/for at most 45 seconds/]],
+  ['an app', START, [/^Claude wants to start an app/, /keeps running after Claude's answer, until you or Claude stop it, or VS Code closes/]],
+])('says in plain words what %s does, what it can do, and that Undo doesn\'t cover it, with the choices after the command', (_, approval, said) => {
+  show(approval);
+
+  for (const words of said) expect(card().textContent).toMatch(words);
+  expect(card().textContent).toMatch(/can change anything in your project and on your computer, also by running files that Claude just wrote.*Undo doesn't cover it/s);
+  expect(card().textContent).toMatch(/for this conversation.*exactly this.*again without asking.*until VS Code closes/is);
+  expect(within(card()).getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['Allow once', 'Allow for this conversation', "Don't allow"]);
+  expect(shownCommand().compareDocumentPosition(button('Allow once')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('a command of the greatest length is there in full, left to right as it runs, with nothing cut or hidden', () => {
+  const command = `echo ${'a'.repeat(998)} ${'שלום '.repeat(199)}x`;
+  expect(command).toHaveLength(2_000);
+  show({ ...RUN, command });
+
+  expect(shownCommand().textContent).toBe(command);
+  expect(shownCommand().getAttribute('dir')).toBe('ltr');
+  expect(shownCommand().closest('.command')).not.toBeNull();
+});
+
+test('quotes and characters that mean something in a web page show as they are', () => {
+  const command = `echo "<script>alert('&amp;')</script>" > index.html && type index.html`;
+  show({ ...RUN, command });
+
+  expect(shownCommand().textContent).toBe(command);
+  expect(card().querySelector('script')).toBeNull();
+});
+
+test('spaces that wouldn\'t show, several in a row or at either end, are marked, and a screen reader says how many', () => {
+  show({ ...RUN, command: ' echo a     b ' });
+
+  const marks = [...shownCommand().querySelectorAll('.spaces')];
+  expect(marks.map((mark) => mark.getAttribute('aria-hidden'))).toEqual(['true', 'true', 'true']);
+  expect(marks.map((mark) => mark.textContent)).toEqual(['␣', '␣␣␣␣␣', '␣']);
+  expect([...shownCommand().querySelectorAll('.visually-hidden')].map((words) => words.textContent)).toEqual(['1 space', '5 spaces', '1 space']);
+  expect(shownCommand().textContent.replace(/\d+ spaces?/g, '')).toBe('␣echo a␣␣␣␣␣b␣');
+});
+
+test('a command can be answered with the keyboard alone, and each answer goes out as it was meant', async () => {
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  for (const [presses, told] of [
+    [1, { isAllowed: true }],
+    [2, { isAllowed: true, forConversation: true }],
+    [3, { isAllowed: false }],
+  ] as const) {
+    show(RUN);
+    for (let press = 0; press < presses; press += 1) await user.tab();
+    await user.keyboard('{Enter}');
+    cleanup();
+    expect(fakeVsCode.told.at(-1)).toEqual({ type: 'answerApproval', id: 'two', ...told });
+  }
+});
+
+test('what a screen reader says when a command is asked about names the command as the card shows it, and the choices', () => {
+  expect(announcementOf(RUN)).toBe("Claude wants to run a command: npm test. Choose Allow once, Allow for this conversation or Don't allow, above the message box.");
+  expect(announcementOf(START)).toBe("Claude wants to start an app: npm run dev. Choose Allow once, Allow for this conversation or Don't allow, above the message box.");
 });
