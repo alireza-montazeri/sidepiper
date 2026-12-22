@@ -1,7 +1,7 @@
 import type { ServerEvent } from '@sidepiper/protocol';
 import { expect, onTestFinished } from 'vitest';
 import { until } from '../../../../../test/support/clock';
-import { Connection, type ConnectionState } from '../../../src/connection/connection';
+import { Connection, type ClaudeState, type ConnectionState } from '../../../src/connection/connection';
 import type { Problem } from '../../../src/connection/problems';
 
 /** Has the right form, but opens nothing. */
@@ -21,6 +21,8 @@ export interface TestConnection {
   readonly states: ConnectionState[];
   /** Every event so far, oldest first. */
   readonly events: ServerEvent[];
+  /** What the server said of Claude at each check, oldest first. */
+  readonly claudes: ClaudeState[];
   /** Waits until the connection is in this state now. */
   readonly reached: <Status extends ConnectionState['status']>(status: Status) => Promise<ConnectionState & { status: Status }>;
   /** Waits until this many events have arrived. */
@@ -40,6 +42,7 @@ export function connectTo(typed: Typed): TestConnection {
 export function prepareConnection({ address, key = SOME_KEY, keepTrying = false, whenReached }: Typed): TestConnection {
   const states: ConnectionState[] = [];
   const events: ServerEvent[] = [];
+  const claudes: ClaudeState[] = [];
   const connection = new Connection({
     address,
     key,
@@ -50,6 +53,7 @@ export function prepareConnection({ address, key = SOME_KEY, keepTrying = false,
       if (state.status === whenReached?.status) whenReached.act();
     },
     onEvent: (event) => events.push(event),
+    onClaude: (claude) => claudes.push(claude),
   });
   onTestFinished(() => {
     connection.close();
@@ -65,6 +69,7 @@ export function prepareConnection({ address, key = SOME_KEY, keepTrying = false,
     connection,
     states,
     events,
+    claudes,
     reached,
     heard: (count) => until(() => events.length >= count),
     async failure() {

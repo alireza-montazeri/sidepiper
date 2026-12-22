@@ -264,6 +264,9 @@ export class SidePiper {
       case 'tryAgain':
         this.#control.tryAgain();
         break;
+      case 'checkClaude':
+        this.#control.checkClaude();
+        break;
       case 'draft':
         this.#boxOf(data.mode).type(data.key, data.text);
         break;

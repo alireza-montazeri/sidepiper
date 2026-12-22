@@ -1,7 +1,7 @@
 import type { ProjectId, ServerEvent } from '@sidepiper/protocol';
-import { Connection, type ConnectionState, type Request } from './connection/connection';
+import { Connection, type ClaudeState, type ConnectionState, type Request } from './connection/connection';
 import { notConnected, ProblemError, type Problem } from './connection/problems';
-import type { ConnectionView, PanelState } from './panel/messages';
+import type { ClaudeView, ConnectionView, PanelState } from './panel/messages';
 
 /** An address with the key that was entered for it. They stay together, so a key never goes to another server. */
 export interface Credentials {
@@ -132,6 +132,10 @@ export class ConnectionControl {
     if (this.#current?.state.status === 'failed') this.#workWith(this.#current.credentials, this.#current);
   }
 
+  checkClaude(): void {
+    void this.#current?.connection.checkClaude();
+  }
+
   /** Forgets the key, here and in every other window. Throws if VS Code can't delete it, and then nothing changes. */
   async disconnect(): Promise<void> {
     // A key that is still being saved would come back after it was forgotten.
@@ -176,6 +180,9 @@ export class ConnectionControl {
       },
       onEvent: (event) => {
         if (link === this.#current) this.#options.onEvent?.(event);
+      },
+      onClaude: () => {
+        if (link === this.#current) this.#options.onChange();
       },
     });
     const credentials = { address: connection.server?.url ?? typed.address, key: typed.key.trim() };
@@ -226,10 +233,23 @@ function describe({ connection, state, isKeySaved }: Link): ConnectionView {
   const server = { name: connection.server.name, warnUnencrypted: connection.server.warnUnencrypted };
   switch (state.status) {
     case 'connected':
-      return { status: 'connected', server, isKeySaved };
+      return { status: 'connected', server, isKeySaved, claude: claudeView(connection.claude) };
     case 'failed':
       return { status: 'stopped', server, problem: state.problem };
     default:
       return { ...state, server };
+  }
+}
+
+/** Only what the panel shows. A check that failed is as good as one the server couldn't make. */
+function claudeView(claude: ClaudeState | null): ClaudeView {
+  switch (claude?.state) {
+    case 'notInstalled':
+    case 'signedOut':
+      return { state: claude.state };
+    case 'signedIn':
+      return { state: 'signedIn', billing: claude.billing };
+    default:
+      return { state: 'unknown' };
   }
 }

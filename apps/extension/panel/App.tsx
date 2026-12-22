@@ -1,7 +1,7 @@
 import { ConnectScreen } from './connect/ConnectScreen';
 import { usePanel } from './host';
-import { ConnectionNotice } from './status/ConnectionNotice';
 import { StatusHeader } from './status/StatusHeader';
+import { StatusNotice } from './status/StatusNotice';
 import { Tabs } from './tabs/Tabs';
 
 /** Draws what the extension says. Whatever has to survive hiding the panel is kept by the extension. */
@@ -19,7 +19,7 @@ export function App() {
         </main>
       ) : (
         <main>
-          <ConnectionNotice connection={connection} />
+          <StatusNotice connection={connection} />
           {/* While the connection is lost, the conversation so far stays readable. */}
           {connection.status !== 'notConnected' && <Tabs />}
         </main>

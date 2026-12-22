@@ -25,6 +25,7 @@ test.each([400, 404, 409, 413, 429])("a refusal (%i) reaches the user in the ser
     summary: 'Claude is still working on your last message.',
     nextStep: 'Wait for the reply, or stop it, then send this message again.',
     field: null,
+    actor: 'user',
   });
 });
 

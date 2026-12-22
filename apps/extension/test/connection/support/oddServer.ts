@@ -58,5 +58,5 @@ export const HEALTHY: Health = {
   version: '0.1.0',
   protocol: PROTOCOL_VERSION,
   models: ['haiku'],
-  claude: { state: 'signedOut', version: null },
+  claude: { state: 'signedIn', version: '2.1.351', billing: 'subscription' },
 };

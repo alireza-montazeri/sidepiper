@@ -14,6 +14,7 @@ const TOO_LONG: Problem = {
   summary: 'This message is too long.',
   nextStep: `The limit is ${MAX_TEXT_BYTES / 1024} KB of text, attached text files included. Shorten it, or send it in parts.`,
   field: null,
+  actor: 'user',
 };
 
 const LABELS = { send: 'Send', sending: 'Sending…', stop: 'Stop', stopping: 'Stopping…' };
@@ -78,7 +79,7 @@ export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerPro
     if (picked.length === 0) return;
     // The limits count the files attached before, which the extension may not have added yet.
     if (isPreparing) {
-      setRefusals([{ summary: 'SidePiper is still getting files ready.', nextStep: 'Attach these once it has finished.', field: null }]);
+      setRefusals([{ summary: 'SidePiper is still getting files ready.', nextStep: 'Attach these once it has finished.', field: null, actor: 'user' }]);
       return;
     }
     setProgress('Reading…');

@@ -272,7 +272,7 @@ function otherKind(bytes: Uint8Array, name: string): Problem | null {
 }
 
 function refusal(summary: string, nextStep: string): Problem {
-  return { summary, nextStep, field: null };
+  return { summary, nextStep, field: null, actor: 'user' };
 }
 
 /** "a, b and c". */

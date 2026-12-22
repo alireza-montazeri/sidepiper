@@ -140,7 +140,7 @@ test('attached text can be 500 KB in all, and a file past that is refused', asyn
 
   await user.upload(attachInput(), [file('big.txt', 'a'.repeat(MAX_TEXT_BYTES + 1))]);
   await until(() => alertText() !== '');
-  expect(alertText()).toContain('"big.txt" is too long to send. The limit is 500 KB of text for one message');
+  expect(alertText()).toContain('"big.txt" is too long to send. You can fix this yourself. The limit is 500 KB of text for one message');
   await user.upload(attachInput(), [file('most.txt', 'a'.repeat(MAX_TEXT_BYTES - 1))]);
   await until(() => attached().length === 1);
   await user.upload(attachInput(), [file('two-bytes.txt', 'é')]);
@@ -152,7 +152,7 @@ test('attached text can be 500 KB in all, and a file past that is refused', asyn
   expect(alertText()).not.toContain('two-bytes.txt');
   await user.upload(attachInput(), [file('two-bytes.txt', 'é')]);
   await until(() => alertText().includes('two-bytes.txt'));
-  expect(alertText()).toContain('"two-bytes.txt" would make this message too long. The limit is 500 KB of text');
+  expect(alertText()).toContain('"two-bytes.txt" would make this message too long. You can fix this yourself. The limit is 500 KB of text');
 });
 
 test('a message can carry 22 MB as sent, with pictures counted a third larger than their files', async () => {
@@ -161,13 +161,13 @@ test('a message can carry 22 MB as sent, with pictures counted a third larger th
 
   await user.upload(attachInput(), [file('huge.png', picture('png', 1000, 1000, { size: most + 1 }))]);
   await until(() => alertText() !== '');
-  expect(alertText()).toContain('"huge.png" is too big to send. The limit is 22 MB for one message, and pictures count a third more than their file size.');
+  expect(alertText()).toContain('"huge.png" is too big to send. You can fix this yourself. The limit is 22 MB for one message, and pictures count a third more than their file size.');
   await user.upload(attachInput(), [file('big.png', picture('png', 1000, 1000, { size: most }))]);
   await until(() => attached().length === 1);
   await user.upload(attachInput(), [file('note.txt', 'a')]);
 
   await until(() => alertText().includes('note.txt'));
-  expect(alertText()).toContain('"note.txt" would make this message too big to send. The limit is 22 MB for one message');
+  expect(alertText()).toContain('"note.txt" would make this message too big to send. You can fix this yourself. The limit is 22 MB for one message');
   expect(attached()).toEqual(['big.png']);
 }, 120_000);
 

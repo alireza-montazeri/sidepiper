@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { HistoryItem, ServerEvent, SessionHistory, SessionSummary, ToolCallEvent } from '@sidepiper/protocol';
+import type { ClaudeStatus, HistoryItem, ServerEvent, SessionHistory, SessionSummary, ToolCallEvent } from '@sidepiper/protocol';
 import { until } from '../../../../../test/support/clock';
 import { SOME_KEY } from '../../connection/support/connectTo';
 import { HEALTHY, startOddServer } from '../../connection/support/oddServer';
@@ -46,6 +46,10 @@ export interface ScriptedServer {
   answerLoad(conversation: ScriptedConversation): Promise<void>;
   /** Every request but health and events so far, oldest first. */
   readonly asked: HeldRequest[];
+  /** What health says of Claude from now on. */
+  claude: unknown;
+  /** How many times health was asked so far. */
+  readonly healthChecks: number;
 }
 
 /** The models in health, which the panel offers. */
@@ -53,6 +57,7 @@ export async function startScriptedServer({ models = HEALTHY.models }: { readonl
   const streams = new Set<ServerResponse>();
   const waiting: HeldRequest[] = [];
   const asked: HeldRequest[] = [];
+  let healthChecks = 0;
   const conversations = new Map<string, ScriptedConversation>();
 
   const hello = (): ServerEvent => ({
@@ -65,7 +70,8 @@ export async function startScriptedServer({ models = HEALTHY.models }: { readonl
   const { url } = await startOddServer((request, response) => {
     const address = new URL(request.url ?? '/', 'http://server');
     if (address.pathname === '/v1/health') {
-      response.writeHead(200).end(JSON.stringify({ ...HEALTHY, models }));
+      healthChecks += 1;
+      response.writeHead(200).end(JSON.stringify({ ...HEALTHY, models, claude: server.claude }));
     } else if (address.pathname === '/v1/events') {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       streams.add(response);
@@ -82,6 +88,10 @@ export async function startScriptedServer({ models = HEALTHY.models }: { readonl
   const server: ScriptedServer = {
     url,
     key: SOME_KEY,
+    claude: HEALTHY.claude satisfies ClaudeStatus,
+    get healthChecks() {
+      return healthChecks;
+    },
     conversations,
     conversation(history = [], details = {}) {
       const conversation = new ScriptedConversation(server, history, details);

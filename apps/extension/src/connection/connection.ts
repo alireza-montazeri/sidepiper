@@ -1,9 +1,9 @@
 import type { IncomingMessage } from 'node:http';
-import { MAX_REQUEST_BYTES, type ServerEvent } from '@sidepiper/protocol';
+import { MAX_REQUEST_BYTES, type ClaudeStatus, type ServerEvent } from '@sidepiper/protocol';
 import type * as z from 'zod';
 import { readJson, requireAccepted } from './answers';
 import { ask } from './ask';
-import { checkHealth } from './checkHealth';
+import { checkClaude, checkHealth } from './checkHealth';
 import { EventReader } from './eventReader';
 import { explainFailure } from './explainFailure';
 import { readLogin, type Login } from './login';
@@ -31,6 +31,12 @@ const PROVEN_AFTER_MS = LONGEST_WAIT_MS;
 
 /** Most interruptions are over sooner than this, and then nobody needs to know the reason. */
 const EXPLAIN_AFTER_MS = 5_000;
+
+/** Catches a sign-in that the owner did meanwhile, and a sign-in end that moves. */
+const CLAUDE_CHECK_EVERY_MS = 60 * 60 * 1000;
+
+/** What the server said of Claude Code at the last check. "unchecked" if a check while connected failed. */
+export type ClaudeState = ClaudeStatus | { readonly state: 'unchecked' };
 
 export type ConnectionState =
   | { readonly status: 'connecting' }
@@ -63,6 +69,14 @@ export interface ConnectionOptions {
   readonly keepTrying: boolean;
   readonly onState: (state: ConnectionState) => void;
   readonly onEvent: (event: ServerEvent) => void;
+  /** After every check of Claude, also when nothing changed. */
+  readonly onClaude?: (claude: ClaudeState) => void;
+}
+
+/** A reply failed in a way that the server's last answer about Claude may not show yet. */
+function isClaudeAway(event: ServerEvent): boolean {
+  if (event.type !== 'item' || event.item.kind !== 'error') return false;
+  return event.item.cause === 'signedOut' || event.item.cause === 'claudeMissing';
 }
 
 /** The one place that talks to the server. It holds the event stream open, and reconnects by itself. */
@@ -72,6 +86,10 @@ export class Connection {
   readonly #closing = new AbortController();
   #retry: NodeJS.Timeout | undefined;
   #models: readonly string[] = [];
+  #claude: ClaudeState | null = null;
+  #nextClaudeCheck: NodeJS.Timeout | undefined;
+  /** Only while the event stream is open. */
+  #connected: Login | null = null;
 
   constructor(options: ConnectionOptions) {
     const unlessClosed =
@@ -79,7 +97,12 @@ export class Connection {
       (what: Report) => {
         if (!this.#closing.signal.aborted) report(what);
       };
-    this.#options = { ...options, onState: unlessClosed(options.onState), onEvent: unlessClosed(options.onEvent) };
+    this.#options = {
+      ...options,
+      onState: unlessClosed(options.onState),
+      onEvent: unlessClosed(options.onEvent),
+      onClaude: unlessClosed(options.onClaude ?? (() => undefined)),
+    };
     this.#login = readLogin(options.address, options.key);
   }
 
@@ -93,6 +116,30 @@ export class Connection {
     return this.#models;
   }
 
+  /** As the server said at the last check. Null until it has connected once. */
+  get claude(): ClaudeState | null {
+    return this.#claude;
+  }
+
+  /** Asks the server about Claude again. Changes nothing about the connection, also if the check fails. */
+  async checkClaude(): Promise<void> {
+    const login = this.#connected;
+    if (!login) return;
+    clearTimeout(this.#nextClaudeCheck);
+    const limit = new TimeLimit();
+    limit.restart(ANSWER_LIMIT_MS);
+    let claude: ClaudeState;
+    try {
+      claude = await checkClaude(login, AbortSignal.any([this.#closing.signal, limit.signal]));
+    } catch {
+      claude = { state: 'unchecked' };
+    } finally {
+      limit.stop();
+    }
+    if (login !== this.#connected) return;
+    this.#setClaude(claude);
+  }
+
   open(): void {
     if ('server' in this.#login) void this.#stayConnected(this.#login);
     else this.#options.onState({ status: 'failed', problem: this.#login });
@@ -102,6 +149,7 @@ export class Connection {
   close(): void {
     this.#closing.abort();
     clearTimeout(this.#retry);
+    clearTimeout(this.#nextClaudeCheck);
   }
 
   /**
@@ -180,7 +228,7 @@ export class Connection {
     let isConnected = false;
     try {
       limit.restart(ANSWER_LIMIT_MS);
-      const { models } = await checkHealth(login, signal);
+      const { models, claude } = await checkHealth(login, signal);
 
       tooSlow = noLiveEvents(login.server);
       limit.restart(ANSWER_LIMIT_MS);
@@ -192,10 +240,13 @@ export class Connection {
           if (!isConnected) {
             isConnected = true;
             this.#models = models;
+            this.#connected = login;
             limit.restart(SILENCE_LIMIT_MS);
             onConnected();
+            this.#setClaude(claude);
           }
           this.#options.onEvent(event);
+          if (isClaudeAway(event)) void this.checkClaude();
         }
       }
       return isConnected ? null : noLiveEvents(login.server);
@@ -205,7 +256,16 @@ export class Connection {
       return limit.expired ? tooSlow : explainFailure(error, login.server);
     } finally {
       limit.stop();
+      this.#connected = null;
+      clearTimeout(this.#nextClaudeCheck);
     }
+  }
+
+  #setClaude(claude: ClaudeState): void {
+    this.#claude = claude;
+    this.#options.onClaude?.(claude);
+    clearTimeout(this.#nextClaudeCheck);
+    this.#nextClaudeCheck = setTimeout(() => void this.checkClaude(), CLAUDE_CHECK_EVERY_MS);
   }
 
   async #openStream(login: Login, signal: AbortSignal): Promise<AsyncIterable<string>> {
