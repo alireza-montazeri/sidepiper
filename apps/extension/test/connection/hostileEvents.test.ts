@@ -1,0 +1,122 @@
+import { MAX_FILE_BYTES, MAX_SESSIONS, type ServerEvent } from '@sidepiper/protocol';
+import { expect, test } from 'vitest';
+import { connectTo } from './support/connectTo';
+import { startOddServer, withEvents } from './support/oddServer';
+
+// What a hostile server sends on the event stream. Each test states how long the extension may be held up and how much
+// memory it may take, with wide room for a slow computer: an honest computer needs a small part of either.
+
+/** The longest the extension may go without getting to do anything else. */
+const LONGEST_HOLD_MS = 2_000;
+/** The most memory that reading may take beyond what the test itself holds. */
+const MOST_MEMORY_BYTES = 200 * 1024 * 1024;
+
+const FIRST = helloNaming('11111111-1111-4111-8111-111111111111');
+const LAST = helloNaming('22222222-2222-4222-8222-222222222222');
+const asData = (event: unknown) => `data: ${JSON.stringify(event)}\n\n`;
+
+const SUMMARY = {
+  id: '33333333-3333-4333-8333-333333333333',
+  title: 'Fix the login page',
+  mode: 'code',
+  model: 'claude-haiku-4-5',
+  status: 'idle',
+  lastRequest: 'completed',
+  created: 1_766_000_000_000,
+  updated: 1_766_000_000_000,
+} as const;
+
+/** As short as a conversation can be listed, as in the hello that was found to get through. */
+const SHORTEST = { ...SUMMARY, title: '', model: '', lastRequest: 'none', created: 0, updated: 0 } as const;
+
+function helloNaming(callId: string): ServerEvent {
+  return { type: 'hello', sessions: [], unansweredCallIds: [callId] };
+}
+
+/** A hello that lists the same conversation this many times, written without building the list as objects. */
+function helloListing(count: number, summary: object = SUMMARY): string {
+  return `data: {"type":"hello","sessions":[${Array<string>(count).fill(JSON.stringify(summary)).join(',')}],"unansweredCallIds":[]}\n\n`;
+}
+
+/** Sends the stream in pieces, as a network does, and measures how long the extension was held up meanwhile. */
+async function receive(stream: string, count: number): Promise<{ events: ServerEvent[]; longestHoldMs: number; memoryBytes: number; isConnected: boolean }> {
+  const body = Buffer.from(stream);
+  const server = await startOddServer(
+    withEvents((_request, response) => {
+      void (async () => {
+        for (let at = 0; at < body.length; at += 1024 * 1024) await new Promise((sent) => response.write(body.subarray(at, at + 1024 * 1024), sent));
+      })();
+    }),
+  );
+  const memoryBefore = process.memoryUsage().heapUsed;
+  let longestHoldMs = 0;
+  let last = performance.now();
+  const beat = setInterval(() => {
+    const now = performance.now();
+    longestHoldMs = Math.max(longestHoldMs, now - last);
+    last = now;
+  }, 10);
+  try {
+    const { events, states, heard } = connectTo({ address: server.url });
+    await heard(count);
+    const memoryBytes = process.memoryUsage().heapUsed - memoryBefore;
+    return { events, longestHoldMs, memoryBytes, isConnected: states.at(-1)?.status === 'connected' };
+  } finally {
+    clearInterval(beat);
+  }
+}
+
+test('a hello of 25 MB that lists 175,934 conversations is left out quickly, and the next event still arrives', async () => {
+  const huge = helloListing(175_934, SHORTEST);
+  expect(huge.length / 1_000_000).toBeCloseTo(25, 0);
+
+  const { events, longestHoldMs, memoryBytes, isConnected } = await receive(asData(FIRST) + huge + asData(LAST), 2);
+
+  expect(events).toEqual([FIRST, LAST]);
+  expect(isConnected).toBe(true);
+  expect(longestHoldMs).toBeLessThan(LONGEST_HOLD_MS);
+  expect(memoryBytes).toBeLessThan(MOST_MEMORY_BYTES);
+}, 30_000);
+
+test(`a hello that lists more conversations than a server keeps in all, ${String(MAX_SESSIONS)}, is left out, and one that lists them all arrives`, async () => {
+  const { events } = await receive(asData(FIRST) + helloListing(MAX_SESSIONS + 1) + helloListing(MAX_SESSIONS) + asData(LAST), 3);
+
+  expect(events.map((event) => (event.type === 'hello' ? event.sessions.length : null))).toEqual([0, MAX_SESSIONS, 0]);
+}, 30_000);
+
+test('a line without end is let go of as it grows, so it takes little memory, and the next event still arrives', async () => {
+  const endless = `data: "${'x'.repeat(100 * 1024 * 1024)}`;
+
+  const { events, longestHoldMs, memoryBytes, isConnected } = await receive(`${asData(FIRST)}${endless}\n\n${asData(LAST)}`, 2);
+
+  expect(events).toEqual([FIRST, LAST]);
+  expect(isConnected).toBe(true);
+  expect(longestHoldMs).toBeLessThan(LONGEST_HOLD_MS);
+  expect(memoryBytes).toBeLessThan(MOST_MEMORY_BYTES);
+}, 60_000);
+
+test('an event nested a million deep is left out, and the next event still arrives', async () => {
+  const depth = 1_000_000;
+  const nested = `data: {"type":"hello","sessions":${'['.repeat(depth)}${']'.repeat(depth)},"unansweredCallIds":[]}\n\n`;
+
+  const { events, longestHoldMs, isConnected } = await receive(asData(FIRST) + nested + asData(LAST), 2);
+
+  expect(events).toEqual([FIRST, LAST]);
+  expect(isConnected).toBe(true);
+  expect(longestHoldMs).toBeLessThan(LONGEST_HOLD_MS);
+}, 30_000);
+
+test('the largest event an honest server sends arrives whole: a file of 5 MB to write, all of it in characters that JSON doubles', async () => {
+  const content = '"\n'.repeat(MAX_FILE_BYTES / 2);
+  const call: ServerEvent = {
+    type: 'tool_call',
+    sessionId: '44444444-4444-4444-8444-444444444444',
+    callId: '55555555-5555-4555-8555-555555555555',
+    tool: 'write_file',
+    args: { path: 'src/data.txt', content },
+  };
+
+  const { events } = await receive(asData(FIRST) + asData(call) + asData(LAST), 3);
+
+  expect(events).toEqual([FIRST, call, LAST]);
+}, 30_000);

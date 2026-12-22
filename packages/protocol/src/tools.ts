@@ -17,6 +17,12 @@ export const MAX_TOOL_RESULT_LENGTH = 45_000;
 /** The largest file Claude can read, search or write, in bytes. */
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
+/**
+ * One message from Claude to its tool server. The largest is a whole file to write. JSON makes two bytes of each line
+ * break, tab and quote, so it can be twice as long there. The rest is room for everything around it.
+ */
+export const MAX_CLAUDE_MESSAGE_BYTES = 2 * MAX_FILE_BYTES + 1024 * 1024;
+
 /** No real path in a project comes near this. */
 const MAX_PATH_LENGTH = 1_000;
 

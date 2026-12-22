@@ -1,5 +1,5 @@
 import type { ServerResponse } from 'node:http';
-import { isToolName, MAX_FILE_BYTES, TOOL_NAMES, TOOL_SERVER, TOOLS } from '@sidepiper/protocol';
+import { isToolName, MAX_CLAUDE_MESSAGE_BYTES, TOOL_NAMES, TOOL_SERVER, TOOLS } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { HttpError } from '../http/httpError';
 import type { Exchange, Guard, Route } from '../http/route';
@@ -14,12 +14,6 @@ import type { ToolOutcome } from '../tools/toolCalls';
  * Claude asks for, or offers the newest.
  */
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-
-/**
- * The largest is a whole file to write. JSON makes two bytes of each line break, tab and quote, so it can be twice as long
- * there. The rest is room for everything around it.
- */
-const MAX_MESSAGE_BYTES = 2 * MAX_FILE_BYTES + 1024 * 1024;
 
 const IdSchema = z.union([z.string().max(200), z.int()]);
 
@@ -59,7 +53,7 @@ export function mcpRoutes(sessions: Sessions, version: string): Route[] {
     return session;
   };
   // Each route asks for the session once more as it answers, because Claude may have ended while its message arrived.
-  const guard: Guard = { admit: requireSession, maxBytes: MAX_MESSAGE_BYTES };
+  const guard: Guard = { admit: requireSession, maxBytes: MAX_CLAUDE_MESSAGE_BYTES };
   return [
     {
       method: 'POST',

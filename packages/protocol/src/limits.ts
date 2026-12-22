@@ -1,3 +1,5 @@
+import { MAX_CLAUDE_MESSAGE_BYTES } from './tools';
+
 /** The whole request counts, not the files inside it. Images grow by a third when sent as JSON. */
 export const MAX_REQUEST_BYTES = 25 * 1024 * 1024;
 
@@ -37,3 +39,17 @@ export const MAX_STORED_BYTES = 250 * 1024 * 1024;
 /** Conversations in one project, and on the whole server. Each is loaded when the server starts. */
 export const MAX_PROJECT_SESSIONS = 200;
 export const MAX_SESSIONS = 1_000;
+
+/**
+ * One event on the stream, in characters. The largest an honest server sends is a call to write a file, whose arguments
+ * came in one message from Claude: JSON written again is never longer than it came, and a character takes at least a
+ * byte. The rest is room for what the event adds. Everything else is far smaller: a hello that lists every conversation
+ * the server keeps is under 1 MB.
+ */
+export const MAX_EVENT_LENGTH = MAX_CLAUDE_MESSAGE_BYTES + 1024 * 1024;
+
+/**
+ * Calls that one hello names as waiting. Far more than an honest server has: at most 4 conversations work at once, and
+ * the extension itself carries out 4 calls and keeps 100 waiting in a window.
+ */
+export const MAX_WAITING_CALLS = 1_000;

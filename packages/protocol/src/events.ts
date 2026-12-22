@@ -1,12 +1,14 @@
 import * as z from 'zod';
+import { MAX_SESSIONS, MAX_WAITING_CALLS } from './limits';
 import { HistoryItemSchema, SessionSummarySchema } from './session';
 
 /** Sent first on every connection, so the extension can catch up on whatever it missed. */
 export const HelloEventSchema = z.object({
   type: z.literal('hello'),
-  sessions: z.array(SessionSummarySchema),
+  /** No server keeps more than this in all, so a longer list is refused rather than drawn. */
+  sessions: z.array(SessionSummarySchema).max(MAX_SESSIONS),
   /** The calls the server still waits for in this project. Each follows as a "tool_call" event of its own. */
-  unansweredCallIds: z.array(z.uuid()),
+  unansweredCallIds: z.array(z.uuid()).max(MAX_WAITING_CALLS),
 });
 
 /**

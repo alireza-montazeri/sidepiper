@@ -1,8 +1,8 @@
-import { MAX_REQUEST_BYTES, ServerEventSchema, type ServerEvent } from '@sidepiper/protocol';
+import { MAX_EVENT_LENGTH, ServerEventSchema, type ServerEvent } from '@sidepiper/protocol';
 import { parseJson } from './parseJson';
 
-/** No event carries more than a whole request does. More than this would only fill the memory. */
-const MAX_LINE_LENGTH = MAX_REQUEST_BYTES;
+/** Just above the largest event an honest server sends. More would only fill the memory and hold up VS Code. */
+const MAX_LINE_LENGTH = MAX_EVENT_LENGTH;
 
 /** Puts events back together from text that arrives in pieces of any size. The server writes each event on one line. */
 export class EventReader {
