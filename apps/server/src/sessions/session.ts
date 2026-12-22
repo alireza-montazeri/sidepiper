@@ -9,6 +9,7 @@ import type { ClaudeProgram } from '../claude/claudeProgram';
 import { compareTools, toolServerConfig } from '../claude/conversationArguments';
 import { stepEndOf, targetOf, ToolCalls, type ToolOutcome } from '../tools/toolCalls';
 import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, RESTARTED, STOPPED, UNREADABLE, unexpectedTools } from './problems';
+import type { IdleClaudes } from './idleClaudes';
 import type { Message, MessageFile } from './message';
 import { reasonOf } from './sessionFile';
 import { SessionRecord, type SessionRecordOptions } from './sessionRecord';
@@ -17,6 +18,8 @@ export interface SessionOptions extends SessionRecordOptions {
   readonly program: ClaudeProgram;
   /** Where Claude reaches the tool server, such as "http://127.0.0.1:8765". */
   readonly toolAddress: () => string;
+  /** Shared by every conversation on the server. */
+  readonly idleClaudes: IdleClaudes;
 }
 
 /** A call as Claude made it, after the server checked it. */
@@ -83,11 +86,13 @@ export class Session {
   #latest: ClaudeProcess | null = null;
   #request: Request | null = null;
   #idleTimer: NodeJS.Timeout | undefined;
+  readonly #idleClaudes: IdleClaudes;
 
   constructor(options: SessionOptions) {
     this.project = options.saved.project;
     this.record = new SessionRecord(options);
     this.#program = options.program;
+    this.#idleClaudes = options.idleClaudes;
     this.#folder = options.folder;
     this.#toolAddress = options.toolAddress;
     this.#publish = options.publish;
@@ -101,7 +106,7 @@ export class Session {
   }
 
   send(message: Message, model = this.record.summary.model): void {
-    clearTimeout(this.#idleTimer);
+    this.#stopWaiting();
     if (model !== this.record.summary.model) this.#dismiss();
     const request: Request = { message, isReady: false, hasTriedBoth: false, waiting: [], usesKey: false, mark: undefined, resetsAt: undefined };
     this.#request = request;
@@ -234,7 +239,7 @@ export class Session {
 
   /** Nothing that Claude is still doing counts any more. Settles when it has ended. */
   async #abandon(): Promise<void> {
-    clearTimeout(this.#idleTimer);
+    this.#stopWaiting();
     this.#claude = null;
     this.#finishRequest();
     this.#latest?.kill();
@@ -305,6 +310,7 @@ export class Session {
 
   /** It ended without being asked to. With nothing to do that doesn't matter: the next message starts another one. */
   #onGone({ how, reason, lastWords }: ClaudeEnding): void {
+    this.#stopWaiting();
     this.#claude = null;
     const request = this.#request;
     if (!request) return;
@@ -322,6 +328,7 @@ export class Session {
 
   /** The conversation is on disk, so the next message can start a new one that knows it all. */
   #dismiss(): void {
+    this.#stopWaiting();
     this.#claude?.finish();
     this.#claude = null;
   }
@@ -339,6 +346,15 @@ export class Session {
     this.#idleTimer = setTimeout(() => {
       this.#dismiss();
     }, IDLE_LIMIT_MS).unref();
+    this.#idleClaudes.add(this, () => {
+      this.#dismiss();
+    });
+  }
+
+  /** Its Claude no longer waits for a message: one came, or the Claude is gone. */
+  #stopWaiting(): void {
+    clearTimeout(this.#idleTimer);
+    this.#idleClaudes.remove(this);
   }
 
   #endStopped(): void {

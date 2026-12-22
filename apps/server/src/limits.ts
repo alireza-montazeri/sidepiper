@@ -10,10 +10,13 @@ export interface ServerLimits {
   readonly sessions: number;
   /** All conversations together, as saved. */
   readonly storedBytes: number;
+  /** Claudes that wait with nothing to do. Those that work aren't counted: MAX_WORKING_SESSIONS limits them. */
+  readonly idleClaudes: number;
 }
 
 export const SERVER_LIMITS: ServerLimits = {
   projectSessions: MAX_PROJECT_SESSIONS,
   sessions: MAX_SESSIONS,
   storedBytes: MAX_STORED_BYTES,
+  idleClaudes: 4,
 };
