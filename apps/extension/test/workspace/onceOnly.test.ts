@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { settle, until } from '../../../../test/support/clock';
@@ -273,6 +273,30 @@ test('with a damaged record, a command waiting from before VS Code started again
   expect(window.control.approvals.of(id)).toBeNull();
   expect(await timesRun(folder)).toBe(0);
   expect((await readdir(window.storage)).filter((name) => name.startsWith('handled-calls.damaged-'))).toHaveLength(1);
+}, 20_000);
+
+test('a damaged record that was set aside more than 30 days ago is deleted when VS Code starts, because it may hold command output and file text', async () => {
+  const { openWindow } = await openServerAndFolder({ reply: [{ write: 'Hello.' }] }, {});
+  const window = await openWindow();
+  await mkdir(window.storage, { recursive: true });
+  const DAY = 24 * 60 * 60 * 1000;
+  const setAside = async (name: string, daysAgo: number) => {
+    const file = join(window.storage, name);
+    await writeFile(file, '{"version":1,"calls":[{"result":{"text":"secret output"');
+    const at = new Date(Date.now() - daysAgo * DAY);
+    await utimes(file, at, at);
+  };
+  await setAside('handled-calls.damaged-old.json', 31);
+  await setAside('handled-calls.damaged-recent.json', 29);
+  await writeFile(join(window.storage, 'handled-calls.damaged-notes.txt'), 'Not one of SidePiper\'s.');
+  await utimes(join(window.storage, 'handled-calls.damaged-notes.txt'), new Date(Date.now() - 40 * DAY), new Date(Date.now() - 40 * DAY));
+
+  await window.restart();
+
+  expect((await readdir(window.storage)).filter((name) => name.startsWith('handled-calls.damaged-')).sort()).toEqual([
+    'handled-calls.damaged-notes.txt',
+    'handled-calls.damaged-recent.json',
+  ]);
 }, 20_000);
 
 test('two windows on the same folder each carry out only the calls of their own conversations, once, also after both start again', async () => {

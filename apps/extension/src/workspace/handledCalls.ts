@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { MAX_TOOL_RESULT_LENGTH, StepOutcomeSchema } from '@sidepiper/protocol';
 import * as z from 'zod';
@@ -61,6 +61,7 @@ export class HandledCalls {
 
   /** Never fails. A record that can't be read is set aside, and an empty one takes its place. */
   static async open(file: string): Promise<HandledCalls> {
+    await forgetDamaged(dirname(file));
     const text = await readFile(file, 'utf8').catch((error: unknown) => (isMissing(error) ? null : ''));
     if (text === null) return new HandledCalls(file, [], false);
     const { data } = RecordSchema.safeParse(parseJson(text));
@@ -133,6 +134,20 @@ export class HandledCalls {
 
 function keyOf(server: string, id: string): string {
   return JSON.stringify([server, id]);
+}
+
+/**
+ * A record set aside may hold what commands printed and text from files, so it goes once a call it held could no longer
+ * be offered again. Only SidePiper's own names, and never a failure: it is tried again at the next start.
+ */
+async function forgetDamaged(folder: string): Promise<void> {
+  const names = await readdir(folder).catch(() => []);
+  for (const name of names) {
+    if (!name.startsWith(DAMAGED) || !name.endsWith('.json')) continue;
+    const file = join(folder, name);
+    const { mtimeMs } = await stat(file).catch(() => ({ mtimeMs: Date.now() }));
+    if (Date.now() - mtimeMs > KEPT_FOR_MS) await rm(file, { force: true }).catch(() => undefined);
+  }
 }
 
 function isRecent({ at }: HandledCall): boolean {
