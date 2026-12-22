@@ -290,7 +290,8 @@ export class ToolCallControl {
     };
     this.#undelivered.set(callId, handled);
     const isUnsure = this.#unsure instanceof Set && this.#unsure.has(callId) && isToolName(call.tool) && !TOOLS[call.tool].onlyReads;
-    const instead = recorded?.result ?? (recorded ? cutOffAs(recorded, call) : isUnsure ? LOST_NOTE : null);
+    const kept = recorded?.result && this.#asItIsNow(recorded, recorded.result, call);
+    const instead = kept ?? (recorded ? cutOffAs(recorded, call) : isUnsure ? LOST_NOTE : null);
     if (instead) void this.#answerInstead(handled, call, instead);
     else if (!this.requests.has(sessionId)) void this.#deliver(handled, NOT_ASKED);
     else if (this.#waiting.size >= MOST_WAITING) void this.#deliver(handled, TOO_MANY);
@@ -298,6 +299,20 @@ export class ToolCallControl {
       this.#waiting.set(callId, { handled, call });
       this.#startNext();
     }
+  }
+
+  /**
+   * A result from before: the same, unless it says that an app runs which has ended since. A call that is known only from
+   * the record was left behind by a restart of VS Code or a change of server, and both stop every app.
+   */
+  #asItIsNow({ tool }: HandledCall, result: ToolOutcome, { sessionId, args }: ToolCallEvent): ToolOutcome {
+    if (tool !== 'start_app' || result.isError) return result;
+    const command = typeof args === 'object' && args !== null && 'command' in args && typeof args.command === 'string' ? args.command : null;
+    if (command !== null && this.#commands.runningApp(sessionId, command)) return result;
+    return {
+      text: 'The app started, but VS Code closed, or SidePiper left the server, before this result reached you. That stopped it, so it doesn\'t run now. Ask the user whether to start it again.',
+      isError: false,
+    };
   }
 
   #startNext(): void {

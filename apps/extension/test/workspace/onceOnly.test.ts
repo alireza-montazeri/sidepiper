@@ -8,7 +8,7 @@ import { captureOutput } from '../../../server/test/support/captureOutput';
 import { never } from '../../../server/test/support/toolServer';
 import type { ToolCallControl } from '../../src/workspace/toolCallControl';
 import { openCalls, read } from './support/calls';
-import { MARK, nodeRuns, timesRun } from './support/programs';
+import { MARK, nodeRuns, PROGRAMS, timesRun } from './support/programs';
 import { openServerAndFolder, type Kept, type Window } from './support/window';
 
 const INTERRUPTED = /may or may not have finished.*unknown/is;
@@ -35,6 +35,25 @@ test.each<[string, string, (window: Window) => Promise<void>]>([
   expect((await chat.client.load(id)).history[1]).toEqual({ kind: 'step', tool, target: command, status: 'stopped', interrupted: true });
   expect(window.control.approvals.of(id), 'nothing was asked again').toBeNull();
   expect(await timesRun(folder)).toBe(1);
+}, 20_000);
+
+test('an app that started before VS Code closed, whose result the server didn\'t get, is told to Claude as ended since, because closing VS Code stopped it', async () => {
+  const command = nodeRuns('serve.cjs');
+  const { chat, relay, openWindow } = await openServerAndFolder({ reply: [{ call: { tool: 'start_app', args: { command } } }, { write: 'Done.' }] }, { 'serve.cjs': PROGRAMS['serve.cjs'] });
+  const window = await openWindow();
+  const id = await window.start();
+  await window.say(id, 'Start it');
+  const lost = relay.lose(requestTo('POST', '/v1/tool-results'), 'there');
+  await window.answer(id, true);
+  await lost;
+
+  await window.restart();
+  await chat.client.ended(id);
+
+  const [received] = await chat.claude.received();
+  expect(received?.text).toMatch(/started.*VS Code closed.*stopped it.*doesn't run now/is);
+  expect(received?.text).not.toMatch(/keeps running/);
+  expect(window.control.approvals.of(id)).toBeNull();
 }, 20_000);
 
 test('a command that ended before VS Code closed, whose result the server didn\'t get, gives Claude that result afterwards, and doesn\'t run again', async () => {
