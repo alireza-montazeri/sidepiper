@@ -171,7 +171,10 @@ export class Commands {
     return app;
   }
 
-  /** Runs a command until it ends, runs out of time, or the signal stops it. Then everything it started has gone. */
+  /**
+   * Runs a command until it ends, runs out of time, or the signal stops it. Then everything it started has gone. Stopped,
+   * it still returns what it printed, because it may have done part of its work.
+   */
   async run({ conversation, command, folder, seconds }: CommandToRun, signal?: AbortSignal): Promise<CommandResult> {
     const output = new Output();
     const environment = commandEnvironment(process.env);
@@ -188,9 +191,8 @@ export class Commands {
     try {
       if (signal?.aborted === true) stop();
       const { code, leftRunning } = await tree.ended;
-      if (signal?.aborted === true) throw new Stopped();
       output.end();
-      const ended = time.isUp ? null : code;
+      const ended = time.isUp || signal?.aborted === true ? null : code;
       return { code: ended, timedOut: time.isUp, leftRunning, output: output.read(), missingProgram: missingProgram(command, ended, environment) };
     } finally {
       clearTimeout(timer);

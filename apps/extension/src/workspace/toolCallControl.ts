@@ -394,8 +394,10 @@ export class ToolCallControl {
     const attempt = ++handled.attempt;
     const { project, request } = this.#options;
     const { sessionId, callId, stop } = handled;
-    // Asked once more as the result leaves the computer, because the user may have stopped Claude since.
-    const { text, isError, outcome: became, interrupted, missingProgram } = this.requests.has(sessionId) ? outcome : NOT_ASKED;
+    // Asked once more as the result leaves the computer, because the user may have stopped Claude since. What only read
+    // something then goes no further. What changed or ran something was noted first, and Claude is told what came of it.
+    const wasDone = this.#options.handledCalls.find(handled.server, callId) !== undefined;
+    const { text, isError, outcome: became, interrupted, missingProgram } = this.requests.has(sessionId) || wasDone ? outcome : NOT_ASKED;
     this.#sending += 1;
     try {
       await request({

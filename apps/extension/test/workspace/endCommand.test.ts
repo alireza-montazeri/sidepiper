@@ -23,7 +23,7 @@ const WAYS = ['its time limit', 'Stop', 'VS Code closes'] as const;
 
 const OUTCOMES: Record<(typeof WAYS)[number], RegExp> = {
   'its time limit': /^SidePiper stopped it after 3 seconds, because it hadn't finished\..*timeout_seconds.*start_app/s,
-  Stop: /^The user stopped this before it was done\.$/,
+  Stop: /^The user stopped this while it ran, so SidePiper ended it, with everything it started\. It may have done part of its work\..*Don't run it again unless the user asks/s,
   'VS Code closes': /^SidePiper stopped it, because VS Code closed/,
 };
 

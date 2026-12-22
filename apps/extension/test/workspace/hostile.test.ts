@@ -461,6 +461,22 @@ test('a call that was cut off while its command ran is not carried out as anothe
   await expect(readFile(join(hostile.folder, 'new.txt'))).rejects.toThrow();
 }, 30_000);
 
+test('a command that ran until the user pressed Stop is told to Claude as stopped by the user, not as never done', async () => {
+  const hostile = await openHostile();
+  const user = answerEverything(hostile, true);
+  const call = hostile.callOf('run_command', { command: nodeRuns('wait.cjs') });
+  hostile.server.push(call);
+  await until(async () => (await readFile(join(hostile.around, 'handled-calls.json'), 'utf8').catch(() => '')).includes(call.callId));
+  user.stop();
+
+  hostile.control.requests.end(hostile.conversation);
+  await until(() => hostile.resultsOf(call.callId).length > 0);
+
+  const [result] = hostile.resultsOf(call.callId);
+  expect(result?.text).not.toMatch(NOT_ASKED);
+  expect(result).toMatchObject({ isError: true, text: expect.stringMatching(/user stopped.*while it ran.*ended it.*part of its work/is) as string });
+}, 30_000);
+
 test('a change to a file that was cut off is not carried out as another change after VS Code starts again', async () => {
   const hostile = await openHostile();
   const user = answerEverything(hostile, true);

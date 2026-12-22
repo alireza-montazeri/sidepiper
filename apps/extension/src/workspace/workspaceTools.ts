@@ -297,7 +297,8 @@ export class WorkspaceTools {
   async #runCommand({ sessionId }: ToolCall, command: string, seconds: number, signal: AbortSignal | undefined): Promise<ToolOutcome> {
     if (!(await this.#mayRun({ conversation: sessionId, kind: 'run', command, seconds }, signal))) return COMMAND_DECLINED;
     await this.#onAct();
-    return describeResult(await refusingIfCantStart(this.#commands.run({ conversation: sessionId, command, folder: this.#root, seconds }, signal)), seconds);
+    const result = await refusingIfCantStart(this.#commands.run({ conversation: sessionId, command, folder: this.#root, seconds }, signal));
+    return describeResult(result, seconds, signal?.aborted === true);
   }
 
   /** The same command again in the same conversation is the app that already runs. */
@@ -471,7 +472,7 @@ function describeApp(app: App): string {
 }
 
 /** How a command ended, and the end of what it printed, for Claude. Never in the history or a log. */
-function describeResult({ code, timedOut, leftRunning, output, missingProgram }: CommandResult, seconds: number): ToolOutcome {
+function describeResult({ code, timedOut, leftRunning, output, missingProgram }: CommandResult, seconds: number, isStopped: boolean): ToolOutcome {
   if (missingProgram !== null) {
     const install = INSTALLS[missingProgram];
     // Otherwise Claude tries one way around it after another, such as a download, which can't help.
@@ -483,7 +484,9 @@ function describeResult({ code, timedOut, leftRunning, output, missingProgram }:
   }
   const ended = timedOut
     ? `SidePiper stopped it after ${String(seconds)} seconds, because it hadn't finished. If it needs longer, ask for more with timeout_seconds, up to ${String(MAX_COMMAND_SECONDS)}. If it keeps running by design, use start_app instead.`
-    : code === null
+    : code === null && isStopped
+      ? "The user stopped this while it ran, so SidePiper ended it, with everything it started. It may have done part of its work. Don't run it again unless the user asks for it."
+      : code === null
       ? 'SidePiper stopped it, because VS Code closed or the user left the server. Ask the user whether to run it again.'
       : code === 0
         ? 'It finished with exit code 0.'
