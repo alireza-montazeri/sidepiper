@@ -13,6 +13,7 @@ import type { Changes as ProjectChanges } from './workspace/changes';
 import type { SavedRequests } from './workspace/openRequests';
 import { ProblemLog } from './support/problemLog';
 import { supportReport } from './support/report';
+import { visible } from './text/visible';
 import { VERSION } from './version';
 import { ToolCallControl, type ToolCallControlOptions } from './workspace/toolCallControl';
 
@@ -378,7 +379,7 @@ export class SidePiper {
       (conversation.status === 'working' ? ' Claude is still working on it, and stops.' : '') +
       (this.#tools.commands.apps(id).some((app) => app.isRunning) ? ' Its apps stop.' : '');
     const isSure = await this.#options.confirm({
-      message: conversation.title === '' ? 'Delete this conversation?' : `Delete "${conversation.title}"?`,
+      message: conversation.title === '' ? 'Delete this conversation?' : `Delete "${visible(conversation.title)}"?`,
       detail:
         `It is removed from your server.${stops} ${files} ` +
         "Claude's own copy of the conversation stays on the server. Whoever set up the server can delete it there.",

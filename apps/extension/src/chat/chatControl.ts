@@ -19,6 +19,7 @@ import { RefusedError } from '../connection/answers';
 import { UnansweredError, type Request } from '../connection/connection';
 import { ProblemError, type Problem } from '../connection/problems';
 import type { ChatView, DraftView, ListedConversation, PictureView, SendView } from '../panel/messages';
+import { visible } from '../text/visible';
 import type { OpenRequests } from '../workspace/openRequests';
 import { Drafts, NEW, type Kept, type SavedDrafts } from './drafts';
 
@@ -432,7 +433,7 @@ export class ChatControl {
         this.#onDeleted(id);
         return true;
       }
-      const title = listed.title === '' ? 'this conversation' : `"${listed.title}"`;
+      const title = listed.title === '' ? 'this conversation' : `"${visible(listed.title)}"`;
       this.#notice = { summary: `SidePiper couldn't delete ${title}.`, nextStep: `${problemOf(error).summary} Try again.`, field: null, actor: 'user', kind: 'notDeleted' };
       this.#options.onChange();
       return false;

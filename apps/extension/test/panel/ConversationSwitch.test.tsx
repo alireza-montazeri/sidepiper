@@ -201,3 +201,23 @@ test('the list opens again where it was after the panel is drawn again', async (
   await screen.findByRole('heading', { name: 'Conversations in this folder' });
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
 });
+
+test('a title with characters that show as nothing or turn the text around shows in the list, and in the question about deleting it, with a code for each', async () => {
+  const user = userEvent.setup();
+  const server = await startScriptedServer();
+  server.conversation([{ kind: 'user', text: 'About cats' }], { title: 'About \u202ecats\u200b' });
+  const running = await openSidePiper(server);
+  render(<Conversation />);
+  const marked = 'About \\u{202e}cats\\u{200b}';
+  await until(() => screen.queryByRole('button', { name: 'Conversations' }) !== null);
+
+  await user.click(listButton());
+  await user.click(await screen.findByRole('button', { name: `Delete "${marked}"` }));
+  await until(() => running.asked.length === 1);
+
+  expect(screen.getByRole('button', { name: new RegExp(`^${marked.replace(/[\\{}]/g, '\\$&')}`) })).toBeDefined();
+  expect(running.asked[0]?.message).toBe(`Delete "${marked}"?`);
+  const deleting = await server.next('DELETE');
+  deleting.answer(500, { error: 'The disk is full.' });
+  expect(await screen.findByText(new RegExp(`couldn't delete "${marked.replace(/[\\{}]/g, '\\$&')}"`))).toBeDefined();
+});
