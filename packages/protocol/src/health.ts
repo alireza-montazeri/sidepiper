@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { TimeSchema } from './session';
+import { shortList, shortText, TimeSchema } from './session';
 
 /** How Claude charges for conversations. "other" covers every sign-in SidePiper can't name for certain. */
 export const BillingSchema = z.enum(['subscription', 'apiKey', 'other']);
@@ -32,8 +32,9 @@ export const HealthSchema = z.object({
   version: z.string(),
   // Not limited to the current number: the extension has to read it to notice that they differ.
   protocol: z.int(),
-  // Plain text, so a server with a newer model still works with an older extension.
-  models: z.array(z.string()),
+  // Plain text, so a server with a newer model still works with an older extension. An honest server offers three, each
+  // with a short name, so more are cut rather than drawn.
+  models: shortList(shortText(200), 100),
   claude: ClaudeStatusSchema,
 });
 

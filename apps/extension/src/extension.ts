@@ -7,6 +7,7 @@ import { askBeforeEveryChange, hasUnsavedChanges, onProjectFolderChange, project
 import { SavedConversation, savedGlobally, savedInWorkspace } from './savedConversation';
 import { SavedServer } from './savedServer';
 import { SidePiper } from './sidePiper';
+import { visible } from './text/visible';
 import { isThisComputer } from './thisComputer';
 import { Changes } from './workspace/changes';
 import { HandledCalls } from './workspace/handledCalls';
@@ -144,7 +145,7 @@ export async function deactivate(): Promise<void> {
 async function openLink(url: string): Promise<void> {
   if (isThisComputer(new URL(url).hostname)) {
     const answer = await vscode.window.showWarningMessage(
-      `Open ${url}?`,
+      `Open ${visible(url)}?`,
       { modal: true, detail: 'This address is on your own computer. Open it only if you expected Claude to link to it.' },
       'Open',
     );

@@ -5,11 +5,14 @@ import { ProjectIdSchema } from './project';
 /** Claude Code's own words about a failure, as the server keeps them. They can be long, and only help whoever looks into the problem. */
 export const MAX_SAID_LENGTH = 2_000;
 
+/** SidePiper's own words, such as a note or the text of an error: what happened, then what to do. Far longer than any. */
+export const MAX_WORDS_LENGTH = 2_000;
+
 /**
  * Words that an honest server keeps short. Longer ones are cut, with a mark, rather than refused, so that the rest still
  * shows. Each limit is in characters as JavaScript counts them.
  */
-function shortText(most: number) {
+export function shortText(most: number) {
   return z.string().transform((text) => (text.length > most ? `${text.slice(0, most)}…` : text));
 }
 
@@ -17,7 +20,7 @@ function shortText(most: number) {
 export const TimeSchema = z.int().min(0).max(MAX_TIME);
 
 /** Cut rather than refused, for the same reason. */
-function shortList<Item extends z.ZodType>(item: Item, most: number) {
+export function shortList<Item extends z.ZodType>(item: Item, most: number) {
   return z.array(item).transform((items) => items.slice(0, most));
 }
 
@@ -44,7 +47,7 @@ export const SessionSummarySchema = z.object({
   status: z.enum(['idle', 'working']),
   lastRequest: LastRequestSchema,
   /** SidePiper's words for how the last request failed, if it did. Missing from a server from before Task 13. */
-  problem: shortText(2_000).optional(),
+  problem: shortText(MAX_WORDS_LENGTH).optional(),
   /** While Claude tries to reach Anthropic again: which try this is, of how many at most. */
   retry: z.object({ attempt: z.int().min(1), of: z.int().min(1) }).optional().catch(undefined),
   created: TimeSchema,
@@ -107,7 +110,7 @@ export const HistoryItemSchema = z.discriminatedUnion('kind', [
   // A reply that uses web search consists of several of these.
   z.object({ kind: z.literal('assistant'), text: z.string() }),
   // Something SidePiper has to say, such as "Stopped.".
-  z.object({ kind: z.literal('note'), text: z.string() }),
+  z.object({ kind: z.literal('note'), text: shortText(MAX_WORDS_LENGTH) }),
   /**
    * A request that failed. Everything but the text is new in Task 13, so it is missing in conversations saved before. A
    * value that a newer server adds is left out rather than refuse the whole conversation.
@@ -115,7 +118,7 @@ export const HistoryItemSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('error'),
     /** SidePiper's own words: what happened, then what to do next. All that a server or extension from before has. */
-    text: z.string(),
+    text: shortText(MAX_WORDS_LENGTH),
     actor: ActorSchema.optional().catch(undefined),
     cause: CauseSchema.optional().catch(undefined),
     /** Claude Code's own words, which can mean little to the user. Shown only when asked for, and never logged. */

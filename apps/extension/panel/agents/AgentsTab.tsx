@@ -168,7 +168,7 @@ function Task({ task: { id, title, state, updated, isStopping, problem }, onOpen
   const stateId = useId();
   const { Icon } = STATES[state];
   // The rest of the problem says what to do, which needs the whole of it, in the conversation.
-  const words = problem === undefined ? STATES[state].words : `Failed: ${splitFirstSentence(problem).first}`;
+  const words = problem === undefined ? STATES[state].words : `Failed: ${splitFirstSentence(visible(problem)).first}`;
   const name = nameOf(title);
   // The question is answered in its conversation only, where the whole of it shows (D-89).
   const at: OpenAt = state === 'needsApproval' ? 'question' : 'messageBox';

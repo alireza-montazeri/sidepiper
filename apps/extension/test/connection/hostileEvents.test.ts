@@ -1,7 +1,7 @@
 import { MAX_FILE_BYTES, MAX_SESSIONS, type ServerEvent } from '@sidepiper/protocol';
 import { expect, test } from 'vitest';
 import { connectTo } from './support/connectTo';
-import { startOddServer, withEvents } from './support/oddServer';
+import { always, HEALTHY, startOddServer, withEvents } from './support/oddServer';
 
 // What a hostile server sends on the event stream. Each test states how long the extension may be held up and how much
 // memory it may take, with wide room for a slow computer: an honest computer needs a small part of either.
@@ -179,3 +179,24 @@ test('a hello that lists one conversation with a time no date can hold lists all
 
   expect(events).toEqual([{ ...hello, sessions: [good] }]);
 }, 30_000);
+
+test('a note and the text of an error arrive cut when they are far longer than SidePiper writes them, and the event still arrives', async () => {
+  const long = 'w'.repeat(1024 * 1024);
+  const sessionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const note = { type: 'item', sessionId, rev: 1, index: 0, item: { kind: 'note', text: long } };
+  const failed = { type: 'item', sessionId, rev: 2, index: 1, item: { kind: 'error', text: long } };
+
+  const { events } = await receive([note, failed].map(asData).join(''), 2);
+
+  expect(events.map((event) => (event.type === 'item' && 'text' in event.item ? event.item.text.length : null))).toEqual([2_001, 2_001]);
+}, 30_000);
+
+test('the models a server offers are cut to 100, each name to 200 characters', async () => {
+  const models = Array.from({ length: 150 }, (_, at) => `${String(at)}${'m'.repeat(5_000)}`);
+  const server = await startOddServer(withEvents((_request, response) => response.write(asData(FIRST)), always(200, JSON.stringify({ ...HEALTHY, models }))));
+
+  const { connection, reached } = connectTo({ address: server.url });
+  await reached('connected');
+
+  expect(connection.models.map((model) => model.length)).toEqual(Array.from({ length: 100 }, () => 201));
+});

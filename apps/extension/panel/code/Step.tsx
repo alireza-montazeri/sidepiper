@@ -20,10 +20,14 @@ export function Step({ step }: { readonly step: StepItem }) {
   );
 }
 
-function describe({ tool, target, status, outcome, interrupted, missingProgram }: StepItem): string {
+function describe(step: StepItem): string {
+  const { status, outcome, interrupted, missingProgram } = step;
+  // The server's words, so that a path or a command can't look like another one.
+  const tool = visible(step.tool);
+  const target = visible(step.target);
   // Only the user can install it. Claude is told the same, so that it doesn't keep trying.
   if (status === 'failed' && missingProgram !== undefined) {
-    return `${missingProgram} isn't installed on this computer, so ${visible(target)} couldn't run. Install ${INSTALLS[missingProgram]}, then ask Claude to try again.`;
+    return `${missingProgram} isn't installed on this computer, so ${target} couldn't run. Install ${INSTALLS[missingProgram]}, then ask Claude to try again.`;
   }
   const { doing, did, tried, failed } = wordsFor(tool, target, outcome);
   if (outcome === 'declined') return `You didn't allow ${doing}`;
@@ -61,32 +65,23 @@ function wordsFor(tool: string, target: string, outcome: StepOutcome | undefined
       return { doing: `searching for '${target}'`, did: `searched for '${target}'`, tried: `search for '${target}'` };
     case 'write_file':
     case 'edit_file': {
-      const file = visible(target);
       const verb = tool === 'write_file' ? { doing: 'writing', tried: 'write' } : { doing: 'changing', tried: 'change' };
-      const did = outcome === 'created' ? `created ${file}` : outcome === 'changed' ? `changed ${file}` : `nothing to change in ${file}`;
-      return { doing: `${verb.doing} ${file}`, did, tried: `${verb.tried} ${file}` };
+      const did = outcome === 'created' ? `created ${target}` : outcome === 'changed' ? `changed ${target}` : `nothing to change in ${target}`;
+      return { doing: `${verb.doing} ${target}`, did, tried: `${verb.tried} ${target}` };
     }
-    case 'delete_file': {
-      const file = visible(target);
-      return { doing: `deleting ${file}`, did: `deleted ${file}`, tried: `delete ${file}` };
-    }
-    case 'run_command': {
-      const command = visible(target);
-      return { doing: `running ${command}`, did: `ran ${command}`, tried: `run ${command}`, failed: `Running ${command} didn't succeed` };
-    }
-    case 'start_app': {
-      const command = visible(target);
-      return { doing: `starting ${command}`, did: `started ${command}`, tried: `start ${command}`, failed: `Starting ${command} didn't succeed` };
-    }
+    case 'delete_file':
+      return { doing: `deleting ${target}`, did: `deleted ${target}`, tried: `delete ${target}` };
+    case 'run_command':
+      return { doing: `running ${target}`, did: `ran ${target}`, tried: `run ${target}`, failed: `Running ${target} didn't succeed` };
+    case 'start_app':
+      return { doing: `starting ${target}`, did: `started ${target}`, tried: `start ${target}`, failed: `Starting ${target} didn't succeed` };
     // The ID means nothing to the user, and the card of the app shows its command.
     case 'read_app_output':
       return { doing: 'reading what an app printed', did: 'read what an app printed', tried: 'read what an app printed' };
     case 'stop_app':
       return { doing: 'stopping an app', did: 'stopped an app', tried: 'stop an app' };
-    case 'check_url': {
-      const address = visible(target);
-      return { doing: `checking ${address}`, did: `checked ${address}`, tried: `check ${address}` };
-    }
+    case 'check_url':
+      return { doing: `checking ${target}`, did: `checked ${target}`, tried: `check ${target}` };
     default:
       return { doing: `using ${tool}`, did: `used ${tool}`, tried: `use ${tool}` };
   }

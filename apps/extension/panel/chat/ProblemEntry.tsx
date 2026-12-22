@@ -14,7 +14,9 @@ import { resetWords } from './resetWords';
 export function ProblemEntry({ item }: { readonly item: ErrorItem }) {
   const [isOpen, setOpen] = useState(false);
   const saidId = useId();
-  const { text, actor, said, resetsAt } = item;
+  const { actor, said, resetsAt } = item;
+  // SidePiper's words, but they come from the server like everything else in the history.
+  const text = visible(item.text);
   // Saved before SidePiper said who acts, so the words are all there is, and they say everything.
   if (actor === undefined) {
     return (

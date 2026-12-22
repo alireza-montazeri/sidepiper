@@ -267,6 +267,17 @@ test('a title with characters that show as nothing or turn the text around shows
   expect(news()).toEqual([`"${marked}" is completed.`]);
 });
 
+test('the problem on the card of a failed task shows, and is read aloud, with a code for each hidden character', async () => {
+  const server = await startScriptedServer();
+  const task = server.conversation([{ kind: 'user', text: 'Fix the footer' }], { mode: 'code', status: 'working' });
+  await openAgents(server);
+
+  task.end('failed', { kind: 'error', text: 'Claude stopped\u202e here. Send your message again.', actor: 'user' });
+
+  await until(() => cards()[0]?.state !== 'Working');
+  expect(cards()).toEqual([{ title: 'Fix the footer', state: 'Failed: Claude stopped\\u{202e} here.' }]);
+});
+
 test('a task deleted while it waits for an answer goes, and nothing counts it any more', async () => {
   const { running, footer, ask } = await twoWorking();
   ask(footer);
