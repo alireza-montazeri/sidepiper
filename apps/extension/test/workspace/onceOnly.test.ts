@@ -129,19 +129,32 @@ const MOMENTS: [string, (window: Window, relay: Relay) => Promise<Kept>][] = [
   ],
 ];
 
-test.each(MOMENTS)('an edit that VS Code ended %s is made exactly once, and Claude gets one result', async (_moment, until_) => {
-  const { chat, relay, folder, openWindow } = await openServerAndFolder({ reply: [EDIT, { write: 'Done.' }] }, { 'style.css': 'a { border: 1px; }' });
-  const window = await openWindow();
-  const id = await window.start();
-  await window.say(id, 'Make the border thicker');
+const REMOVE = { call: { tool: 'delete_file', args: { path: 'style.css' } } };
 
-  await window.restart(await until_(window, relay));
-  await chat.client.ended(id);
+test.each(MOMENTS.flatMap(([moment, at], index) => [['an edit', moment, at, false] as const, ['a delete', moment, at, index === 0] as const]))(
+  '%s that VS Code ended %s is made exactly once, and Claude gets one result',
+  async (what, _moment, at, asksAgain) => {
+    const isEdit = what === 'an edit';
+    const { chat, relay, folder, openWindow } = await openServerAndFolder({ reply: [isEdit ? EDIT : REMOVE, { write: 'Done.' }] }, { 'style.css': 'a { border: 1px; }' });
+    const window = await openWindow();
+    const id = await window.start();
+    await window.say(id, 'Make the border thicker');
+    // Deleting always asks first.
+    if (!isEdit) await window.answer(id, true);
 
-  expect(await readFile(join(folder, 'style.css'), 'utf8')).toBe('a { border: 11px; }');
-  expect((await chat.claude.received()).map(({ isError }) => isError)).toEqual([false]);
-  expect((await chat.client.load(id)).history[1]).toEqual({ kind: 'step', tool: 'edit_file', target: 'style.css', status: 'done', outcome: 'changed' });
-}, 20_000);
+    await window.restart(await at(window, relay));
+    // It wasn't made, so it is made now, and that asks again.
+    if (asksAgain) await window.answer(id, true);
+    await chat.client.ended(id);
+
+    expect(await readdir(folder)).toEqual(isEdit ? ['style.css'] : []);
+    if (isEdit) expect(await readFile(join(folder, 'style.css'), 'utf8')).toBe('a { border: 11px; }');
+    expect((await chat.claude.received()).map(({ isError }) => isError)).toEqual([false]);
+    const outcome = isEdit ? 'changed' : 'deleted';
+    expect((await chat.client.load(id)).history[1]).toEqual({ kind: 'step', tool: isEdit ? 'edit_file' : 'delete_file', target: 'style.css', status: 'done', outcome });
+  },
+  20_000,
+);
 
 /** Drops the connection at one moment of a call, as a network does, and lets the call go on. */
 const DROPS: [string, (window: Window, relay: Relay, folder: string) => Promise<void>][] = [
