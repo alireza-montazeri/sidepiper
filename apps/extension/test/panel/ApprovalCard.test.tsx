@@ -82,6 +82,21 @@ test('a long path is there in full, and characters that would make it look like 
   expect(announcementOf(approval)).toContain(`${folder}photo\\u{202e}gnp.exe.`);
 });
 
+test.each([
+  ['a joiner that shows as nothing', 'photo\u034F.png', 'photo\\u{34f}.png'],
+  ['a variation selector after a letter', 'photo\uFE00.png', 'photo\\u{fe00}.png'],
+  ['a soft hyphen', 'pass\u00ADwords.txt', 'pass\\u{ad}words.txt'],
+  ['a letter that only fills space', '\u3164notes.txt', '\\u{3164}notes.txt'],
+  ['a Braille blank', 'my\u2800notes.txt', 'my\\u{2800}notes.txt'],
+  ['the joiners and selectors that emojis need, which stay', '👩‍👩‍👧 ❤️ 🏴󠁧󠁢󠁳󠁣󠁴󠁿.txt', '👩‍👩‍👧 ❤️ 🏴󠁧󠁢󠁳󠁣󠁴󠁿.txt'],
+])('a path with %s shows as it is, with a code for each character that shows as nothing', (_, path, shown) => {
+  const approval = { ...DELETE, path };
+  show(approval);
+
+  expect(within(card()).getByText((_, element) => element?.tagName === 'CODE').textContent).toBe(shown);
+  expect(announcementOf(approval)).toContain(`${shown}.`);
+});
+
 test('says so when it goes while the keyboard is on it, so that the keyboard can go somewhere', () => {
   const onGone = vi.fn();
   const { unmount } = render(<ApprovalCard approval={DELETE} onGone={onGone} isConnected />);
