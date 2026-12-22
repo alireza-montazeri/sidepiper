@@ -8,7 +8,7 @@ import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { compareTools, toolServerConfig } from '../claude/conversationArguments';
 import { stepEndOf, targetOf, ToolCalls, type ToolOutcome } from '../tools/toolCalls';
-import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, STOPPED, UNREADABLE, unexpectedTools } from './problems';
+import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, RESTARTED, STOPPED, UNREADABLE, unexpectedTools } from './problems';
 import type { Message, MessageFile } from './message';
 import { reasonOf } from './sessionFile';
 import { SessionRecord, type SessionRecordOptions } from './sessionRecord';
@@ -87,7 +87,7 @@ export class Session {
     this.#publish = options.publish;
     this.#env = options.saved.env;
     // The server stopped in the middle of a reply, and Claude stopped with it.
-    if (this.isWorking) this.record.endRequest('failed');
+    if (this.isWorking) this.record.endRequest('failed', { kind: 'error', text: RESTARTED });
   }
 
   get isWorking(): boolean {
