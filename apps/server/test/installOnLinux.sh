@@ -220,6 +220,14 @@ cat > "$WORK/bin/claude" << CLAUDE
 #!/bin/sh
 # Leaves a mark if it can read a file that only another group of the owner's may read.
 ! cat $WORK/group-only > /dev/null 2>&1 || touch $FAKE/read-group-only
+# Writes down what it could do of what the stricter settings of the service forbid. Empty if nothing.
+{
+  [ ! -e /proc/1 ] || echo 'sees the processes of others'
+  [ ! -e /proc/meminfo ] || echo 'sees the memory of the system'
+  ! unshare --user true 2> /dev/null || echo 'makes namespaces'
+  ! setarch "\$(uname -m)" -R true 2> /dev/null || echo 'changes its personality'
+  [ "\$(ulimit -Hc)" = 0 ] || echo 'may leave a core file'
+} > $FAKE/could-do 2>&1
 # While the file "hungry" is there, a conversation does nothing but use up the memory.
 case "$FAKE/hungry \$*" in
   *stream-json*) [ ! -e $FAKE/hungry ] || exec $NODE -e 'const all = []; setInterval(() => all.push(Buffer.alloc(2e7, 1)), 20)' ;;
@@ -329,6 +337,24 @@ check '... and has no rights of an administrator, not even to hand on' [ "$(righ
 own_group() { [ "$(grep -E '^(Gid|Groups):' "/proc/$1/status" | cut -f 2- | xargs)" = "$(id -g) $(id -g) $(id -g) $(id -g)" ]; }
 check "it has only the owner's own group, not $GROUP" own_group "$(service MainPID)"
 check "it can't change the system" not sudo nsenter --target "$(service MainPID)" --mount touch /etc/sidepiper-check
+# The stricter settings that Claude Code still runs with, as the system applied them (DESIGN D-122).
+STRICT='LimitCORE=0
+LockPersonality=yes
+ProcSubset=pid
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallErrorNumber=1
+TasksMax=512'
+strict() { systemctl show sidepiper --property "$(cut -d= -f1 <<< "$STRICT" | paste -sd,)" | LC_ALL=C sort; }
+check 'it has the stricter settings' diff <(LC_ALL=C sort <<< "$STRICT") <(strict)
+system_calls() { systemctl show sidepiper --property SystemCallFilter --value | tr ' ' '\n' | grep -xE 'setresuid|ptrace|mount' | xargs; }
+check '... and only the system calls of an ordinary service, which include those that setpriv needs' [ "$(system_calls)" = setresuid ]
 # As the owner, with the files as the service sees them.
 inside() { sudo nsenter --target "$(service MainPID)" --mount --setuid "$(id -u)" --setgid "$(id -g)" env HOME="$HOME" bash -c "$1"; }
 check 'it can write where Claude Code keeps its files' inside 'touch ~/.claude/install-check ~/.claude.json.install-check && rm ~/.claude.json.install-check'
@@ -342,6 +368,9 @@ check "Claude Code doesn't update itself" [ "$(grep -c '^DISABLE_AUTOUPDATER=1$'
 claude=$(ls "$FAKE/holding")
 check "Claude has only the owner's own group too" own_group "$claude"
 check '... and could not read the file of that group' not test -e "$FAKE/read-group-only"
+cp "$FAKE/could-do" "$WORK/output"
+[ -f "$FAKE/could-do" ] && [ ! -s "$FAKE/could-do" ]
+result $? "Claude can't see other processes or the memory of the system, make namespaces, change its personality or leave a core file"
 port_socket=$(listening_socket 8765)
 check 'SidePiper has the socket of its port' has_socket "$(service MainPID)" "$port_socket"
 check "Claude doesn't get SidePiper's port" not has_socket "$claude" "$port_socket"
