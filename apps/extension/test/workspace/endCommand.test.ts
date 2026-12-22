@@ -104,11 +104,12 @@ test.runIf(isWindows)('on Windows, SidePiper\'s helper leaves nothing in the pro
   const { tools, folder } = await openWithPrograms();
   const elsewhere = await temporaryFolder();
   // Windows then has no folder for the cache that PowerShell keeps, which it puts in its working folder instead.
-  setForTest({ USERPROFILE: elsewhere });
+  // Its temporary folder too, so that the cache lands where the test cleans up.
+  setForTest({ USERPROFILE: elsewhere, TEMP: elsewhere, TMP: elsewhere });
   const before = await readdir(folder);
 
   // PowerShell saves its cache only some seconds after it starts.
   expect(await tools.run({ tool: 'run_command', args: { command: `${NODE} -e "setTimeout(() => {}, 15000)"` } })).toMatchObject({ isError: false });
 
   expect(await readdir(folder)).toEqual(before);
-});
+}, 30_000);
