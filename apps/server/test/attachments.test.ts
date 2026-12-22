@@ -143,10 +143,10 @@ test('no file name or content reaches the log', async () => {
   const id = await client.start();
   const secret = { name: 'payslip-kim.png', text: 'Salary 123456' };
 
-  await client.ask('POST', `/v1/sessions/${id}/messages`, { text: 'Hi', attachments: [attachedText('bad\u0000.txt', 'x'), attachedPicture(secret.name)] });
+  await client.ask('POST', `/v1/sessions/${id}/messages`, { text: 'Hi', attachments: [attachedText('broken\u0000.txt', 'x'), attachedPicture(secret.name)] });
   await client.ask('POST', `/v1/sessions/${id}/messages`, { text: 'Hi', attachments: [attachedPicture(secret.name), attachedText('notes.txt', secret.text)] });
   await client.ended(id);
 
   expect(printed()).toMatch(/Claude was lost/);
-  expect(printed()).not.toMatch(/payslip|Salary|notes\.txt|bad/);
+  expect(printed()).not.toMatch(/payslip|Salary|notes\.txt|broken/);
 });
