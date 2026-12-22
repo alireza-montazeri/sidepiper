@@ -342,6 +342,7 @@ STRICT='LimitCORE=0
 LockPersonality=yes
 ProcSubset=pid
 ProtectClock=yes
+ProtectHome=tmpfs
 ProtectHostname=yes
 ProtectKernelLogs=yes
 ProtectProc=invisible
@@ -361,6 +362,9 @@ check 'it can write where Claude Code keeps its files' inside 'touch ~/.claude/i
 for attempt in 'cat ~/.ssh/install-check' 'echo key >> ~/.ssh/authorized_keys' 'mv ~/.ssh ~/.ssh-install-check'; do
   check "... but not: $attempt" not inside "$attempt"
 done
+# There the owner's own systemd listens while the owner is signed in, and would start anything outside the service, and
+# there may be the owner's agents for SSH keys.
+check "it can't reach what runs for the owner in /run/user" [ -z "$(inside 'ls -A /run/user')" ]
 start_chat
 sudo cat "/proc/$(service MainPID)/environ" "/proc/$(ls "$FAKE/holding")/environ" | tr '\0' '\n' > "$WORK/environment"
 check "neither it nor Claude sees the API key of the owner's shell" not grep ANTHROPIC "$WORK/environment"
