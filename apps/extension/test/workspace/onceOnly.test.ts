@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { settle, until } from '../../../../test/support/clock';
@@ -250,9 +250,34 @@ test.each([
   if (what === 'a command') await window.answer(id, true);
   await chat.client.ended(id);
 
-  expect(await chat.claude.received()).toMatchObject([{ isError: true, text: expect.stringMatching(/couldn't note.*so it wasn't done.*has space/is) as string }]);
+  // A folder in the way is no full drive, so the words say what the system said instead (92).
+  const [received] = await chat.claude.received();
+  expect(received).toMatchObject({
+    isError: true,
+    text: expect.stringMatching(/^SidePiper couldn't note on the user's computer that it was doing this, so it wasn't done \(the system said E[A-Z]+\)\. Try it once more\./) as string,
+  });
+  expect(received?.text).not.toMatch(/full|space/);
   expect(await readFile(join(folder, 'style.css'), 'utf8')).toBe('a { border: 1px; }');
   expect(await timesRun(folder)).toBe(0);
+}, 20_000);
+
+// Writing to /dev/full always fails as on a full drive, and only Linux has it.
+test.runIf(process.platform === 'linux')("a call that SidePiper can't note because the drive is full is called that, with what the user can do", async () => {
+  const { chat, folder, openWindow } = await openServerAndFolder({ reply: [EDIT, { write: 'Done.' }] }, { 'style.css': 'a { border: 1px; }' });
+  const window = await openWindow();
+  await mkdir(window.storage, { recursive: true });
+  await symlink('/dev/full', join(window.storage, 'handled-calls.json.new'));
+  const id = await window.start();
+  await window.say(id, 'Do it');
+  await chat.client.ended(id);
+
+  expect(await chat.claude.received()).toMatchObject([
+    {
+      isError: true,
+      text: "SidePiper couldn't note on the user's computer that it was doing this, because the drive with VS Code's data is full, so it wasn't done. Ask the user to make space on it, then try again.",
+    },
+  ]);
+  expect(await readFile(join(folder, 'style.css'), 'utf8')).toBe('a { border: 1px; }');
 }, 20_000);
 
 test('with a damaged record, a command waiting from before VS Code started again is answered as interrupted, and the record is set aside', async () => {

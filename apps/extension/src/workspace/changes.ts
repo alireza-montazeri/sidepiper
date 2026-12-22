@@ -6,6 +6,7 @@ import * as z from 'zod';
 import { parseJson } from '../connection/parseJson';
 import { countLines, type LineCounts } from './countLines';
 import { codeOf, fileKey, hashOf, hashOfFile, isMissing, isWithoutLinks, mayWrite, placeOf, removeFile, removeIfEmpty, replaceFile, temporaryFor, type FileVersion } from './projectFiles';
+import { notKept } from './notKept';
 import { Refusal } from './projectPath';
 
 /** One file of a project. The root is the project folder's real path, and the other path has "/" between folders. */
@@ -461,15 +462,8 @@ export class Changes {
   }
 }
 
-/** Only the system can say that the drive is full. Anything else is worded as what it is. */
 function cantKeep(path: string, error: unknown): Refusal {
-  const code = codeOf(error);
-  if (code === 'ENOSPC' || code === 'EDQUOT') {
-    return new Refusal(`SidePiper couldn't keep the original of ${path}, because the drive with VS Code's data is full, so nothing was changed. Ask the user to make space on it, then try again.`);
-  }
-  return new Refusal(
-    `SidePiper couldn't keep the original of ${path}, so nothing was changed (the system said ${code ?? 'nothing more'}). Try it once more. If it fails again, ask the user to check that VS Code can write to its data folder.`,
-  );
+  return notKept(`SidePiper couldn't keep the original of ${path}`, 'so nothing was changed', error);
 }
 
 /** The record once a change is made. A file that is back to its original is no longer in it. */

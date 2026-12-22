@@ -4,8 +4,8 @@ import { dirname, join } from 'node:path';
 import { MAX_TOOL_RESULT_LENGTH, StepOutcomeSchema } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { parseJson } from '../connection/parseJson';
-import { codeOf, isMissing } from './projectFiles';
-import { Refusal } from './projectPath';
+import { notKept } from './notKept';
+import { isMissing } from './projectFiles';
 import type { ToolOutcome } from './workspaceTools';
 
 /** Far longer than Claude Code waits for a call, so that a call offered again is never carried out a second time. */
@@ -88,9 +88,7 @@ export class HandledCalls {
       await this.#save();
     } catch (error) {
       this.#calls.delete(key);
-      throw new Refusal(
-        `SidePiper couldn't note on the user's computer that it was doing this, so it wasn't done (the system said ${codeOf(error) ?? 'nothing more'}). Ask the user to check that the drive with VS Code's data has space.`,
-      );
+      throw notKept("SidePiper couldn't note on the user's computer that it was doing this", "so it wasn't done", error);
     }
   }
 
