@@ -311,7 +311,15 @@ export class WorkspaceTools {
       throw new Refusal(`No app that start_app started in this conversation listens on ${where} now. Use read_app_output to see an app's address, or start it with start_app.`);
     }
     try {
-      return describePage(await loadPage({ listening, path: `${address.pathname}${address.search}`, hostHeader: address.host, waitMs: this.#commands.pageWaitMs, signal }));
+      const page = await loadPage({ listening, path: `${address.pathname}${address.search}`, hostHeader: address.host, waitMs: this.#commands.pageWaitMs, signal });
+      // The app may have ended meanwhile, or another program taken the port with a narrower address, and answered instead.
+      const after = await this.#commands.listenerFor(sessionId, port, address.hostname === '127.0.0.1');
+      if (after?.pid !== listening.pid || after.host !== listening.host) {
+        throw new Refusal(
+          `The app stopped listening on port ${String(port)} while the page loaded, so SidePiper didn't pass on what came back: another program may have answered. Use read_app_output to see whether the app still runs.`,
+        );
+      }
+      return describePage(page);
     } catch (error) {
       if (signal?.aborted === true) throw new Stopped();
       if (error instanceof NoPage) throw new Refusal(error.message);
