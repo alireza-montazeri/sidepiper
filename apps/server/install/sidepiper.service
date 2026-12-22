@@ -60,6 +60,30 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 UMask=0077
+# Each of these was tried with the real Claude Code, alone and together (DESIGN D-122). It sees only its own processes, and
+# none of the system's own figures in /proc.
+ProtectProc=invisible
+ProcSubset=pid
+# It can't read the kernel's log, set the clock or the server's name, make namespaces, take the processor for itself, or
+# change how programs run.
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+# Only the system calls of an ordinary service, which include those setpriv needs, and only for this processor, not its
+# 32-bit ones. Any other call fails with an error that Node.js and Claude Code can handle, instead of ending them.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# Internet, its own sockets, and the list of network interfaces, which Node.js reads.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# The most Claudes SidePiper allows, 4 working and 4 waiting, used fewer than 100 tasks together. This leaves room five times
+# over, and stops one that goes wild. Memory has no limit: a long conversation needs more, and no number fits every server.
+TasksMax=512
+# A Claude or server that crashes leaves no copy of its memory, which may hold the access key or a conversation.
+LimitCORE=0
 
 [Install]
 WantedBy=multi-user.target
