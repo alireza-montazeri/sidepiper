@@ -8,6 +8,8 @@ In the Code tab, Claude can also work on the folder open in VS Code: list its fi
 
 The Agents tab shows every Code conversation of the folder as a task, with its state: Needs approval, Working, Completed, Stopped or Failed. A number on the SidePiper icon counts the tasks that wait for you. You can start a task from the tab and go on with something else while Claude works, stop one, or open it in the Code tab. A question is answered there, through Review, where the whole of it shows. When two tasks changed the same file, Undo names the other one and says whether its changes are lost or stay.
 
+A dropped connection, a computer waking from sleep, a restart of VS Code or of the server never makes a change or a command happen twice. SidePiper notes each one on your computer before it happens. A command that a restart cut off is not run again, and Claude is told that its result is unknown. A question can't be answered while SidePiper reconnects, and goes if Claude no longer waits for it. A reply that a server restart cut off says so, and you send your message again.
+
 ## Build it
 
 You need Node.js 24 and VS Code 1.101 or newer.
