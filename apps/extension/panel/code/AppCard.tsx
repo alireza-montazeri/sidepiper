@@ -44,17 +44,6 @@ export function AppCard({ app, onGone }: AppCardProps) {
   const { id, command, status, address, output } = app;
   const statusId = useId();
   const isRunning = status === 'starting' || status === 'running';
-  const buttons = useRef<HTMLDivElement>(null);
-
-  // Before the buttons change, because afterwards nobody can tell where the keyboard was.
-  useLayoutEffect(() => {
-    const shown = buttons.current;
-    return () => {
-      if (shown?.contains(document.activeElement) === true) onGone();
-    };
-    // Only when the buttons change. The function may be another one each time.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isRunning]);
 
   return (
     <section className="app" aria-label={`App ${visible(command)}`} aria-describedby={statusId}>
@@ -71,19 +60,20 @@ export function AppCard({ app, onGone }: AppCardProps) {
           {readable(output)}
         </pre>
       )}
-      <div className="app-actions" ref={buttons}>
-        {isRunning && isLocal(address) && (
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              tell({ type: 'openApp', id });
-            }}
-          >
-            Open
-          </button>
-        )}
-        {isRunning && (
+      {/* Each set of buttons goes as a whole, so that it can tell whether the keyboard was on it. */}
+      {isRunning && (
+        <Actions key="running" onGone={onGone}>
+          {isLocal(address) && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                tell({ type: 'openApp', id });
+              }}
+            >
+              Open
+            </button>
+          )}
           <button
             type="button"
             className="secondary"
@@ -93,8 +83,10 @@ export function AppCard({ app, onGone }: AppCardProps) {
           >
             Stop
           </button>
-        )}
-        {(status === 'stopped' || status === 'ended') && (
+        </Actions>
+      )}
+      {(status === 'stopped' || status === 'ended') && (
+        <Actions key="ended" onGone={onGone}>
           <button
             type="button"
             className="secondary"
@@ -104,8 +96,26 @@ export function AppCard({ app, onGone }: AppCardProps) {
           >
             Remove
           </button>
-        )}
-      </div>
+        </Actions>
+      )}
     </section>
+  );
+}
+
+/** Tells when it goes with the keyboard on one of its buttons. Until then it is still on screen to ask. */
+function Actions({ onGone, children }: { readonly onGone: () => void; readonly children: React.ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const shown = frame.current;
+    return () => {
+      if (shown?.contains(document.activeElement) === true) onGone();
+    };
+    // Only when the buttons go. The function may be another one each time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div className="app-actions" ref={frame}>
+      {children}
+    </div>
   );
 }

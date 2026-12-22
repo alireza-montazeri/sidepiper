@@ -97,12 +97,16 @@ test('an app shows while it starts, then with its address and Open, and Stop end
   expect(running.opened).toEqual([`http://localhost:${String(port)}/`]);
 
   const programs = await startedIn(folder);
-  await user.click(within(card).getByRole('button', { name: 'Stop' }));
+  within(card).getByRole('button', { name: 'Stop' }).focus();
+  await user.keyboard('{Enter}');
   await until(() => card.textContent.includes('Stopped'));
   expect(await stillRunning(programs)).toEqual([]);
   expect(within(card).queryByRole('button', { name: 'Open' })).toBeNull();
-  await user.click(within(card).getByRole('button', { name: 'Remove' }));
+  expect(document.activeElement, 'not nowhere').toBe(messageBox());
+  within(card).getByRole('button', { name: 'Remove' }).focus();
+  await user.keyboard('{Enter}');
   expect(apps()).toEqual([]);
+  expect(document.activeElement, 'not nowhere').toBe(messageBox());
 }, 40_000);
 
 test('an app that ends by itself says so, with what it printed last', async () => {
