@@ -41,9 +41,9 @@ main() {
     'key ') server_program --show-key ;;
     'key --new') change_key ;;
     'restart ') restart && say 'SidePiper is running.' ;;
-    update*) update "$2" ;;
-    'rollback ') rollback ;;
-    uninstall*) uninstall "${2:-}" ;;
+    update*) take_lock && update "$2" ;;
+    'rollback ') take_lock && rollback ;;
+    uninstall*) take_lock && uninstall "${2:-}" ;;
   esac
 }
 
@@ -132,10 +132,12 @@ uninstall() {
   fi
 
   systemctl disable --now --quiet sidepiper || true
-  rm -f -- "$UNIT" "$COMMAND"
+  # With what an installer that was cut off may have left beside them.
+  rm -f -- "$UNIT" "$UNIT.new" "$COMMAND" "$COMMAND.new"
   systemctl daemon-reload
   systemctl reset-failed sidepiper 2> /dev/null || true
   rm -rf -- "$PROGRAM_DIR"
+  rm -f -- "$LOCK"
   say 'SidePiper is removed.'
   if [ "$1" = --delete-data ]; then
     as_owner rm -rf -- "$data"

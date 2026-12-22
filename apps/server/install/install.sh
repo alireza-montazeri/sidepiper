@@ -25,6 +25,7 @@ main() {
   if [ "${1:-}" = --as-root ]; then
     # Started by the part below, or by "sidepiper update".
     read -r OWNER NODE CLAUDE PORT <<< "${*:2}"
+    take_lock
     check_system
     report
     install_build
@@ -166,6 +167,10 @@ install_build() {
 
   if is_running "$build"; then
     say "SidePiper $build is already installed and running. Nothing was changed."
+  elif verify_installed "$build"; then
+    # The same build again, for example with another port. Kept, so that it is never missing for a moment.
+    change_to "$build"
+    say "SidePiper $build is installed and running. It starts with this server from now on."
   else
     mkdir -p "$PROGRAM_DIR"
     rm -rf -- "$folder.new" "$folder.old"
@@ -178,7 +183,9 @@ install_build() {
     (verify_package "$folder.new") || { rm -rf -- "$folder.new" && exit 1; }
     [ "$(build_of "$folder.new")" = "$build" ] || { rm -rf -- "$folder.new" && odd_package; }
     chmod 0755 "$folder.new/sidepiper"
-    # The same build again, for example with another port. Replaced as a whole, in case it was damaged.
+    # On the disk before any name or service file leads to it, so that a power cut can't leave half a build to start.
+    sync
+    # A damaged copy of the same build is replaced as a whole.
     if [ -d "$folder" ]; then mv -T "$folder" "$folder.old"; fi
     mv -T "$folder.new" "$folder"
     rm -rf -- "$folder.old"

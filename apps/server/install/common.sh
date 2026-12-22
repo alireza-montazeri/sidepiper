@@ -10,6 +10,8 @@
 PROGRAM_DIR=/opt/sidepiper
 UNIT=/etc/systemd/system/sidepiper.service
 COMMAND=/usr/local/bin/sidepiper
+# Only root can write in /run, and it is empty again after a restart.
+LOCK=/run/sidepiper.lock
 
 # What SidePiper said about itself when it last answered, such as "0.1.0 signedIn subscription".
 HEALTH=''
@@ -170,6 +172,15 @@ wait_for_answer() {
   return 1
 }
 
+# One installer at a time, so that two can't mix their builds, settings and names. The system lets go of the lock when the
+# installer ends in any way, also when it is killed, so one that was cut off never holds up the next. A command that
+# runs the installer of a package passes its lock on.
+take_lock() {
+  if [ "$(readlink /proc/$$/fd/9 2> /dev/null)" != "$LOCK" ]; then exec 9> "$LOCK"; fi
+  flock --nonblock 9 ||
+    fail 'SidePiper is being installed, updated or removed right now. Wait until that has finished, then try again. Nothing was changed.'
+}
+
 # <file>.new becomes <file> in one go, so that Ctrl+C or a power cut can't leave half a file.
 put_in_place() { sync "$1.new" && mv -T "$1.new" "$1"; }
 
@@ -186,11 +197,13 @@ unit_for() { # <build>
 start_build() { # <build>, with the settings as they are now. Succeeds once it answers
   # The installer reads the service file as the owner, whatever the owner's shell says about new files.
   umask 022
+  # The service file last, because a start of the server uses it: until the build answers once, a power cut leaves the one
+  # that ran before.
   settings > "$PROGRAM_DIR/settings.new" &&
     put_in_place "$PROGRAM_DIR/settings" &&
+    link "$1" "$PROGRAM_DIR/current" &&
     unit_for "$1" > "$UNIT.new" &&
     put_in_place "$UNIT" &&
-    link "$1" "$PROGRAM_DIR/current" &&
     link "$PROGRAM_DIR/current/sidepiper" "$COMMAND" &&
     systemctl daemon-reload &&
     systemctl enable --quiet sidepiper &&
@@ -201,10 +214,14 @@ start_build() { # <build>, with the settings as they are now. Succeeds once it a
 # Starts another build, or the same one with other settings, and keeps the one before it. If that doesn't answer, the one
 # before it runs again with the settings it had, because they may be what went wrong.
 change_to() { # <build>
-  local before settings_before
+  local before previous settings_before
   before=$(readlink "$PROGRAM_DIR/current" || true)
+  previous=$(readlink "$PROGRAM_DIR/previous" || true)
   # If they are damaged, the new ones have to do.
   settings_before=$( (read_settings && settings) || settings)
+  # Before anything else changes, so that after a power cut at any point, rollback goes back to what ran before. Going
+  # back to that one already, it is named once it runs, so that a power cut never leaves both names on the same build.
+  if [ -n "$before" ] && [ "$before" != "$1" ] && [ "$1" != "$previous" ]; then link "$before" "$PROGRAM_DIR/previous"; fi
   if start_build "$1"; then
     if [ -n "$before" ] && [ "$before" != "$1" ]; then link "$before" "$PROGRAM_DIR/previous"; fi
     remove_old_builds
@@ -220,6 +237,7 @@ change_to() { # <build>
   # shellcheck source=/dev/null
   . <(say "$settings_before")
   start_build "$before" || fail 'That does not answer either. To see what it says: sidepiper log'
+  if [ -n "$previous" ]; then link "$previous" "$PROGRAM_DIR/previous"; else rm -f -- "$PROGRAM_DIR/previous"; fi
   remove_old_builds
   fail "SidePiper $before is running again, as before. Your access key and conversations are as they were."
 }

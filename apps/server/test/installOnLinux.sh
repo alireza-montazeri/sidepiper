@@ -428,6 +428,79 @@ check '... and leaves files that the installer can read, whatever the shell says
 check '... and the conversations are still there' lists "$CHAT"
 says 'rollback again goes forward, also with sudo' 0 "$second is running again" sudo sidepiper rollback
 
+# --- One at a time, and cut off at any step ---
+
+echo
+# Stand in for each command with which the installer changes something. The one whose turn is in cut-at ends the whole
+# installer at once, before it does its work, as a power cut would. While the file cut-hold is there, each one waits.
+mkdir "$WORK/cut"
+for command in mv ln rm sync systemctl chmod; do
+  cat > "$WORK/cut/$command" << CUT
+#!/bin/bash
+case "$command \${1:-}" in
+  'systemctl is-active' | 'systemctl is-failed' | 'systemctl is-enabled' | 'systemctl show') ;;
+  *)
+    while [ -e $WORK/cut-hold ]; do touch $WORK/cut-held && sleep 0.1; done
+    step=\$((\$(cat $WORK/cut-count) + 1))
+    echo \$step > $WORK/cut-count
+    [ \$step != "\$(cat $WORK/cut-at)" ] || kill -KILL -- -\$(ps -o pgid= -p \$\$ | tr -d ' ')
+    ;;
+esac
+exec /usr/bin/$command "\$@"
+CUT
+  chmod +x "$WORK/cut/$command"
+done
+cut_installer() { # <package folder>. As sidepiper update runs it, in a process group of its own
+  echo 0 > "$WORK/cut-count"
+  sudo env PATH="$WORK/cut:$PATH" setsid --wait bash "$1/install.sh" --as-root "$USER" "$NODE" "$WORK/bin/claude" 8765
+}
+sudo tar -C / -cpf "$WORK/start.tar" opt/sidepiper etc/systemd/system/sidepiper.service
+back_to_start() {
+  sudo systemctl stop sidepiper &&
+    sudo rm -rf /opt/sidepiper /etc/systemd/system/sidepiper.service.new /usr/local/bin/sidepiper.new &&
+    sudo tar -C / -xpf "$WORK/start.tar" && sudo systemctl daemon-reload && sudo systemctl start sidepiper && wait_for 15 is_up
+}
+
+echo 0 > "$WORK/cut-at"
+touch "$WORK/cut-hold"
+cut_installer "$WORK/c/sidepiper-server-0.1.0" > "$WORK/first-installer" 2>&1 &
+first_installer=$!
+wait_for 30 test -e "$WORK/cut-held"
+says 'a second installer while one runs is refused' 1 'right now' bash "$WORK/a/install.sh"
+says '... and so is rollback' 1 'right now' sidepiper rollback
+check '... and neither changed anything' [ "$(build current) $(build previous)" = "$second $first" ]
+rm "$WORK/cut-hold"
+wait "$first_installer"
+check '... while the first one goes on to the end' [ "$?" = 0 ]
+steps=$(cat "$WORK/cut-count")
+third=$(build current)
+
+# Each time from the same start: the second build runs, and the first one is the one before it.
+: > "$WORK/no-start" && : > "$WORK/no-rollback"
+for ((at = 1; at <= steps; at++)); do
+  back_to_start || echo "$at: could not go back to the start" >> "$WORK/no-start"
+  echo "$at" > "$WORK/cut-at"
+  cut_installer "$WORK/c/sidepiper-server-0.1.0" > /dev/null 2>&1
+  # What a start of the server does.
+  sudo systemctl daemon-reload && sudo systemctl restart sidepiper
+  wait_for 15 is_up || echo "$at: nothing answers, with $(build current) as the current version" >> "$WORK/no-start"
+  was=$(build current)
+  if ! sidepiper rollback > /dev/null 2>&1 || ! is_up; then
+    echo "$at: rollback from $was failed" >> "$WORK/no-rollback"
+  elif [ "$was" = "$third" ] && [ "$(build current)" != "$second" ]; then
+    echo "$at: rollback from the new version went to $(build current), not to $second" >> "$WORK/no-rollback"
+  elif [ "$(build current)" != "$second" ] && [ "$(build current)" != "$first" ]; then
+    echo "$at: rollback went to $(build current)" >> "$WORK/no-rollback"
+  fi
+done
+cp "$WORK/no-start" "$WORK/output"
+[ "$steps" -gt 10 ] && [ ! -s "$WORK/no-start" ]
+result $? "an update ended at any of its $steps steps leaves a version that starts"
+cp "$WORK/no-rollback" "$WORK/output"
+[ ! -s "$WORK/no-rollback" ]
+result $? '... and rollback goes back to the version before the update, or stays on it'
+check 'the next installer is not held up by one that was ended' back_to_start
+
 # --- The access key ---
 
 echo
