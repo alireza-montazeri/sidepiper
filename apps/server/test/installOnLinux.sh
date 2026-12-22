@@ -76,10 +76,10 @@ also() { # <what is expected> <text that the last command said>
 not() { ! "$@"; }
 
 # Every file that the installer could touch: its name, kind, permissions, owner, size and time. Without the file that the
-# output of this script goes to, if there is one.
+# output of this script goes to, if there is one, and the certificates, which the system's own updates change at any time.
 OUTPUT=$(readlink /proc/$$/fd/1)
 snapshot() {
-  sudo find /etc /opt /usr/local "$HOME" \( -path "$WORK" -o -path "$OUTPUT" \) -prune -o -printf '%p %y %m %u %s %T@ %l\n' | sort > "$WORK/$1"
+  sudo find /etc /opt /usr/local "$HOME" \( -path "$WORK" -o -path "$OUTPUT" -o -path /etc/ssl/certs \) -prune -o -printf '%p %y %m %u %s %T@ %l\n' | sort > "$WORK/$1"
 }
 
 wait_for() { # <seconds> <command>
@@ -455,7 +455,10 @@ case "$command \${1:-}" in
     while [ -e $WORK/cut-hold ]; do touch $WORK/cut-held && sleep 0.1; done
     step=\$((\$(cat $WORK/cut-count) + 1))
     echo \$step > $WORK/cut-count
-    [ \$step != "\$(cat $WORK/cut-at)" ] || kill -KILL -- -\$(ps -o pgid= -p \$\$ | tr -d ' ')
+    if [ \$step = "\$(cat $WORK/cut-at)" ]; then
+      echo "$command \$*" | sed "s|$WORK|...|g" | cut -c 1-60 > $WORK/cut-last
+      kill -KILL -- -\$(ps -o pgid= -p \$\$ | tr -d ' ')
+    fi
     ;;
 esac
 exec /usr/bin/$command "\$@"
@@ -488,11 +491,16 @@ steps=$(cat "$WORK/cut-count")
 third=$(build current)
 
 # Each time from the same start: the second build runs, and the first one is the one before it.
-: > "$WORK/no-start" && : > "$WORK/no-rollback"
+name() { # <build>
+  case $1 in "$first") echo first ;; "$second") echo second ;; "$third") echo new ;; '') echo none ;; *) echo "$1" ;; esac
+}
+served() { sed -n 's|^ExecStart=.*/opt/sidepiper/\([^/]*\)/.*|\1|p' /etc/systemd/system/sidepiper.service; }
+: > "$WORK/no-start" && : > "$WORK/no-rollback" && : > "$WORK/cuts"
 for ((at = 1; at <= steps; at++)); do
   back_to_start || echo "$at: could not go back to the start" >> "$WORK/no-start"
   echo "$at" > "$WORK/cut-at"
   cut_installer "$WORK/c/sidepiper-server-0.1.0" > /dev/null 2>&1
+  left="current $(name "$(build current)"), previous $(name "$(build previous)"), service file $(name "$(served)")"
   # What a start of the server does.
   sudo systemctl daemon-reload && sudo systemctl restart sidepiper
   wait_for 15 is_up || echo "$at: nothing answers, with $(build current) as the current version" >> "$WORK/no-start"
@@ -504,6 +512,7 @@ for ((at = 1; at <= steps; at++)); do
   elif [ "$(build current)" != "$second" ] && [ "$(build current)" != "$first" ]; then
     echo "$at: rollback went to $(build current)" >> "$WORK/no-rollback"
   fi
+  printf '%2d before %-60s %s; rollback to %s\n' "$at" "$(cat "$WORK/cut-last")" "$left" "$(name "$(build current)")" >> "$WORK/cuts"
 done
 cp "$WORK/no-start" "$WORK/output"
 [ "$steps" -gt 10 ] && [ ! -s "$WORK/no-start" ]
@@ -511,6 +520,8 @@ result $? "an update ended at any of its $steps steps leaves a version that star
 cp "$WORK/no-rollback" "$WORK/output"
 [ ! -s "$WORK/no-rollback" ]
 result $? '... and rollback goes back to the version before the update, or stays on it'
+echo '        What each cut left behind:'
+sed 's/^/        /' "$WORK/cuts"
 check 'the next installer is not held up by one that was ended' back_to_start
 
 # --- The access key ---
