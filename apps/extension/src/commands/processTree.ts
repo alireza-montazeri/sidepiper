@@ -1,6 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { tmpdir } from 'node:os';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -90,7 +91,9 @@ class WindowsTree implements ProcessTree {
   static async start({ command, folder, environment, onOutput }: TreeOptions): Promise<WindowsTree> {
     const modules = Object.entries(environment).find(([name]) => name.toUpperCase() === 'PSMODULEPATH')?.[1] ?? '';
     const child = spawn(windowsPowerShell(environment), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', ENCODED_SCRIPT], {
-      cwd: folder,
+      // Only the command starts in the project. Where Windows can't name the user's own folder for data, PowerShell
+      // keeps a cache in the folder it runs in.
+      cwd: tmpdir(),
       env: { ...environment, SIDEPIPER_COMMAND: command, SIDEPIPER_FOLDER: folder, SIDEPIPER_MODULES: modules },
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,

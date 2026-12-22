@@ -1,8 +1,8 @@
 import { readdir } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { Commands } from '../../src/commands/commands';
-import { openProject } from './support/project';
-import { addPrograms, nodeRuns, setForTest, startedIn, stillRunning, untilStarted } from './support/programs';
+import { openProject, temporaryFolder } from './support/project';
+import { addPrograms, NODE, nodeRuns, setForTest, startedIn, stillRunning, untilStarted } from './support/programs';
 
 const isWindows = process.platform === 'win32';
 
@@ -98,4 +98,17 @@ test.runIf(isWindows)('on Windows, if the job that ends everything can\'t be set
     isError: true,
   });
   expect(await startedIn(folder)).toEqual([]);
+});
+
+test.runIf(isWindows)('on Windows, SidePiper\'s helper leaves nothing in the project, even when Windows can\'t say where its own files go', async () => {
+  const { tools, folder } = await openWithPrograms();
+  const elsewhere = await temporaryFolder();
+  // Windows then has no folder for the cache that PowerShell keeps, which it puts in its working folder instead.
+  setForTest({ USERPROFILE: elsewhere });
+  const before = await readdir(folder);
+
+  // PowerShell saves its cache only some seconds after it starts.
+  expect(await tools.run({ tool: 'run_command', args: { command: `${NODE} -e "setTimeout(() => {}, 15000)"` } })).toMatchObject({ isError: false });
+
+  expect(await readdir(folder)).toEqual(before);
 });
