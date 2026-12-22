@@ -1,6 +1,7 @@
 import type { ErrorItem } from '@sidepiper/protocol';
 import { useId, useState } from 'react';
 import { splitFirstSentence } from '../../src/text/sentences';
+import { visible } from '../../src/text/visible';
 import { CopyDetails } from '../shared/CopyDetails';
 import { ErrorIcon } from '../shared/icons';
 import { WHO_ACTS } from '../shared/whoActs';
@@ -49,7 +50,8 @@ export function ProblemEntry({ item }: { readonly item: ErrorItem }) {
               Details
             </button>
             <div id={saidId} hidden={!isOpen}>
-              {isOpen && <p className="said">{said}</p>}
+              {/* Claude Code's own words, which can hold characters that show as nothing or turn the text around. */}
+              {isOpen && <p className="said">{visible(said)}</p>}
             </div>
           </>
         )}

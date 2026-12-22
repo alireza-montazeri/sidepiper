@@ -70,6 +70,17 @@ test("a screen reader is told the problem once, with when it resets, but not Cla
   expect(announced).toEqual([`Problem: ${SIGNED_OUT.text} ${reset ?? ''}`, 'Note: Stopped.']);
 });
 
+test("Claude Code's words under Details show a code for each character that shows as nothing or turns the text around", async () => {
+  const user = userEvent.setup();
+  const { conversation } = await openRemembered();
+
+  conversation.end('failed', { ...SIGNED_OUT, said: 'Not logged in \u202e· Please run /login\u2060' });
+  await until(() => screen.queryByRole('article', { name: 'Problem' }) !== null);
+  await user.click(within(screen.getByRole('article', { name: 'Problem' })).getByRole('button', { name: 'Details' }));
+
+  expect(lastProblem().at(-2)).toBe('Not logged in \\u{202e}· Please run /login\\u{2060}');
+});
+
 test("a failed reply says what happened, who acts and what to do next, and keeps Claude Code's words under Details, closed", async () => {
   const user = userEvent.setup();
   const { conversation } = await openRemembered();
