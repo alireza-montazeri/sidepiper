@@ -22,4 +22,5 @@ export const SERVER_LIMITS: ServerLimits = {
   idleClaudes: 4,
   projectStreams: 5,
   streams: 50,
+  waitingBytes: 200 * 1024 * 1024,
 };

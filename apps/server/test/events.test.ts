@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ServerResponse } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import type { ServerEvent } from '@sidepiper/protocol';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { controlClock, until } from '../../../test/support/clock';
 import { openStream, type OpenStream } from './support/openStream';
 import { startTestServer, type Access, type TestServer } from './support/testServer';
@@ -167,3 +167,37 @@ test('the server has up to 50 streams, and one more closes the oldest of the pro
 function never(): never {
   throw new Error('Expected a value.');
 }
+
+describe('what waits for all streams together', () => {
+  const limit = 40 * 1024 * 1024;
+  const megabyte = 'a'.repeat(1024 * 1024);
+  const delta = (rev: number): ServerEvent => ({ type: 'delta', sessionId: '11111111-1111-4111-8111-111111111111', rev, text: megabyte, startsOver: false });
+
+  /** Two clients that don't read, and one that reads everything at once. */
+  async function sendToSlowClients(megabytes: number) {
+    const server = await startTestServer({ limits: { waitingBytes: limit } });
+    const slow = [await connected(server, 'project-one'), await connected(server, 'project-one')];
+    const quick = await connected(server, 'project-one');
+    for (let rev = 1; rev <= megabytes; rev++) {
+      server.events.publish('project-one', delta(rev));
+      expect(await quick.next()).toEqual(delta(rev));
+    }
+    const readAll = async (stream: OpenStream) => {
+      for (let rev = 1; rev <= megabytes; rev++) expect(await stream.next()).toMatchObject({ rev });
+      return isOpen(server, stream, 'project-one');
+    };
+    return { kept: await Promise.all(slow.map((stream) => readAll(stream).catch(() => false))), quick: await isOpen(server, quick, 'project-one') };
+  }
+
+  test('just below the limit, everyone gets everything', async () => {
+    // At most 38 MB wait, because the network itself holds some of it.
+    expect(await sendToSlowClients(19)).toEqual({ kept: [true, true], quick: true });
+  });
+
+  test('past it, the client with most waiting is cut off, and the others miss nothing', async () => {
+    const { kept, quick } = await sendToSlowClients(30);
+
+    expect(kept.filter(Boolean)).toHaveLength(1);
+    expect(quick).toBe(true);
+  });
+});

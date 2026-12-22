@@ -23,6 +23,8 @@ export interface StreamLimits {
   /** Open streams for one project, which is one folder on one computer, and on the whole server. */
   readonly projectStreams: number;
   readonly streams: number;
+  /** What may wait for all of them together. Each may hold a few large events, but not all of them at once. */
+  readonly waitingBytes: number;
 }
 
 interface Stream {
@@ -37,6 +39,7 @@ export class EventStreams {
   readonly #streams = new Set<Stream>();
   readonly #keepAlive = setInterval(() => {
     for (const { response } of this.#streams) send(response, ': keep-alive\n\n');
+    this.#limitWaiting();
   }, KEEP_ALIVE_MS).unref(); // A server that could not start has to exit, and this must not hold it open.
 
   constructor(limits: StreamLimits) {
@@ -60,6 +63,7 @@ export class EventStreams {
     for (const stream of this.#streams) {
       if (stream.project === project) send(stream.response, text);
     }
+    this.#limitWaiting();
   }
 
   stop(): void {
@@ -93,6 +97,20 @@ export class EventStreams {
 
   #of(project: ProjectId): Stream[] {
     return [...this.#streams].filter((stream) => stream.project === project);
+  }
+
+  /** The client that reads least is cut off first, so that those that keep up miss nothing. */
+  #limitWaiting(): void {
+    for (;;) {
+      let waiting = 0;
+      let slowest: Stream | undefined;
+      for (const stream of this.#streams) {
+        waiting += stream.response.writableLength;
+        if (stream.response.writableLength > (slowest?.response.writableLength ?? 0)) slowest = stream;
+      }
+      if (waiting <= this.#limits.waitingBytes || !slowest) return;
+      this.#close(slowest);
+    }
   }
 
   #close(stream: Stream): void {

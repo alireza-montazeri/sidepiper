@@ -15,6 +15,7 @@ test('the owner gets the limits that DESIGN names', () => {
     idleClaudes: 4,
     projectStreams: 5,
     streams: 50,
+    waitingBytes: 200 * 1024 * 1024,
   });
 });
 
