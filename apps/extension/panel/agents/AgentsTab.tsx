@@ -7,6 +7,7 @@ import { tell, usePanel } from '../host';
 import { DoneIcon, ErrorIcon, RunningIcon, StoppedIcon, WarningIcon } from '../shared/icons';
 import { ProblemText } from '../shared/ProblemText';
 import { splitFirstSentence } from '../../src/text/sentences';
+import { visible } from '../../src/text/visible';
 
 /** In words, and an icon that only repeats them. */
 const STATES: Record<TaskState, { readonly words: string; readonly Icon: () => React.JSX.Element }> = {
@@ -143,8 +144,13 @@ function newsOf(before: readonly TaskView[], now: readonly TaskView[]): News[] {
     const said = SAID[state];
     if (said === undefined || was.get(id) === state) return [];
     lastNews += 1;
-    return [{ id: lastNews, text: `"${title === '' ? UNTITLED : title}" ${said}` }];
+    return [{ id: lastNews, text: `"${nameOf(title)}" ${said}` }];
   });
+}
+
+/** The server's words, so a character that shows as nothing, or turns the text around, shows and is read as a code. */
+function nameOf(title: string): string {
+  return title === '' ? UNTITLED : visible(title);
 }
 
 function summaryOf(needsYou: number, working: number): string {
@@ -163,7 +169,7 @@ function Task({ task: { id, title, state, updated, isStopping, problem }, onOpen
   const { Icon } = STATES[state];
   // The rest of the problem says what to do, which needs the whole of it, in the conversation.
   const words = problem === undefined ? STATES[state].words : `Failed: ${splitFirstSentence(problem).first}`;
-  const name = title === '' ? UNTITLED : title;
+  const name = nameOf(title);
   // The question is answered in its conversation only, where the whole of it shows (D-89).
   const at: OpenAt = state === 'needsApproval' ? 'question' : 'messageBox';
   const canStop = state === 'working' || state === 'needsApproval';

@@ -253,6 +253,20 @@ test('a screen reader hears once of each task that comes to need you, completes 
   expect(news(), 'nothing more, and nothing twice').toEqual(heard.slice(-3));
 });
 
+test('a title with characters that show as nothing or turn the text around shows, and is read aloud, with a code for each', async () => {
+  const server = await startScriptedServer();
+  const task = server.conversation([{ kind: 'user', text: 'Fix the footer' }], { mode: 'code', status: 'working', title: 'Fix the \u202efooter\u200b' });
+  await openAgents(server);
+  const marked = 'Fix the \\u{202e}footer\\u{200b}';
+
+  task.end('completed');
+  await until(() => news().length === 1);
+
+  expect(cards()).toEqual([{ title: marked, state: 'Completed' }]);
+  expect(screen.getByRole('button', { name: `Open "${marked}"` })).toBeDefined();
+  expect(news()).toEqual([`"${marked}" is completed.`]);
+});
+
 test('a task deleted while it waits for an answer goes, and nothing counts it any more', async () => {
   const { running, footer, ask } = await twoWorking();
   ask(footer);
