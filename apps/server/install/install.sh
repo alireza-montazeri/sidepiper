@@ -5,8 +5,9 @@
 #   bash install.sh --check         only checks
 #   bash install.sh --port <number> uses another port than 8765
 #
-# It changes only these places: /opt/sidepiper, /etc/systemd/system/sidepiper.service and /usr/local/bin/sidepiper, and
-# /run/sidepiper.lock while it runs.
+# It changes only these places: /opt/sidepiper, /etc/systemd/system/sidepiper.service and sidepiper.socket, and
+# /usr/local/bin/sidepiper, and /run/sidepiper.lock while it runs. If you have no .ssh in your home folder, it makes an empty
+# one that only you can open, so that the service can always keep it out of its reach.
 # The service itself makes .sidepiper in your home folder, for the access key and the conversations.
 # It never asks for, reads or changes anything about your Claude sign-in, and it downloads nothing.
 set -euo pipefail
@@ -96,6 +97,8 @@ check_system() {
     PROBLEMS+=('This system does not run systemd, which starts SidePiper with the server. Use a system that does, such as Ubuntu, Debian or Raspberry Pi OS. To see what runs: ps -p 1')
   fi
   [ "$(id -u)" = 0 ] || command -v sudo > /dev/null || PROBLEMS+=('The command sudo is missing. Install it and allow your account to use it. Part 1 of GUIDE.md says how.')
+  # The service starts through it, to leave out the other groups of the owner.
+  [ -x /usr/bin/setpriv ] || PROBLEMS+=('The program setpriv is missing. It comes with util-linux. Install it with: sudo apt install util-linux')
 
   if [ -z "$NODE" ]; then
     PROBLEMS+=("Node.js is not installed. SidePiper needs version $LOWEST_NODE. Install it with these commands:
@@ -136,8 +139,11 @@ $(guide_commands node)")
   fi
 }
 
-# Whether the SidePiper that is installed runs there, so that installing again isn't refused because of itself.
-uses_port() { [ "$(installed Environment=SIDEPIPER_PORT=)" = "$1" ] && systemctl is-active --quiet sidepiper; }
+# Whether the SidePiper that is installed holds it, so that installing again isn't refused because of itself. Also while
+# the service is stopped and the system holds the port for it, where a connection to try it would start the service.
+uses_port() {
+  [ "$(installed Environment=SIDEPIPER_PORT=)" = "$1" ] && { systemctl is-active --quiet sidepiper.socket || systemctl is-active --quiet sidepiper; }
+}
 
 # The commands in GUIDE.md between the lines <!-- name --> and <!-- name end -->, so that they are written down only once.
 guide_commands() {
@@ -213,6 +219,8 @@ is_running() { # <build>, exactly as it would be installed now
     verify_installed "$1" &&
     [ "$(settings)" = "$(cat "$PROGRAM_DIR/settings" 2> /dev/null)" ] &&
     [ "$(unit_for "$1")" = "$(cat "$UNIT")" ] &&
+    [ "$(socket_for "$1")" = "$(cat "$SOCKET" 2> /dev/null)" ] && systemctl is-enabled --quiet sidepiper.socket &&
+    [ -e "$(owner_home)/.ssh" ] &&
     [ -x "$COMMAND" ] && systemctl is-enabled --quiet sidepiper && wait_for_answer
 }
 

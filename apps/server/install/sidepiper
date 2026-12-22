@@ -124,18 +124,19 @@ uninstall() {
   local data
   data=$(data_folder)
   say 'This removes SidePiper from this server. Replies that are being written now will stop.'
-  say 'Claude Code, its sign-in and its files, and Node.js stay as they are.'
+  say 'Claude Code, its sign-in and its files, Node.js, and the folder ~/.ssh stay as they are.'
   confirm 'Remove SidePiper?' || fail 'Nothing was changed.'
   if [ "$1" = --delete-data ]; then
     say "This also deletes the access key and every conversation in $data. Nobody can get them back."
     confirm 'Delete them for good?' || fail 'Nothing was changed.'
   fi
 
-  systemctl disable --now --quiet sidepiper || true
+  # The port too, which the system holds for SidePiper.
+  systemctl disable --now --quiet sidepiper.socket sidepiper 2> /dev/null || true
   # With what an installer that was cut off may have left beside them.
-  rm -f -- "$UNIT" "$UNIT.new" "$COMMAND" "$COMMAND.new"
+  rm -f -- "$UNIT" "$UNIT.new" "$SOCKET" "$SOCKET.new" "$COMMAND" "$COMMAND.new"
   systemctl daemon-reload
-  systemctl reset-failed sidepiper 2> /dev/null || true
+  systemctl reset-failed sidepiper sidepiper.socket 2> /dev/null || true
   rm -rf -- "$PROGRAM_DIR"
   rm -f -- "$LOCK"
   say 'SidePiper is removed.'

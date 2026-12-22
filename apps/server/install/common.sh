@@ -9,6 +9,8 @@
 
 PROGRAM_DIR=/opt/sidepiper
 UNIT=/etc/systemd/system/sidepiper.service
+# Holds the port for the service. A version from before it has none, and then the service listens by itself.
+SOCKET=/etc/systemd/system/sidepiper.socket
 COMMAND=/usr/local/bin/sidepiper
 # Only root can write in /run, and it is empty again after a restart.
 LOCK=/run/sidepiper.lock
@@ -165,11 +167,18 @@ wait_for_answer() {
   local try
   for ((try = 0; try < 30; try++)); do
     if systemctl is-active --quiet sidepiper && HEALTH=$(ask_health 2> /dev/null); then return 0; fi
-    # Stopped for good: a problem that only the owner can fix.
-    if systemctl is-failed --quiet sidepiper; then return 1; fi
+    if waits_for_owner; then return 1; fi
     sleep 1
   done
   return 1
+}
+
+# A problem that only the owner can fix. SidePiper ended with 78 and waits to try again, up to a minute, or the system
+# couldn't open the port, or a version from before the socket stopped for good.
+waits_for_owner() {
+  systemctl is-failed --quiet sidepiper.socket || systemctl is-failed --quiet sidepiper ||
+    { [ "$(systemctl show sidepiper --property MainPID --value)" = 0 ] &&
+      [ "$(systemctl show sidepiper --property ExecMainStatus --value)" = 78 ]; }
 }
 
 # One installer at a time, so that two can't mix their builds, settings and names. The system lets go of the lock when the
@@ -189,9 +198,15 @@ link() { # <target> <name>, replaced in one go
 }
 
 unit_for() { # <build>
-  sed -e "s|@BUILD@|$1|g" -e "s|@OWNER@|$OWNER|g" -e "s|@HOME@|$(owner_home)|g" -e "s|@PORT@|$PORT|g" \
+  # The owner's own group by its number, before @OWNER@ is filled in. The installer of a version from before the socket
+  # leaves --regid=@OWNER@ to be filled in with the owner's name, which is the name of that group on most systems.
+  sed -e "s|--regid=@OWNER@|--regid=$(id -g "$OWNER")|g" -e "s|@BUILD@|$1|g" -e "s|@OWNER@|$OWNER|g" -e "s|@HOME@|$(owner_home)|g" -e "s|@PORT@|$PORT|g" \
     -e "s|@NODE@|$NODE|g" -e "s|@NODE_FOLDER@|$(dirname "$NODE")|g" -e "s|@CLAUDE@|$CLAUDE|g" \
     "$PROGRAM_DIR/$1/sidepiper.service"
+}
+
+socket_for() { # <build>
+  sed -e "s|@PORT@|$PORT|g" "$PROGRAM_DIR/$1/sidepiper.socket"
 }
 
 start_build() { # <build>, with the settings as they are now. Succeeds once it answers
@@ -202,13 +217,42 @@ start_build() { # <build>, with the settings as they are now. Succeeds once it a
   settings > "$PROGRAM_DIR/settings.new" &&
     put_in_place "$PROGRAM_DIR/settings" &&
     link "$1" "$PROGRAM_DIR/current" &&
+    make_ssh_folder &&
+    if [ -f "$PROGRAM_DIR/$1/sidepiper.socket" ]; then
+      socket_for "$1" > "$SOCKET.new" && put_in_place "$SOCKET"
+    else
+      # A version from before the socket listens by itself, so the system must let go of the port first.
+      systemctl disable --now --quiet sidepiper.socket 2> /dev/null
+      rm -f -- "$SOCKET"
+    fi &&
     unit_for "$1" > "$UNIT.new" &&
     put_in_place "$UNIT" &&
     link "$PROGRAM_DIR/current/sidepiper" "$COMMAND" &&
     systemctl daemon-reload &&
+    hold_port &&
     systemctl enable --quiet sidepiper &&
     systemctl restart sidepiper 2> /dev/null &&
     wait_for_answer
+}
+
+# The service makes ~/.ssh out of its reach only if it is there as it starts. So it is made, empty and closed to others, as
+# the owner, and it stays when SidePiper is removed.
+make_ssh_folder() {
+  local folder
+  folder="$(owner_home)/.ssh"
+  [ -e "$folder" ] || [ -L "$folder" ] || as_owner mkdir -m 700 -- "$folder"
+}
+
+# Makes sure the system holds the port named in the socket file. It keeps the port open while the service restarts, but
+# after another port is named, the system closes the old one as it reads the file again and opens nothing, until the socket
+# starts anew. That needs SidePiper stopped, so it is done only then. Nothing to do for a version from before the socket.
+hold_port() {
+  [ -f "$SOCKET" ] || return 0
+  if ! ss -Hltnp "src 127.0.0.1:$PORT" | grep -q '"systemd",pid=1,'; then
+    systemctl stop sidepiper sidepiper.socket &&
+      systemctl start sidepiper.socket || return 1
+  fi
+  systemctl enable --quiet sidepiper.socket
 }
 
 # Starts another build, or the same one with other settings, and keeps the one before it. If that doesn't answer, the one
@@ -260,6 +304,10 @@ explain_problem() {
   said=$(last_messages)
   say 'These are its last messages:'
   say "$said"
+  if systemctl is-failed --quiet sidepiper.socket; then
+    say "The system could not open port $PORT for SidePiper, because another program uses it."
+    said="is already in use"
+  fi
   case $said in
     *'access key in '*' is damaged'*) say 'To get a new access key: sidepiper key --new' ;;
     *'is already in use'*) say "To see which program uses the port: sudo ss -ltnp 'sport = :$PORT'" ;;
