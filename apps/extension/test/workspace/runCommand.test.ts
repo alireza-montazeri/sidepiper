@@ -137,6 +137,23 @@ test.each([
   expect(approve).not.toHaveBeenCalled();
 });
 
+// The card would show "sh ./install.sh" for the first, while a look-alike file next to it is the one that runs.
+test.each([
+  ['a joiner that shows as nothing', 'sh ./install\u034F.sh', '\\u{34f} at position 13'],
+  ['a variation selector', 'sh ./install\uFE0F.sh', '\\u{fe0f} at position 13'],
+  ['a variation selector outside the first 65,536 characters', 'sh ./a\u{E0100}.sh', '\\u{e0100} at position 7'],
+  ['a Mongolian variation selector', 'echo x\u180B', '\\u{180b} at position 7'],
+])('a command with %s right after a letter is refused before anything is asked, to run or to start, and Claude is told which character it is and where', async (_description, command, which) => {
+  const { tools, approve } = await openWithUser(answering(false));
+
+  for (const tool of ['run_command', 'start_app']) {
+    const outcome = await tools.run({ tool, args: { command } });
+    expect(outcome, tool).toEqual({ text: expect.stringMatching(/exactly.*&&.*script file/is) as string, isError: true });
+    expect(outcome.text, tool).toContain(which);
+  }
+  expect(approve).not.toHaveBeenCalled();
+});
+
 test('letters of any language, and accents written as marks, can be shown and are asked about', async () => {
   const { tools, approve } = await openWithUser(answering(false));
 

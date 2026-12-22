@@ -4,9 +4,10 @@ const LINE_BREAK = /[\n\r\v\f\u0085\u2028\u2029]/u;
 /**
  * Characters that can't be seen, or that change how the text around them is shown: control and format characters,
  * spaces other than the plain one, characters that have no meaning yet or are for private use, half of a character pair,
- * and letters that show as nothing.
+ * and characters that show as nothing. Some of those are marks, such as variation selectors, so the check for marks
+ * alone would let them through after a letter. Unicode doesn't count the Braille blank among them, so it is named.
  */
-const HIDDEN = /(?! )[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Z}\u115f\u1160\u3164\uffa0\u2800]/u;
+const HIDDEN = /(?! )[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/u;
 
 /** A mark such as an accent that sits on nothing, or one of several piled up, can cover the characters next to it. */
 const MISPLACED_MARK = /(?<![\p{L}\p{N}])\p{M}|\p{M}{3}/u;
