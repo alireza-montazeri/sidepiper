@@ -52,13 +52,16 @@ export interface ScriptedServer {
   claude: unknown;
   /** How many times health was asked so far. */
   readonly healthChecks: number;
+  /** Every access key that came with a request so far, each once. */
+  readonly keysHeard: ReadonlySet<string>;
 }
 
-/** The models in health, which the panel offers, and the version the server gives for itself. */
+/** The models in health, which the panel offers, the version the server gives for itself, and its access key. It takes any key. */
 export async function startScriptedServer({
   models = HEALTHY.models,
   version = HEALTHY.version,
-}: { readonly models?: readonly string[]; readonly version?: string } = {}): Promise<ScriptedServer> {
+  key = SOME_KEY,
+}: { readonly models?: readonly string[]; readonly version?: string; readonly key?: string } = {}): Promise<ScriptedServer> {
   const streams = new Set<ServerResponse>();
   const waiting: HeldRequest[] = [];
   const asked: HeldRequest[] = [];
@@ -72,7 +75,7 @@ export async function startScriptedServer({
   });
   const write = (response: ServerResponse, event: ServerEvent) => response.write(`data: ${JSON.stringify(event)}\n\n`);
 
-  const { url } = await startOddServer((request, response) => {
+  const { url, requests } = await startOddServer((request, response) => {
     const address = new URL(request.url ?? '/', 'http://server');
     if (address.pathname === '/v1/health') {
       healthChecks += 1;
@@ -92,7 +95,10 @@ export async function startScriptedServer({
 
   const server: ScriptedServer = {
     url,
-    key: SOME_KEY,
+    key,
+    get keysHeard() {
+      return new Set(requests.flatMap(({ headers }) => (headers.authorization === undefined ? [] : [headers.authorization.replace(/^Bearer /, '')])));
+    },
     claude: HEALTHY.claude satisfies ClaudeStatus,
     get healthChecks() {
       return healthChecks;
