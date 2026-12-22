@@ -9,6 +9,8 @@ export interface Scenario {
    * hangs: never answers anything.
    */
   readonly fault?: 'notJson' | 'otherFormat' | 'hangs';
+  /** The line that says Claude is ready names the source of its key as null, as a newer Claude Code might. */
+  readonly keySourceIsNull?: boolean;
   /** What Claude does after each message. Looked up again for every message. */
   readonly reply?: readonly Step[];
   /**
@@ -64,7 +66,8 @@ export type Failure =
  *
  * write: the next piece of text. search: one web search. hold: waits for `goOn`, or for an interrupt.
  * retry: Claude Code tries to reach Anthropic again, counted from 1 in each reply. An open text starts over.
- * error: Claude gives up with this message, and this mark, "unknown" if there is none. fail: Claude fails as the real
+ * error: Claude gives up with this message, and this mark, "unknown" if there is none, and this reason the request ended,
+ * "api_error" if there is none. null stands for a value of a kind SidePiper doesn't expect. fail: Claude fails as the real
  * program does in that case, with its own words, marks and tries. A usage limit can say when it resets, in seconds since
  * 1970. print: a line as it is, or the start of one that never ends. crash: the program ends in the middle.
  * call: one call of a tool from a tool server, such as "read_file", and a wait for its result. If the user said no to it
@@ -75,7 +78,7 @@ export type Step =
   | { readonly search: string }
   | { readonly call: ToolCall; readonly whenRefused?: string }
   | { readonly calls: readonly ToolCall[] }
-  | { readonly error: string; readonly mark?: string }
+  | { readonly error: string; readonly mark?: string | null; readonly reason?: string | null }
   | { readonly fail: Failure; readonly resetsAt?: number }
   | { readonly print: string; readonly isUnended?: boolean }
   | 'hold'

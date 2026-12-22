@@ -37,12 +37,12 @@ interface FailureLines {
   /** The tries before it gives up, each with the status Anthropic answered and Claude Code's mark for it. */
   readonly retries?: { readonly status: number; readonly error: string };
   readonly text: string;
-  readonly mark: string;
+  readonly mark: string | null;
   readonly status: number | null;
   readonly type?: string;
   readonly apiError?: string;
   /** Why the request ended. "api_error" unless there is another. */
-  readonly reason?: string;
+  readonly reason?: string | null;
 }
 
 /**
@@ -210,7 +210,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
     const builtIn = valueOf('--tools')?.split(',') ?? [];
     const tools = scenario.tools ?? [...builtIn, ...(await toolServers).flatMap((server) => server.tools)];
     isReady = true;
-    const apiKeySource = KEY_SOURCES[scenario.signIn];
+    const apiKeySource = scenario.keySourceIsNull === true ? null : KEY_SOURCES[scenario.signIn];
     print({ type: 'system', subtype: 'init', session_id: id, apiKeySource, tools, mcp_servers: [], model: valueOf('--model'), slash_commands: [], skills: [] });
     print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
     // With a picture, the real program took "/clear" for a command again. Which part it looks at isn't known, so here any does.
@@ -321,7 +321,7 @@ export function holdConversation(folder: string, given: readonly string[]): void
       } else if ('print' in step) {
         process.stdout.write(step.isUnended === true ? step.print : `${step.print}\n`);
       } else if ('error' in step) {
-        fail({ text: step.error, mark: step.mark ?? 'unknown', status: null });
+        fail({ text: step.error, mark: step.mark === undefined ? 'unknown' : step.mark, status: null, ...(step.reason !== undefined && { reason: step.reason }) });
         return;
       } else {
         const lines = FAILURES[step.fail];

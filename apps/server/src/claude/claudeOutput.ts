@@ -29,8 +29,8 @@ const ReadySchema = z.object({
   type: z.literal('system'),
   subtype: z.literal('init'),
   tools: z.array(z.string()),
-  /** Where Claude Code got its API key. Missing in older versions. */
-  apiKeySource: z.string().optional(),
+  /** Where Claude Code got its API key. Missing in older versions. A value of another kind is as good as none. */
+  apiKeySource: z.string().optional().catch(undefined),
 });
 
 const RetrySchema = z.object({ type: z.literal('system'), subtype: z.literal('api_retry'), attempt: z.int().min(1), max_retries: z.int().min(1) });
@@ -47,15 +47,15 @@ const AssistantSchema = z.object({
   type: z.literal('assistant'),
   message: z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional() })) }),
   is_api_error_message: z.boolean().optional(),
-  /** Claude Code's mark, with an error message. */
-  error: z.string().optional(),
+  /** Claude Code's mark, with an error message. One of another kind still leaves the reply, with the general message. */
+  error: z.string().optional().catch(undefined),
 });
 
 const ResultSchema = z.object({
   type: z.literal('result'),
   is_error: z.boolean(),
   result: z.string().optional(),
-  terminal_reason: z.string().optional(),
+  terminal_reason: z.string().optional().catch(undefined),
 });
 
 /** Only with a plan, never with an API key. */

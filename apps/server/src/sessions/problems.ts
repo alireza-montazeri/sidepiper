@@ -110,16 +110,17 @@ const REFUSED_PICTURE = /image .*could not be processed/i;
 
 /**
  * SidePiper's words for a failure of Claude's. The kind comes from Claude Code's marks, because its wording changes with
- * every version. Only two cases have no mark of their own, and are recognised by their words.
+ * every version. Only two cases have no mark of their own, and are recognised by their words. A known mark is enough
+ * without any words.
  */
 export function inPlainWords({ said, mark, reason, usesKey, resetsAt, model }: ClaudeFailure): ErrorItem {
-  if (said.trim() === '') return GAVE_UP;
+  const saidNothing = said.trim() === '';
   const failure = (actor: ErrorItem['actor'], cause: ErrorItem['cause'], text: string): ErrorItem => ({
     kind: 'error',
     text,
     actor,
     cause,
-    said: said.slice(0, MAX_SAID_LENGTH),
+    ...(!saidNothing && { said: said.slice(0, MAX_SAID_LENGTH) }),
   });
   if (REFUSED_MODEL.test(said)) {
     return failure('user', 'refusedModel', `Claude can't use the model "${model}" with the account on the server. It may not exist, or the account may not include it. Choose another model, then send your message again.`);
@@ -147,6 +148,7 @@ export function inPlainWords({ said, mark, reason, usesKey, resetsAt, model }: C
     case 'max_output_tokens':
       return failure('user', 'cutOff', "Claude's reply became longer than it can write at once, so it was cut off. Ask for a shorter answer, or for one part at a time.");
     default:
+      if (saidNothing) return GAVE_UP;
       return failure('user', 'other', "Claude couldn't finish this reply, for a reason SidePiper doesn't know. Send your message again. If this keeps happening, show the details to whoever set up the server.");
   }
 }
