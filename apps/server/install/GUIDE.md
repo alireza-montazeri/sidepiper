@@ -130,6 +130,7 @@ It changes only these places:
 | `/etc/systemd/system/sidepiper.service` | Starts SidePiper with the server, and again after a crash |
 | `/usr/local/bin/sidepiper` | The command `sidepiper`, for everything in [Looking after it](#looking-after-it) |
 | `~/.sidepiper` | Your access key and the conversations. SidePiper makes it when it starts |
+| `/run/sidepiper.lock` | Keeps two installers from running at once. It is empty, and gone after a restart |
 
 See whether everything is right:
 

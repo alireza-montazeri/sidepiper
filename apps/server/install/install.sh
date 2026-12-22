@@ -5,7 +5,8 @@
 #   bash install.sh --check         only checks
 #   bash install.sh --port <number> uses another port than 8765
 #
-# It changes only these places: /opt/sidepiper, /etc/systemd/system/sidepiper.service and /usr/local/bin/sidepiper.
+# It changes only these places: /opt/sidepiper, /etc/systemd/system/sidepiper.service and /usr/local/bin/sidepiper, and
+# /run/sidepiper.lock while it runs.
 # The service itself makes .sidepiper in your home folder, for the access key and the conversations.
 # It never asks for, reads or changes anything about your Claude sign-in, and it downloads nothing.
 set -euo pipefail
