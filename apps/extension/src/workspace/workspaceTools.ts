@@ -319,14 +319,16 @@ const COMMAND_DECLINED: ToolOutcome = {
 function describeResult({ code, timedOut, leftRunning, output }: CommandResult, seconds: number): ToolOutcome {
   const ended = timedOut
     ? `SidePiper stopped it after ${String(seconds)} seconds, because it hadn't finished. If it needs longer, ask for more with timeout_seconds, up to ${String(MAX_COMMAND_SECONDS)}. If it keeps running by design, use start_app instead.`
-    : code === 0
-      ? 'It finished with exit code 0'
-      : `It ended with exit code ${String(code)}, which usually means that it failed`;
+    : code === null
+      ? 'SidePiper stopped it, because VS Code closed or the user left the server. Ask the user whether to run it again.'
+      : code === 0
+        ? 'It finished with exit code 0.'
+        : `It ended with exit code ${String(code)}, which usually means that it failed.`;
   const left = leftRunning ? ' It left programs running, and SidePiper stopped them. For something that should keep running, use start_app.' : '';
-  const isError = timedOut || code !== 0;
-  if (output.text === '') return { text: `${ended}${timedOut ? '' : ', and printed nothing.'}${left}`.trim(), isError };
+  const isError = code !== 0;
+  if (output.text === '') return { text: `${ended}${left} It printed nothing.`, isError };
   const notes = output.isCut ? [`(The beginning of what it printed was left out, because it was longer than ${MAX_OUTPUT.toLocaleString('en')} characters.)`] : [];
-  return { text: withNotes(`${ended}${timedOut ? '' : '.'}${left}\n\nWhat it printed:\n${output.text}`, notes), isError };
+  return { text: withNotes(`${ended}${left}\n\nWhat it printed:\n${output.text}`, notes), isError };
 }
 
 /** Claude sees what was wrong, so that it can call again with better arguments. */

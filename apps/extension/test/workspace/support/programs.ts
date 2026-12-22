@@ -1,5 +1,6 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { onTestFinished } from 'vitest';
 import { until } from '../../../../../test/support/clock';
 
 /** Node.js by its full path, quoted, so that a command finds it on every system without depending on PATH. */
@@ -29,23 +30,36 @@ export const PROGRAMS = {
     const left = Number(process.argv[2] ?? 3) - 1;
     if (left > 0) spawn(process.execPath, [__filename, String(left)], { stdio: 'inherit' });
     setInterval(() => {}, 1000);`,
-  /** Starts one that separates itself from it, then ends without waiting, so that its starter is gone. */
+  /** Starts one that separates itself from it, and ends once that one has started, so that its starter is gone. */
   'separate.cjs': `
+    const { existsSync } = require('node:fs');
     const { spawn } = require('node:child_process');
-    spawn(process.execPath, ['wait.cjs'], { detached: true, stdio: 'ignore' }).unref();
-    setTimeout(() => process.exit(0), 300);`,
+    const child = spawn(process.execPath, ['wait.cjs'], { detached: true, stdio: 'ignore' });
+    child.unref();
+    const check = setInterval(() => { if (existsSync('pid-' + child.pid)) { clearInterval(check); } }, 20);`,
+  /** Ends once this many programs have started in the folder. */
+  'untilStarted.cjs': `
+    const { readdirSync } = require('node:fs');
+    const check = setInterval(() => {
+      if (readdirSync('.').filter((name) => name.startsWith('pid-')).length >= Number(process.argv[2])) clearInterval(check);
+    }, 20);`,
   /** Starts one that separates itself, and waits too. */
   'separateAndWait.cjs': `
     const { spawn } = require('node:child_process');
     require('node:fs').writeFileSync('pid-' + process.pid, '');
     spawn(process.execPath, ['wait.cjs'], { detached: true, stdio: 'ignore' }).unref();
     setInterval(() => {}, 1000);`,
-  /** Takes no notice of a request to end, only of force. */
+  /** Takes no notice of a request to end, only of force. Leaves a file "asked-<its pid>" when it was asked. */
   'stubborn.cjs': `
-    process.on('SIGTERM', () => {});
-    process.on('SIGINT', () => {});
-    process.on('SIGHUP', () => {});
-    require('node:fs').writeFileSync('pid-' + process.pid, '');
+    const { writeFileSync } = require('node:fs');
+    for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => writeFileSync('asked-' + process.pid, signal));
+    writeFileSync('pid-' + process.pid, '');
+    setInterval(() => {}, 1000);`,
+  /** Ends when it is asked to, and leaves a file "asked-<its pid>", as a program that cleans up after itself would. */
+  'polite.cjs': `
+    const { writeFileSync } = require('node:fs');
+    process.on('SIGTERM', () => { writeFileSync('asked-' + process.pid, 'SIGTERM'); process.exit(0); });
+    writeFileSync('pid-' + process.pid, '');
     setInterval(() => {}, 1000);`,
 } as const;
 
@@ -85,4 +99,19 @@ export async function isAlive(pid: number): Promise<boolean> {
 export async function stillRunning(pids: readonly number[]): Promise<number[]> {
   const alive = await Promise.all(pids.map(async (pid) => ((await isAlive(pid)) ? [pid] : [])));
   return alive.flat();
+}
+
+/** Sets variables of this process until the test ends, as VS Code would have set them. Undefined removes one. */
+export function setForTest(variables: Record<string, string | undefined>): void {
+  const before = Object.fromEntries(Object.keys(variables).map((key) => [key, process.env[key]]));
+  for (const [key, value] of Object.entries(variables)) {
+    if (value === undefined) Reflect.deleteProperty(process.env, key);
+    else process.env[key] = value;
+  }
+  onTestFinished(() => {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) Reflect.deleteProperty(process.env, key);
+      else process.env[key] = value;
+    }
+  });
 }

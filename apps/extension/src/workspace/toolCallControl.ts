@@ -38,7 +38,10 @@ export interface ToolCallControlOptions {
 
 /** A call whose result the server doesn't have yet. */
 interface Handled extends Pick<ToolCallEvent, 'sessionId' | 'callId'> {
+  /** Stops the work and its result. */
   readonly stop: AbortController;
+  /** Stops only the work, because the user no longer waits for it. The result then says so. */
+  readonly work: AbortController;
   /** Null until the call has been carried out or refused. */
   outcome: ToolOutcome | null;
   /** Only the newest attempt to send the result goes on trying. */
@@ -130,6 +133,8 @@ export class ToolCallControl {
     this.approvals = new Approvals(options.onChange);
     this.requests = new OpenRequests(options.openRequests, (id) => {
       this.approvals.withdraw(id);
+      // A command that runs for a conversation nobody waits for any more ends at once, whatever the server says.
+      for (const handled of this.#undelivered.values()) if (handled.sessionId === id) handled.work.abort();
     });
   }
 
@@ -186,6 +191,7 @@ export class ToolCallControl {
       sessionId,
       callId,
       stop: new AbortController(),
+      work: new AbortController(),
       outcome: null,
       attempt: 0,
       retry: undefined,
@@ -212,7 +218,7 @@ export class ToolCallControl {
   }
 
   async #carryOut(handled: Handled, call: ToolCallEvent): Promise<void> {
-    const outcome = await this.#run(call, handled.stop.signal).catch(() => FAILED);
+    const outcome = await this.#run(call, AbortSignal.any([handled.stop.signal, handled.work.signal])).catch(() => FAILED);
     // Not waited for, because the next call can start meanwhile.
     if (!handled.stop.signal.aborted) void this.#deliver(handled, outcome);
   }

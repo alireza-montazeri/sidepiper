@@ -51,7 +51,12 @@ const GRACE_MS = 1_000;
 /** How long to wait for a program that should already have gone, before it is given up on. */
 const LAST_WAIT_MS = 5_000;
 
-const POWERSHELL = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+/** The PowerShell that comes with Windows. Windows writes the names of variables in any case. */
+function windowsPowerShell(environment: Readonly<Record<string, string>>): string {
+  const systemRoot = Object.entries(environment).find(([name]) => name.toUpperCase() === 'SYSTEMROOT')?.[1] ?? 'C:\\Windows';
+  return join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+}
+
 const ENCODED_SCRIPT = Buffer.from(JOB_SCRIPT, 'utf16le').toString('base64');
 
 const NO_JOB =
@@ -61,6 +66,7 @@ class WindowsTree implements ProcessTree {
   readonly ended: Promise<TreeEnd>;
   readonly #child: ChildProcess;
   readonly #pidAnswers: ((pids: number[]) => void)[] = [];
+  #isStopped = false;
   #closed = false;
 
   private constructor(child: ChildProcess, lines: AsyncIterable<string>) {
@@ -77,13 +83,13 @@ class WindowsTree implements ProcessTree {
       await Promise.all([read, closeOf(child)]);
       this.#closed = true;
       for (const answer of this.#pidAnswers.splice(0)) answer([]);
-      return end;
+      return this.#isStopped ? { code: null, leftRunning: false } : end;
     })();
   }
 
   static async start({ command, folder, environment, onOutput }: TreeOptions): Promise<WindowsTree> {
     const modules = Object.entries(environment).find(([name]) => name.toUpperCase() === 'PSMODULEPATH')?.[1] ?? '';
-    const child = spawn(POWERSHELL, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', ENCODED_SCRIPT], {
+    const child = spawn(windowsPowerShell(environment), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', ENCODED_SCRIPT], {
       cwd: folder,
       env: { ...environment, SIDEPIPER_COMMAND: command, SIDEPIPER_FOLDER: folder, SIDEPIPER_MODULES: modules },
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -104,6 +110,7 @@ class WindowsTree implements ProcessTree {
 
   async stop(): Promise<void> {
     if (this.#closed) return;
+    this.#isStopped = true;
     this.#child.stdin?.write('stop\n');
     if (await settlesWithin(this.ended, LAST_WAIT_MS)) return;
     // Without the script, the job ends by itself as the last handle to it closes.

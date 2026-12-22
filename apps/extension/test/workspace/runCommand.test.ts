@@ -6,7 +6,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { Commands } from '../../src/commands/commands';
 import type { Approve, Decision } from '../../src/workspace/workspaceTools';
 import { openProject, openTools, type Files } from './support/project';
-import { nodeRuns } from './support/programs';
+import { nodeRuns, setForTest } from './support/programs';
 
 const isWindows = process.platform === 'win32';
 
@@ -215,7 +215,7 @@ test('a command that fails says so, with its exit code and what it printed', asy
 test('a command that prints nothing says so', async () => {
   const { tools } = await openWithUser(answering(true), { 'quiet.cjs': '' });
 
-  expect(await tools.run(run(nodeRuns('quiet.cjs')))).toEqual({ text: 'It finished with exit code 0, and printed nothing.', isError: false });
+  expect(await tools.run(run(nodeRuns('quiet.cjs')))).toEqual({ text: 'It finished with exit code 0. It printed nothing.', isError: false });
 });
 
 test('a command that waits for an answer gets none, and ends', async () => {
@@ -223,18 +223,3 @@ test('a command that waits for an answer gets none, and ends', async () => {
 
   expect(await tools.run(run(isWindows ? 'set /p name=Your name? ' : 'read name'))).toMatchObject({ text: expect.stringMatching(/^It (finished|ended) with exit code/) as string });
 });
-
-/** Sets variables of this process until the test ends, as VS Code would have set them. Undefined removes one. */
-function setForTest(variables: Record<string, string | undefined>): void {
-  const before = Object.fromEntries(Object.keys(variables).map((key) => [key, process.env[key]]));
-  for (const [key, value] of Object.entries(variables)) {
-    if (value === undefined) Reflect.deleteProperty(process.env, key);
-    else process.env[key] = value;
-  }
-  onTestFinished(() => {
-    for (const [key, value] of Object.entries(before)) {
-      if (value === undefined) Reflect.deleteProperty(process.env, key);
-      else process.env[key] = value;
-    }
-  });
-}
