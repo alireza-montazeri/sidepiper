@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import * as z from 'zod';
 import { AgentsTab } from '../agents/AgentsTab';
-import { Conversation } from '../chat/Conversation';
+import { Conversation, type Opening } from '../chat/Conversation';
 import { loadDraft, saveDraft, usePanel } from '../host';
 
 const TabSchema = z.enum(['chat', 'code', 'agents']);
@@ -19,6 +19,7 @@ export function Tabs() {
   const { state } = usePanel();
   const isAsking = (state?.work.asking.length ?? 0) > 0;
   const buttons = useRef(new Map<Tab, HTMLButtonElement>());
+  const [opening, setOpening] = useState<Opening | null>(null);
 
   const select = (tab: Tab) => {
     setSelected(tab);
@@ -78,10 +79,22 @@ export function Tabs() {
         <Conversation mode="chat" isShown={selected === 'chat'} />
       </div>
       <div className="tab-panel chat" role="tabpanel" id="tab-panel-code" aria-labelledby="tab-code" hidden={selected !== 'code'}>
-        <Conversation mode="code" isShown={selected === 'code'} />
+        <Conversation
+          mode="code"
+          isShown={selected === 'code'}
+          opening={opening}
+          onOpened={() => {
+            setOpening(null);
+          }}
+        />
       </div>
       <div className="tab-panel" role="tabpanel" id="tab-panel-agents" aria-labelledby="tab-agents" hidden={selected !== 'agents'}>
-        <AgentsTab />
+        <AgentsTab
+          onOpen={(id, at) => {
+            setOpening({ id, at });
+            select('code');
+          }}
+        />
       </div>
     </>
   );

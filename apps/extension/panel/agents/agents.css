@@ -64,3 +64,25 @@
   color: var(--vscode-descriptionForeground);
   font-size: var(--small-text);
 }
+
+.task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+.task-actions button {
+  width: auto;
+}
+
+.tasks-problem:not(:empty) {
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-inputValidation-errorBorder);
+  border-radius: var(--radius);
+  background: var(--vscode-inputValidation-errorBackground);
+  color: var(--vscode-inputValidation-errorForeground, var(--vscode-foreground));
+}

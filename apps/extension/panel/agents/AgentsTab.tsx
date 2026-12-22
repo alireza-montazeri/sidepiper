@@ -2,8 +2,9 @@ import { useId, useState } from 'react';
 import type { AgentsView, TaskState, TaskView } from '../../src/panel/messages';
 import { lastUse, UNTITLED } from '../chat/ConversationList';
 import { FolderNeeded } from '../code/FolderNeeded';
-import { usePanel } from '../host';
+import { tell, usePanel } from '../host';
 import { DoneIcon, ErrorIcon, RunningIcon, StoppedIcon, WarningIcon } from '../shared/icons';
+import { ProblemText } from '../shared/ProblemText';
 
 /** In words, and an icon that only repeats them. */
 const STATES: Record<TaskState, { readonly words: string; readonly Icon: () => React.JSX.Element }> = {
@@ -27,18 +28,31 @@ interface News {
 
 let lastNews = 0;
 
+/** Where the keyboard goes once the Code tab shows the task. */
+export type OpenAt = 'messageBox' | 'question';
+
+interface AgentsTabProps {
+  /** Shows the Code tab, which the extension has been asked to show the task in. */
+  readonly onOpen?: ((id: string, at: OpenAt) => void) | undefined;
+}
+
 /** Every Code conversation of this folder, and how each is doing. */
-export function AgentsTab() {
+export function AgentsTab({ onOpen }: AgentsTabProps) {
   const { state } = usePanel();
   if (!state) return null;
   // Tasks are Code conversations, which need the folder as much as the Code tab does.
   if (state.folder !== 'ready') return <FolderNeeded why={state.folder} />;
   const isOutOfDate = state.connection.status === 'reconnecting' || state.connection.status === 'stopped';
-  return <Tasks agents={state.agents} isOutOfDate={isOutOfDate} />;
+  return <Tasks agents={state.agents} isOutOfDate={isOutOfDate} onOpen={onOpen} />;
 }
 
-function Tasks({ agents, isOutOfDate }: { readonly agents: AgentsView; readonly isOutOfDate: boolean }) {
-  const { tasks, isListed, needsYou, working } = agents;
+interface TasksProps extends AgentsTabProps {
+  readonly agents: AgentsView;
+  readonly isOutOfDate: boolean;
+}
+
+function Tasks({ agents, isOutOfDate, onOpen }: TasksProps) {
+  const { tasks, isListed, needsYou, working, problem } = agents;
   const summaryId = useId();
   const news = useNews(agents);
   return (
@@ -47,12 +61,21 @@ function Tasks({ agents, isOutOfDate }: { readonly agents: AgentsView; readonly 
       <p id={summaryId} className="tasks-summary">
         {summaryOf(needsYou, working)}
       </p>
+      {/* Always there, because a screen reader only announces what changes inside it. */}
+      <div className="tasks-problem" role="alert" aria-label="Problem">
+        {problem && (
+          <>
+            <ErrorIcon />
+            <ProblemText problem={problem} />
+          </>
+        )}
+      </div>
       {/* The status above the tabs says what to do about the connection. */}
       {isOutOfDate && <p className="tasks-note">SidePiper can't reach the server now, so this may be out of date.</p>}
       {tasks.length > 0 ? (
         <ul className="tasks" aria-label="Tasks" aria-describedby={summaryId}>
           {tasks.map((task) => (
-            <Task key={task.id} task={task} />
+            <Task key={task.id} task={task} onOpen={onOpen} />
           ))}
         </ul>
       ) : isListed ? (
@@ -108,20 +131,49 @@ function summaryOf(needsYou: number, working: number): string {
   return working === 0 ? `Nothing needs you, ${busy}` : `Nothing needs you. ${busy}`;
 }
 
-function Task({ task: { title, state, updated } }: { readonly task: TaskView }) {
+function Task({ task: { id, title, state, updated, isStopping }, onOpen }: AgentsTabProps & { readonly task: TaskView }) {
   const titleId = useId();
   const stateId = useId();
   const { words, Icon } = STATES[state];
+  const name = title === '' ? UNTITLED : title;
+  // The question is answered in its conversation only, where the whole of it shows (D-89).
+  const at: OpenAt = state === 'needsApproval' ? 'question' : 'messageBox';
   return (
     <li>
       {/* Focusable, so that the keyboard can reach a card and a screen reader reads it. */}
       <article className={`task ${state}`} aria-labelledby={titleId} aria-describedby={stateId} tabIndex={0}>
-        <h2 id={titleId}>{title === '' ? UNTITLED : title}</h2>
+        <h2 id={titleId}>{name}</h2>
         <p id={stateId} className="task-state">
           <Icon />
           {words}
         </p>
         {updated > 0 && <time dateTime={new Date(updated).toISOString()}>{lastUse(updated)}</time>}
+        <div className="task-actions">
+          <button
+            type="button"
+            className={at === 'question' ? undefined : 'secondary'}
+            aria-label={`${at === 'question' ? 'Review' : 'Open'} "${name}"`}
+            onClick={() => {
+              tell({ type: 'openTask', id });
+              onOpen?.(id, at);
+            }}
+          >
+            {at === 'question' ? 'Review' : 'Open'}
+          </button>
+          {(state === 'working' || state === 'needsApproval') && (
+            <button
+              type="button"
+              className="secondary"
+              aria-label={`Stop "${name}"`}
+              aria-disabled={isStopping}
+              onClick={() => {
+                if (!isStopping) tell({ type: 'stopTask', id });
+              }}
+            >
+              {isStopping ? 'Stopping…' : 'Stop'}
+            </button>
+          )}
+        </div>
       </article>
     </li>
   );

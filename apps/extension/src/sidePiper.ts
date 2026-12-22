@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ComputerSystem, ProjectId, SessionMode } from '@sidepiper/protocol';
+import { AgentsControl } from './agents/agentsControl';
 import { tasksOf } from './agents/tasks';
 import { ChatControl, type ConversationKind, type ConversationMemory } from './chat/chatControl';
 import type { Kept, SavedDrafts } from './chat/drafts';
@@ -81,6 +82,7 @@ export class SidePiper {
   readonly #tabs: Readonly<Record<SessionMode, Tab>>;
   readonly #tools: ToolCallControl;
   readonly #changes: ChangesControl;
+  readonly #agents: AgentsControl;
   #isStatePending = false;
   /** The question whose card the panel shows. */
   #seeing: string | null = null;
@@ -104,6 +106,7 @@ export class SidePiper {
       onEvent: (event) => {
         for (const { control } of this.#allTabs) control.onEvent(event);
         this.#tools.onEvent(event);
+        this.#agents.onEvent(event);
       },
       onLeave: () => {
         for (const { control } of this.#allTabs) control.forget();
@@ -131,6 +134,14 @@ export class SidePiper {
       commandsRan: (conversation) => this.#tools.commands.hasRun(conversation),
       choose: options.choose,
       showChange: options.showChange,
+      onChange: () => {
+        this.#showState();
+      },
+    });
+    this.#agents = new AgentsControl({
+      project: options.project.id,
+      openRequests: this.#tools.requests,
+      request: (request) => this.#control.request(request),
       onChange: () => {
         this.#showState();
       },
@@ -264,6 +275,13 @@ export class SidePiper {
       case 'delete':
         void this.#delete(this.#tabs[data.mode].control, data.id);
         break;
+      case 'openTask':
+        this.#changes.goOn();
+        this.#tabs.code.control.openListed(data.id);
+        break;
+      case 'stopTask':
+        void this.#agents.stop(data.id);
+        break;
       case 'answerApproval':
         this.#changes.answer(data.id, data.isAllowed, data.forConversation === true);
         break;
@@ -359,14 +377,14 @@ export class SidePiper {
       chat: this.#tabs.chat.control.view,
       code: code.view,
       work: { ...this.#changes.view(conversation?.id ?? null, gone), apps: conversation ? this.#tools.commands.apps(conversation.id).map(viewOf) : [] },
-      agents: this.#tasks,
+      agents: { ...this.#tasks, problem: this.#agents.problem },
       reveal: this.#reveal,
     };
   }
 
   /** Every task, and how each is doing. The Agents tab and the number on the icon both come from this. */
-  get #tasks(): AgentsView {
-    return tasksOf(this.#tabs.code.control.sessions, this.#tools.approvals.conversations);
+  get #tasks(): Omit<AgentsView, 'problem'> {
+    return tasksOf({ sessions: this.#tabs.code.control.sessions, asking: this.#tools.approvals.conversations, stopping: this.#agents.stopping });
   }
 
   /** Keeps the number on the icon right, and has VS Code tell about a question that the panel doesn't show. */

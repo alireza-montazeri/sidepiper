@@ -123,6 +123,12 @@
   color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
 }
 
+/* Review in the Agents tab leads here, so the keyboard must be seen to be on it. */
+.approval:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
 .approval > * {
   min-width: 0;
 }

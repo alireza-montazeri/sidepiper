@@ -215,6 +215,8 @@ const TaskViewSchema = z.object({
   state: TaskStateSchema,
   /** Milliseconds since 1970: when it last did something. 0 if the server hasn't said yet. */
   updated: z.int(),
+  /** The user stopped it, and the server hasn't said yet that it has. */
+  isStopping: z.boolean(),
 });
 
 /** Everything the Agents tab shows, worked out in one place. */
@@ -227,6 +229,8 @@ const AgentsViewSchema = z.object({
   needsYou: z.int(),
   /** How many tasks Claude is working on. */
   working: z.int(),
+  /** What went wrong last in the tab, with what to do about it. */
+  problem: ProblemSchema.nullable(),
 });
 
 /** The folder open in VS Code, and why Claude can't work on it, if it can't. */
@@ -306,6 +310,9 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('open'), ...ofTab, id: z.string().max(100) }),
   /** The extension asks first. */
   z.object({ type: z.literal('delete'), ...ofTab, id: z.string().max(100) }),
+  /** A task from the Agents tab, shown in the Code tab. */
+  z.object({ type: z.literal('openTask'), id: z.uuid() }),
+  z.object({ type: z.literal('stopTask'), id: z.uuid() }),
   /** What the user decided about a question. The extension ignores one that is no longer asked. */
   z.object({
     type: z.literal('answerApproval'),

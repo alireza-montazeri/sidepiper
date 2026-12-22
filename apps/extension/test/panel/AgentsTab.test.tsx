@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import './support/fakeVsCode';
+import { fakeVsCode } from './support/fakeVsCode';
 import { randomUUID } from 'node:crypto';
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { userEvent } from '@testing-library/user-event';
+import { userEvent, type UserEvent } from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
 import { controlClock, settle, until } from '../../../../test/support/clock';
 import { AgentsTab } from '../../panel/agents/AgentsTab';
+import { Tabs } from '../../panel/tabs/Tabs';
 import type { ProjectFolder } from '../../src/workspace/toolCallControl';
 import { remove } from '../workspace/support/calls';
 import { addFiles, temporaryFolder } from '../workspace/support/project';
@@ -138,15 +139,17 @@ test('without tasks, the tab says what a task is and how to start one', async ()
 });
 
 /** Two tasks that Claude works on, in a folder with old.txt, which Claude may only delete after a yes. */
-async function twoWorking() {
+async function twoWorking({ isDrawn = true } = {}) {
   const folder = await temporaryFolder();
   await addFiles(folder, { 'old.txt': 'one', 'other.txt': 'two' });
   const server = await startScriptedServer();
   const footer = server.conversation([{ kind: 'user', text: 'Fix the footer' }], { mode: 'code', created: 1, updated: 10, status: 'working' });
   const menu = server.conversation([{ kind: 'user', text: 'Plan the menu' }], { mode: 'code', created: 2, updated: 10, status: 'working' });
   const running = await openSidePiper(server, { folder: { status: 'ready', path: folder }, asked: [footer.id, menu.id] });
-  render(<AgentsTab />);
-  await until(() => cards().length === 2);
+  if (isDrawn) {
+    render(<AgentsTab />);
+    await until(() => cards().length === 2);
+  }
   /** Claude asks to delete a file. Returns the call. */
   const ask = (conversation: ScriptedConversation, path = 'old.txt') => {
     const call = remove(conversation.id, path);
@@ -284,3 +287,95 @@ test('while the connection is lost, the cards keep their last state and the tab 
 });
 
 const OUT_OF_DATE = /^SidePiper can't reach the server now, so this may be out of date\.$/;
+
+/** The whole panel below the connection status, with the Agents tab in front. */
+async function inTabs(user: UserEvent) {
+  render(<Tabs />);
+  await user.click(screen.getByRole('tab', { name: 'Agents' }));
+}
+
+const selectedTab = () => screen.getAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true')?.textContent;
+const codeTab = () => within(screen.getByRole('tabpanel', { name: /^Code/ }));
+
+test('Open on a card shows that task in the Code tab, with the keyboard in its message box', async () => {
+  const user = userEvent.setup();
+  const server = await startScriptedServer();
+  const footer = server.conversation([{ kind: 'user', text: 'Fix the footer' }, { kind: 'assistant', text: 'Fixed it.' }], { mode: 'code', created: 1 });
+  server.conversation([{ kind: 'user', text: 'Plan the menu' }], { mode: 'code', created: 2, status: 'working' });
+  await openSidePiper(server, { folder: { status: 'ready', path: await temporaryFolder() } });
+  await inTabs(user);
+  await until(() => cards().length === 2);
+
+  await user.click(screen.getByRole('button', { name: 'Open "Fix the footer"' }));
+
+  expect(fakeVsCode.told.filter(({ type }) => type === 'openTask')).toEqual([{ type: 'openTask', id: footer.id }]);
+  await server.answerLoad(footer);
+  await until(() => codeTab().queryByText('Fixed it.') !== null);
+  expect(selectedTab()).toMatch(/^Code/);
+  await until(() => document.activeElement === codeTab().getByRole('textbox', { name: 'Message to Claude' }));
+});
+
+test('Review shows the task at its question, with the keyboard on the question but on none of its buttons, and never answers it', async () => {
+  const user = userEvent.setup();
+  const { server, footer, ask } = await twoWorking({ isDrawn: false });
+  await inTabs(user);
+  await until(() => cards().length === 2);
+  ask(footer);
+  const review = await screen.findByRole('button', { name: 'Review "Fix the footer"' });
+  expect(screen.queryByRole('button', { name: 'Open "Fix the footer"' }), 'Review instead').toBeNull();
+
+  review.focus();
+  await user.keyboard('{Enter}');
+
+  await server.answerLoad(footer);
+  const question = await codeTab().findByRole('region', { name: 'Claude wants to delete a file' });
+  await until(() => document.activeElement === question);
+  expect(selectedTab()).toMatch(/^Code/);
+  await user.keyboard('{Enter} ');
+  await settle();
+  expect(fakeVsCode.told.filter(({ type }) => type === 'openTask')).toEqual([{ type: 'openTask', id: footer.id }]);
+  expect(fakeVsCode.told.filter(({ type }) => type === 'answerApproval')).toEqual([]);
+  expect(codeTab().getByRole('region', { name: 'Claude wants to delete a file' })).toBe(question);
+});
+
+const stopsAsked = (server: ScriptedServer) => server.asked.filter(({ method, path }) => method === 'POST' && path.endsWith('/stop')).map(({ path }) => path);
+
+test('Stop on a card stops that task only, and a question it waited with goes at once', async () => {
+  const user = userEvent.setup();
+  const { server, running, footer, menu, ask } = await twoWorking();
+  ask(footer);
+  await until(() => cards()[1]?.state === 'Needs approval');
+
+  await user.click(screen.getByRole('button', { name: 'Stop "Fix the footer"' }));
+
+  const stop = await server.next('POST', `/v1/sessions/${footer.id}/stop`);
+  expect(fakeVsCode.told.filter(({ type }) => type === 'stopTask')).toEqual([{ type: 'stopTask', id: footer.id }]);
+  await until(() => running.waiting === 0);
+  expect(cards()[1]?.state).toBe('Working');
+  expect(screen.getByRole('button', { name: 'Stop "Fix the footer"' }).textContent).toBe('Stopping…');
+  expect(screen.getByRole('button', { name: 'Stop "Fix the footer"' }).getAttribute('aria-disabled')).toBe('true');
+  footer.end('stopped');
+  stop.answer(200, { session: footer.summary });
+  await until(() => cards()[1]?.state === 'Stopped');
+  expect(screen.queryByRole('button', { name: 'Stop "Fix the footer"' })).toBeNull();
+  expect(cards()[0]?.state).toBe('Working');
+  expect(stopsAsked(server)).toEqual([`/v1/sessions/${footer.id}/stop`]);
+  expect(menu.summary.status).toBe('working');
+});
+
+test('a stop that fails says so and what to do next, and Stop can be pressed again', async () => {
+  const user = userEvent.setup();
+  const { server, menu } = await twoWorking();
+
+  await user.click(screen.getByRole('button', { name: 'Stop "Plan the menu"' }));
+  (await server.next('POST', `/v1/sessions/${menu.id}/stop`)).answer(503, { error: { code: 'unavailable', message: 'Busy.' } });
+
+  const problem = await screen.findByRole('alert', { name: 'Problem' });
+  await until(() => problem.textContent.includes("SidePiper couldn't stop Claude."));
+  expect(problem.textContent).toMatch(/Press Stop again\.$/);
+  const again = screen.getByRole('button', { name: 'Stop "Plan the menu"' });
+  expect(again.textContent).toBe('Stop');
+  await user.click(again);
+  await server.next('POST', `/v1/sessions/${menu.id}/stop`);
+  await until(() => problem.textContent === '');
+});
