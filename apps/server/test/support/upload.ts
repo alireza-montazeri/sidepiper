@@ -8,6 +8,8 @@ export interface Upload {
   readonly isAnswered: () => boolean;
   /** Sends the last byte, and waits for the answer. */
   readonly finish: () => Promise<{ status: number | undefined; body: string }>;
+  /** The sender goes away in the middle. */
+  readonly breakOff: () => void;
 }
 
 /**
@@ -31,6 +33,9 @@ export async function startUpload(url: string, method: string, headers: Outgoing
       outgoing.end(' ');
       const [answer] = await answered;
       return { status: answer.statusCode, body: await text(answer) };
+    },
+    breakOff: () => {
+      outgoing.destroy();
     },
   };
 }

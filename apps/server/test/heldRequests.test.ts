@@ -1,5 +1,6 @@
 import { ErrorAnswerSchema } from '@sidepiper/protocol';
 import { expect, test } from 'vitest';
+import { until } from '../../../test/support/clock';
 import { memoryInUse } from '../../../test/support/memory';
 import { bearer } from './support/send';
 import { startChat } from './support/startChat';
@@ -67,4 +68,33 @@ test(
     expect(answers.filter(({ status }) => status === 429)).toEqual([{ status: 429, body: JSON.stringify({ error: TOO_MUCH }) }]);
   },
   60_000,
+);
+
+test(
+  'what a request held is free again once it was answered, was refused, or broke off',
+  async () => {
+    // Room for one large message, and not for two.
+    const { client, server } = await startChat({}, { heldBytes: 6 * MB, heldForSmallBytes: MB });
+    const id = await client.start();
+    const upload = (path: string, size: number, declared: boolean) =>
+      startUpload(`${server.url}${path}?project=project-one`, 'POST', bearer(server.key), size, declared);
+    const large = (declared: boolean) => upload(`/v1/sessions/${id}/messages`, 4 * MB, declared);
+    /** The spaces are no message, so 400 means that the server took it in and read it. */
+    const largeOne = async (declared = true) => (await (await large(declared)).finish()).status;
+
+    for (const declared of [true, false]) {
+      const how = declared ? 'with its size declared' : 'without its size';
+      const first = await large(declared);
+      // Two, because what one that doesn't say its size takes before it is refused still fits once.
+      for (let count = 0; count < 2; count++) expect(await largeOne(declared), `another one ${how}, while the first is there`).toBe(429);
+      expect((await first.finish()).status, `the first one ${how}`).toBe(400);
+      expect(await largeOne(), `after an answer to one ${how}`).toBe(400);
+      (await large(declared)).breakOff();
+      await until(async () => (await largeOne()) === 400);
+    }
+    // Each takes room up to the 280 KB of a tool result, and then turns out to be larger. Kept, that would be 5.5 MB.
+    for (let count = 0; count < 20; count++) expect((await (await upload('/v1/tool-results', MB, false)).finish()).status).toBe(413);
+    expect(await largeOne(), 'after many that were too large').toBe(400);
+  },
+  15_000,
 );
