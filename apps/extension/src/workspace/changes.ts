@@ -5,7 +5,7 @@ import { StepOutcomeSchema, type StepOutcome } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { parseJson } from '../connection/parseJson';
 import { countLines, type LineCounts } from './countLines';
-import { codeOf, fileKey, hashOf, isMissing, isWithoutLinks, mayWrite, placeOf, removeFile, removeIfEmpty, replaceFile, temporaryFor, type FileVersion } from './projectFiles';
+import { codeOf, fileKey, hashOf, hashOfFile, isMissing, isWithoutLinks, mayWrite, placeOf, removeFile, removeIfEmpty, replaceFile, temporaryFor, type FileVersion } from './projectFiles';
 import { Refusal } from './projectPath';
 
 /** One file of a project. The root is the project folder's real path, and the other path has "/" between folders. */
@@ -460,7 +460,7 @@ function made(record: ChangeRecord, { call, outcome, entry, folders }: Omit<NonN
 async function afterCrash(record: ChangeRecord, pending: NonNullable<ChangeRecord['pending']>): Promise<ChangeRecord> {
   const { entry, before, folders } = pending;
   const file = placeOf(entry.root, entry.path);
-  const now = await readFile(file).then(hashOf, () => null);
+  const now = await hashOfFile(file).catch(() => null);
   // It is moved to the file's place, so as long as it is there, the change wasn't made. The user may have edited the file since.
   const isHere = await isWithoutLinks(file).catch(() => false);
   const hadBegun = isHere && (await rm(temporaryFor(file, entry.id)).then(() => true, () => false));
@@ -475,7 +475,7 @@ function isConversationId(name: string): boolean {
 /** Null if there is no file. */
 async function hashNow(file: string): Promise<string | null> {
   try {
-    return hashOf(await readFile(file));
+    return await hashOfFile(file);
   } catch (error) {
     if (isMissing(error)) return null;
     throw error;

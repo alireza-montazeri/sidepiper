@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
+import { constants, createReadStream } from 'node:fs';
 import { access, chmod, lstat, open, realpath, rename, rm, rmdir, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -12,6 +12,16 @@ export interface FileVersion {
 
 export function hashOf(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** Pieces of a file that is read to be compared, so that one of any size takes little memory. */
+const PIECE_BYTES = 1024 * 1024;
+
+/** The same as hashOf for what the file holds now, read in pieces, because another program may have made it of any size. */
+export async function hashOfFile(file: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const piece of createReadStream(file, { highWaterMark: PIECE_BYTES })) hash.update(piece as Buffer);
+  return hash.digest('hex');
 }
 
 /** The same for every spelling of one path. Windows and macOS usually ignore upper and lower case, Linux doesn't. */

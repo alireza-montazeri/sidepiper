@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { chmod, mkdir, readdir, readFile, rename, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, onTestFinished, test } from 'vitest';
 import { Changes } from '../../src/workspace/changes';
@@ -69,6 +70,33 @@ async function changedByBoth() {
   const contents = () => Promise.all(names.map((name) => readFile(join(root, name), 'utf8').catch(() => null)));
   return { ...opened, hasUnsavedChanges, contents };
 }
+
+/**
+ * Makes the file this large without writing it: Windows is told to keep it sparse, and other systems do that by themselves.
+ * So the test takes no room on the drive, and reading it gives zeros.
+ */
+async function growTo(file: string, size: number): Promise<void> {
+  if (process.platform === 'win32') spawnSync('fsutil', ['sparse', 'setflag', file], { windowsHide: true });
+  await truncate(file, size);
+}
+
+/** Node.js reads no file larger than this in one piece. */
+const MORE_THAN_ONE_READ = 2 ** 31 + 10;
+
+test('a file that another program made larger than 2 GB is compared in pieces, so undo names it as changed by someone else, and can still undo it', async () => {
+  const { changes, root, conversation } = await openChanges({ 'big.log': 'original' });
+  await change(changes, { root, conversation, path: 'big.log', after: 'by Claude' });
+  await growTo(join(root, 'big.log'), MORE_THAN_ONE_READ);
+
+  const { changed } = await changes.reviewUndo(conversation, { hasUnsavedChanges: saved });
+  expect(changed).toMatchObject([{ path: 'big.log', now: expect.stringMatching(/^[0-9a-f]{64}$/) as string, bySomeoneElse: true }]);
+  await changes.undo(conversation, { hasUnsavedChanges: saved });
+  expect(changes.list(conversation)).toMatchObject([{ path: 'big.log', problem: expect.stringMatching(/also changed by you or another program/) as string }]);
+  expect((await stat(join(root, 'big.log'))).size).toBe(MORE_THAN_ONE_READ);
+
+  await changes.undo(conversation, { hasUnsavedChanges: saved, alsoChanged: changed });
+  expect(await readFile(join(root, 'big.log'), 'utf8')).toBe('original');
+}, 30_000);
 
 test('before an undo, it is clear which files someone else changed during or after Claude\'s work, or is still typing in', async () => {
   const { changes, conversation, hasUnsavedChanges, contents } = await changedByBoth();
