@@ -461,23 +461,22 @@ test.skip('Task 14.4: a call that was cut off while its command ran is not carri
   await expect(readFile(join(hostile.folder, 'new.txt'))).rejects.toThrow();
 }, 30_000);
 
-// Finding 59: the record finds a call by its ID alone.
-test.skip('Task 14.4: a result kept for one server never goes to another server that offers a call with the same ID', async () => {
+// Finding 59: the record found a call by its ID alone.
+test('a result kept for one server never goes to another server that offers a call with the same ID', async () => {
   const hostile = await openHostile();
   const user = answerEverything(hostile, true);
   hostile.delivery = 'drop';
   const call = hostile.callOf('run_command', { command: hostile.command('first') });
   hostile.server.push(call);
   await until(() => hostile.resultsOf(call.callId).length > 0);
-  const first = hostile.resultsOf(call.callId)[0]?.text;
 
   // The window goes to another server, whose Claude happens to use the same ID for a call of its own.
   hostile.control.useServer('http://127.0.0.1:9');
   hostile.control.requests.begin(hostile.conversation);
   hostile.delivery = 'accept';
-  const answer = await hostile.send({ ...call, args: { command: hostile.command('second') } });
+  await hostile.send({ ...call, args: { command: hostile.command('second') } });
   user.stop();
 
-  expect(answer.text).not.toBe(first);
+  expect(user.asked, 'the second server\'s call is asked about as a call of its own').toHaveLength(2);
   expect(await hostile.ran()).toEqual(['first', 'second']);
 }, 30_000);

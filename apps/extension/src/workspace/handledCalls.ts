@@ -56,7 +56,7 @@ export class HandledCalls {
     readonly wasDamaged: boolean,
   ) {
     this.#file = file;
-    this.#calls = new Map(calls.map((call) => [call.id, call]));
+    this.#calls = new Map(calls.map((call) => [keyOf(call.server, call.id), call]));
   }
 
   /** Never fails. A record that can't be read is set aside, and an empty one takes its place. */
@@ -70,8 +70,9 @@ export class HandledCalls {
     return new HandledCalls(file, [], true);
   }
 
-  find(id: string): HandledCall | undefined {
-    return this.#calls.get(id);
+  /** A call belongs to its server: another server may use the same ID for a call of its own. */
+  find(server: string, id: string): HandledCall | undefined {
+    return this.#calls.get(keyOf(server, id));
   }
 
   /**
@@ -79,12 +80,13 @@ export class HandledCalls {
    * can't be noted, and then nothing may be done.
    */
   async begin(call: Pick<HandledCall, 'id' | 'server' | 'conversation' | 'tool'>): Promise<void> {
-    if (this.#calls.has(call.id)) return;
-    this.#calls.set(call.id, { ...call, at: Date.now(), result: null, isOver: false });
+    const key = keyOf(call.server, call.id);
+    if (this.#calls.has(key)) return;
+    this.#calls.set(key, { ...call, at: Date.now(), result: null, isOver: false });
     try {
       await this.#save();
     } catch (error) {
-      this.#calls.delete(call.id);
+      this.#calls.delete(key);
       throw new Refusal(
         `SidePiper couldn't note on the user's computer that it was doing this, so it wasn't done (the system said ${codeOf(error) ?? 'nothing more'}). Ask the user to check that the drive with VS Code's data has space.`,
       );
@@ -92,18 +94,20 @@ export class HandledCalls {
   }
 
   /** A call that was begun has ended. If this can't be noted, the call counts as interrupted after a restart. */
-  async end(id: string, result: ToolOutcome): Promise<void> {
-    const call = this.#calls.get(id);
+  async end(server: string, id: string, result: ToolOutcome): Promise<void> {
+    const key = keyOf(server, id);
+    const call = this.#calls.get(key);
     if (call?.isOver !== false || call.result !== null) return;
-    this.#calls.set(id, { ...call, result: OutcomeSchema.parse(result) });
+    this.#calls.set(key, { ...call, result: OutcomeSchema.parse(result) });
     await this.#save().catch(() => undefined);
   }
 
   /** The server has the result, or no longer waits for it. Only the ID stays. */
-  async over(id: string): Promise<void> {
-    const call = this.#calls.get(id);
+  async over(server: string, id: string): Promise<void> {
+    const key = keyOf(server, id);
+    const call = this.#calls.get(key);
     if (!call || call.isOver) return;
-    this.#calls.set(id, { ...call, result: null, isOver: true });
+    this.#calls.set(key, { ...call, result: null, isOver: true });
     await this.#save().catch(() => undefined);
   }
 
@@ -125,6 +129,10 @@ export class HandledCalls {
     this.#last = written.catch(() => undefined);
     return written;
   }
+}
+
+function keyOf(server: string, id: string): string {
+  return JSON.stringify([server, id]);
 }
 
 function isRecent({ at }: HandledCall): boolean {

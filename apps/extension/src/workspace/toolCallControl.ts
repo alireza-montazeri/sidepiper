@@ -41,6 +41,8 @@ export interface ToolCallControlOptions {
 
 /** A call whose result the server doesn't have yet. */
 interface Handled extends Pick<ToolCallEvent, 'sessionId' | 'callId'> {
+  /** The address of the server that offered it. A call belongs to its server, whatever its ID. */
+  readonly server: string;
   /** Stops the work and its result. */
   readonly stop: AbortController;
   /** Stops only the work, because the user no longer waits for it. The result then says so. */
@@ -210,7 +212,8 @@ export class ToolCallControl {
         for (const id of [...this.#undelivered.keys(), ...this.#delivered]) if (!unanswered.has(id)) this.#forget(id, true);
         // Results from before VS Code started again that nobody waits for any more leave the disk.
         const { handledCalls } = this.#options;
-        for (const { id } of handledCalls.open(this.#server ?? '')) if (!unanswered.has(id)) void handledCalls.over(id);
+        const server = this.#server ?? '';
+        for (const { id } of handledCalls.open(server)) if (!unanswered.has(id)) void handledCalls.over(server, id);
         if (this.#unsure === 'untilHello') this.#unsure = unanswered;
         break;
       }
@@ -257,9 +260,11 @@ export class ToolCallControl {
     }
     if (known || this.#delivered.has(callId) || this.#undelivered.size >= MOST_UNDELIVERED) return;
     const { handledCalls } = this.#options;
-    const recorded = handledCalls.find(callId);
+    const server = this.#server ?? '';
+    const recorded = handledCalls.find(server, callId);
     if (recorded?.isOver === true) return;
     const handled: Handled = {
+      server,
       sessionId,
       callId,
       stop: new AbortController(),
@@ -293,10 +298,10 @@ export class ToolCallControl {
   }
 
   async #carryOut(handled: Handled, call: ToolCallEvent): Promise<void> {
-    const outcome = await this.#run(call, AbortSignal.any([handled.stop.signal, handled.work.signal])).catch(() => FAILED);
+    const outcome = await this.#run(handled.server, call, AbortSignal.any([handled.stop.signal, handled.work.signal])).catch(() => FAILED);
     // Without a result, a call that was begun counts as interrupted the next time it is offered.
     if (handled.stop.signal.aborted) return;
-    await this.#options.handledCalls.end(call.callId, outcome);
+    await this.#options.handledCalls.end(handled.server, call.callId, outcome);
     // Not waited for, because the next call can start meanwhile.
     void this.#deliver(handled, outcome);
   }
@@ -304,12 +309,12 @@ export class ToolCallControl {
   /** Noted first, so that the call gets the same answer if it is offered again after another start of VS Code. */
   async #answerInstead(handled: Handled, { sessionId, callId, tool }: ToolCallEvent, outcome: ToolOutcome): Promise<void> {
     const { handledCalls } = this.#options;
-    await handledCalls.begin({ id: callId, server: this.#server ?? '', conversation: sessionId, tool }).catch(() => undefined);
-    await handledCalls.end(callId, outcome);
+    await handledCalls.begin({ id: callId, server: handled.server, conversation: sessionId, tool }).catch(() => undefined);
+    await handledCalls.end(handled.server, callId, outcome);
     if (!handled.stop.signal.aborted) void this.#deliver(handled, outcome);
   }
 
-  async #run(call: ToolCallEvent, signal: AbortSignal): Promise<ToolOutcome> {
+  async #run(server: string, call: ToolCallEvent, signal: AbortSignal): Promise<ToolOutcome> {
     // The user may have stopped Claude while the call waited its turn.
     if (!this.requests.has(call.sessionId)) return NOT_ASKED;
     const { folder: folderNow, hasUnsavedChanges, askBeforeEveryChange, changes, onChange } = this.#options;
@@ -322,7 +327,7 @@ export class ToolCallControl {
       seen: this.#seen,
       commands: this.#commands,
       approve: (question, stop) => this.#withoutPlace(() => this.approvals.ask(question, stop)),
-      onAct: () => this.#options.handledCalls.begin({ id: call.callId, server: this.#server ?? '', conversation: call.sessionId, tool: call.tool }),
+      onAct: () => this.#options.handledCalls.begin({ id: call.callId, server, conversation: call.sessionId, tool: call.tool }),
       whyNot: () => {
         if (!this.requests.has(call.sessionId)) return NOT_ASKED.text;
         const now = folderNow();
@@ -379,7 +384,7 @@ export class ToolCallControl {
     } finally {
       this.#sending -= 1;
     }
-    void this.#options.handledCalls.over(callId);
+    void this.#options.handledCalls.over(handled.server, callId);
     if (!stop.signal.aborted) this.#remember(callId);
   }
 
@@ -414,8 +419,8 @@ export class ToolCallControl {
 
   /** Over: the server no longer waits for it, so its result leaves the disk. Otherwise it may still offer it again. */
   #forget(id: string, isOver = false): void {
-    if (isOver) void this.#options.handledCalls.over(id);
     const handled = this.#undelivered.get(id);
+    if (isOver) void this.#options.handledCalls.over(handled?.server ?? this.#server ?? '', id);
     this.#undelivered.delete(id);
     this.#waiting.delete(id);
     this.#delivered.delete(id);
