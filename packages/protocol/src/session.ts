@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { MAX_ATTACHMENT_NAME, MAX_ATTACHMENTS } from './limits';
+import { MAX_ATTACHMENT_NAME, MAX_ATTACHMENTS, MAX_TIME } from './limits';
 import { ProjectIdSchema } from './project';
 
 /** Claude Code's own words about a failure, as the server keeps them. They can be long, and only help whoever looks into the problem. */
@@ -12,6 +12,9 @@ export const MAX_SAID_LENGTH = 2_000;
 function shortText(most: number) {
   return z.string().transform((text) => (text.length > most ? `${text.slice(0, most)}…` : text));
 }
+
+/** Milliseconds since 1970, as a date can hold them. */
+export const TimeSchema = z.int().min(0).max(MAX_TIME);
 
 /** Cut rather than refused, for the same reason. */
 function shortList<Item extends z.ZodType>(item: Item, most: number) {
@@ -44,10 +47,9 @@ export const SessionSummarySchema = z.object({
   problem: shortText(2_000).optional(),
   /** While Claude tries to reach Anthropic again: which try this is, of how many at most. */
   retry: z.object({ attempt: z.int().min(1), of: z.int().min(1) }).optional().catch(undefined),
-  /** Milliseconds since 1970, like the next one. */
-  created: z.int(),
+  created: TimeSchema,
   /** When the last request started or ended. */
-  updated: z.int(),
+  updated: TimeSchema,
 });
 
 /** The kinds of picture Claude can look at. */
@@ -119,7 +121,7 @@ export const HistoryItemSchema = z.discriminatedUnion('kind', [
     /** Claude Code's own words, which can mean little to the user. Shown only when asked for, and never logged. */
     said: shortText(MAX_SAID_LENGTH).optional(),
     /** When a usage limit resets, in milliseconds since 1970. */
-    resetsAt: z.int().optional().catch(undefined),
+    resetsAt: TimeSchema.optional().catch(undefined),
   }),
   /**
    * One use of a tool on the project, such as reading a file. Changes in place as it goes. Never holds what the tool
@@ -190,7 +192,7 @@ export const SessionHistorySchema = z.object({
   history: z.array(HistoryItemSchema),
   /** What Claude has written of the entry that isn't finished yet. */
   partial: z.string(),
-  rev: z.int(),
+  rev: z.int().min(0),
 });
 
 export type SessionMode = z.infer<typeof SessionModeSchema>;

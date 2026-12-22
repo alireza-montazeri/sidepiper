@@ -97,7 +97,8 @@ test('a line without end is let go of as it grows, so it takes little memory, an
 
 test('an event nested a million deep is left out, and the next event still arrives', async () => {
   const depth = 1_000_000;
-  const nested = `data: {"type":"hello","sessions":${'['.repeat(depth)}${']'.repeat(depth)},"unansweredCallIds":[]}\n\n`;
+  // Not in the list of conversations, where one that can't be read is left out alone (93).
+  const nested = `data: {"type":"hello","sessions":[],"unansweredCallIds":${'['.repeat(depth)}${']'.repeat(depth)}}\n\n`;
 
   const { events, longestHoldMs, isConnected } = await receive(asData(FIRST) + nested + asData(LAST), 2);
 
@@ -139,4 +140,42 @@ test('words that an honest server keeps short arrive cut when they are far longe
     { item: { tool: 101, target: 1_001 } },
     { item: { text: long.length, attachments: Array.from({ length: 10 }, () => ({ name: 101 })) } },
   ]);
+}, 30_000);
+
+/** One past the latest moment a date can hold, which is 8,640,000,000,000,000 milliseconds after 1970. */
+const NO_DATE = 8_640_000_000_000_001;
+
+test('a time that no date can hold, or a negative place or revision, leaves out its event, and the next event still arrives', async () => {
+  const sessionId = '77777777-7777-4777-8777-777777777777';
+  const tooLate = { type: 'session', sessionId, rev: 1, session: { ...SUMMARY, id: sessionId, updated: NO_DATE } };
+  const tooEarly = { type: 'session', sessionId, rev: 2, session: { ...SUMMARY, id: sessionId, created: -1 } };
+  const before = { type: 'item', sessionId, rev: 3, index: -1, item: { kind: 'assistant', text: 'Here.' } };
+  const backwards = { type: 'delta', sessionId, rev: -1, text: 'Here.', startsOver: false };
+  const lost = { type: 'session_deleted', sessionId, rev: -2 };
+
+  const { events, isConnected } = await receive([FIRST, tooLate, tooEarly, before, backwards, lost, LAST].map(asData).join(''), 2);
+
+  expect(events).toEqual([FIRST, LAST]);
+  expect(isConnected).toBe(true);
+}, 30_000);
+
+test('a time that may be missing goes missing when no date can hold it, and its event arrives', async () => {
+  const sessionId = '88888888-8888-4888-8888-888888888888';
+  const limit = { kind: 'error', text: 'You reached your usage limit.', actor: 'user', cause: 'usageLimit' } as const;
+  const failed = { type: 'item', sessionId, rev: 1, index: 0, item: { ...limit, resetsAt: NO_DATE } };
+
+  const { events } = await receive(asData(failed), 1);
+
+  expect(events).toEqual([{ ...failed, item: limit }]);
+}, 30_000);
+
+test('a hello that lists one conversation with a time no date can hold lists all the others', async () => {
+  const good = { ...SUMMARY, id: '99999999-9999-4999-8999-999999999999' };
+  const bad = { ...SUMMARY, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', updated: NO_DATE };
+  const badId = { ...SUMMARY, id: 'not an ID' };
+  const hello = { type: 'hello', sessions: [bad, good, badId], unansweredCallIds: [] };
+
+  const { events } = await receive(asData(hello), 1);
+
+  expect(events).toEqual([{ ...hello, sessions: [good] }]);
 }, 30_000);

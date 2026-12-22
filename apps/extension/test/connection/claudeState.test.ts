@@ -208,3 +208,15 @@ test.each(['the connection is lost for good', 'the extension closes'])('a failed
 
   expect(checks()).toBe(before);
 }, 30_000);
+
+test('an end of the sign-in that no date can hold goes missing, and the connection stays', async () => {
+  const signedIn = { state: 'signedIn', version: '2.1.351', billing: 'subscription' } as const;
+  // One past the latest moment a date can hold.
+  const signInEnds = { earliest: 1_766_000_000_000, latest: 8_640_000_000_000_001 };
+  const server = await startOddServer(withEvents(sayHello, (_request, response) => response.writeHead(200).end(JSON.stringify({ ...HEALTHY, claude: { ...signedIn, signInEnds } }))));
+
+  const { claudes, reached } = connectTo({ address: server.url });
+  await reached('connected');
+
+  expect(claudes).toEqual([signedIn]);
+});

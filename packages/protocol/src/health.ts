@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { TimeSchema } from './session';
 
 /** How Claude charges for conversations. "other" covers every sign-in SidePiper can't name for certain. */
 export const BillingSchema = z.enum(['subscription', 'apiKey', 'other']);
@@ -9,7 +10,7 @@ const ClaudeVersionSchema = z.string().nullable();
  * Between which moments, in milliseconds since 1970, a sign-in to a Claude plan ends by itself. Left out when Claude
  * doesn't say, or says it in a way that can't be read. An older server never sends it.
  */
-export const SignInEndsSchema = z.object({ earliest: z.int(), latest: z.int() });
+export const SignInEndsSchema = z.object({ earliest: TimeSchema, latest: TimeSchema });
 
 /** One state at a time, so an answer can't say both "not installed" and "signed in". */
 export const ClaudeStatusSchema = z.discriminatedUnion('state', [
