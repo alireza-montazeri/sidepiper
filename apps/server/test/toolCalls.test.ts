@@ -110,7 +110,7 @@ test('a call for a tool that isn\'t offered, or with arguments that don\'t fit, 
   const { path, token } = await toolAccessOf(claude, id);
   const call = (name: string, args: object) => ({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } });
 
-  expect(await callDirectly(server, path, token, call('run_command', { command: 'rm -rf /' }))).toEqual(refusedAs(/no tool called "run_command"/));
+  expect(await callDirectly(server, path, token, call('run_shell', { command: 'rm -rf /' }))).toEqual(refusedAs(/no tool called "run_shell"/));
   expect(await callDirectly(server, path, token, call('read_file', { path: 42 }))).toEqual(refusedAs(/arguments for read_file aren't right/));
   expect(client.toolCalls).toEqual([]);
   expect((await client.load(id)).history.some((item) => item.kind === 'step')).toBe(false);
@@ -137,6 +137,31 @@ test.each([
   expect(history[1]).toEqual({ kind: 'step', tool, target: 'index.html', status, outcome });
   expect(JSON.stringify(history)).not.toMatch(/albatross|pelican/);
   expect(printed()).not.toMatch(/albatross|pelican|index\.html/);
+});
+
+test.each([
+  ['run_command', { command: 'npm install --yes' }, 'npm install --yes', false, 'done'],
+  ['run_command', { command: 'npm test', timeout_seconds: 60 }, 'npm test', true, 'failed'],
+  ['start_app', { command: 'npm run dev' }, 'npm run dev', false, 'done'],
+  ['read_app_output', { app_id: 'app-1' }, 'app-1', false, 'done'],
+  ['stop_app', { app_id: 'app-1' }, 'app-1', false, 'done'],
+  ['check_url', { url: 'http://localhost:5173/' }, 'http://localhost:5173/', false, 'done'],
+] as const)('a step with %s names %j and how it ended, never what it printed', async (tool, args, target, isError, status) => {
+  const printed = captureOutput();
+  const { client, claude } = await startChat({ reply: [{ call: { tool, args } }, { write: 'Done.' }] });
+  const id = await client.start(CODE);
+  await client.say(id, 'Go on.');
+  const [call = never()] = await client.calls(1);
+
+  expect(call).toMatchObject({ tool, args });
+  expect(await client.answerCall(call, 'It printed albatross.', isError)).toBe(200);
+  await client.ended(id);
+
+  expect((await claude.received()).map(({ text }) => text)).toEqual(['It printed albatross.']);
+  const { history } = await client.load(id);
+  expect(history[1]).toEqual({ kind: 'step', tool, target, status });
+  expect(JSON.stringify(history)).not.toMatch(/albatross/);
+  expect(printed()).not.toMatch(/albatross|npm|localhost|app-1/);
 });
 
 test('tools that change something are carried out one after another, and those that only read may go together', async () => {
@@ -177,3 +202,43 @@ test('what Claude asks for and what it gets back reach neither the server\'s log
 });
 
 const refusedAs = (text: RegExp) => ({ status: 200, answer: { jsonrpc: '2.0', id: 3, result: { isError: true, content: [{ type: 'text', text: expect.stringMatching(text) as string }] } } });
+
+test('Claude uses the tools for apps and commands, and after a no it asks the user what to do instead', async () => {
+  const install = { tool: 'run_command', args: { command: 'npm install', timeout_seconds: 300 } };
+  const reply = [
+    { call: { tool: 'start_app', args: { command: 'node server.js' } } },
+    { call: { tool: 'read_app_output', args: { app_id: 'app-1' } } },
+    { call: { tool: 'check_url', args: { url: 'http://localhost:3000/' } } },
+    { call: { tool: 'stop_app', args: { app_id: 'app-1' } } },
+    { call: install, whenRefused: 'You said no to installing packages. What would you like me to do instead?' },
+    { write: 'Installed.' },
+  ];
+  const { client, claude } = await startChat({ reply });
+  const id = await client.start(CODE);
+
+  await client.say(id, 'Run the site.');
+  const answers = [
+    ['Started app-1. It listens at http://localhost:3000/.', false],
+    ['app-1 runs and listens at http://localhost:3000/.', false],
+    ['Status 200 (OK), text/html.', false],
+    ['Stopped app-1, with everything it started.', false],
+    ["The user said no to this, so it didn't run. That is final: don't try it again, and don't do the same in another way. Ask the user what they would prefer.", true],
+  ] as const;
+  for (const [index, [text, isError]] of answers.entries()) {
+    const call = (await client.calls(index + 1)).at(-1) ?? never();
+    expect(await client.answerCall(call, text, isError, isError ? 'declined' : undefined)).toBe(200);
+  }
+  await client.ended(id);
+
+  expect((await claude.received()).map(({ tool }) => tool)).toEqual(['start_app', 'read_app_output', 'check_url', 'stop_app', 'run_command']);
+  const { history } = await client.load(id);
+  expect(history).toEqual([
+    { kind: 'user', text: 'Run the site.' },
+    { kind: 'step', tool: 'start_app', target: 'node server.js', status: 'done' },
+    { kind: 'step', tool: 'read_app_output', target: 'app-1', status: 'done' },
+    { kind: 'step', tool: 'check_url', target: 'http://localhost:3000/', status: 'done' },
+    { kind: 'step', tool: 'stop_app', target: 'app-1', status: 'done' },
+    { kind: 'step', tool: 'run_command', target: 'npm install', status: 'failed', outcome: 'declined' },
+    { kind: 'assistant', text: 'You said no to installing packages. What would you like me to do instead?' },
+  ]);
+});

@@ -10,13 +10,16 @@ import { SidePiper } from './sidePiper';
 import { isThisComputer } from './thisComputer';
 import { Changes } from './workspace/changes';
 
+/** The SidePiper of this window, once it has started. */
+let running: SidePiper | null = null;
+
 /** Returns at once. VS Code waits for this while it starts, so nothing slow may hold it up. */
 export function activate(context: vscode.ExtensionContext): void {
-  let running: SidePiper | null = null;
   const panel = new PanelView({
     extensionUri: context.extensionUri,
     // Until SidePiper has started, the panel shows that it is starting.
     onMessage: (message) => running?.receive(message),
+    onHidden: () => running?.panelHidden(),
   });
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('sidepiper.panel', panel),
@@ -62,6 +65,9 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     openLink: (url) => {
       void openLink(url);
     },
+    openAddress: (url) => {
+      void vscode.env.openExternal(vscode.Uri.parse(url, true));
+    },
     openFolder: () => {
       void vscode.commands.executeCommand('vscode.openFolder');
     },
@@ -73,6 +79,16 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     },
     confirm: async ({ message, detail, action }) => (await vscode.window.showWarningMessage(message, { modal: true, detail }, action)) === action,
     choose: async ({ message, detail, actions }) => (await vscode.window.showWarningMessage(message, { modal: true, detail }, ...actions)) ?? null,
+    showWaiting: (count) => {
+      panel.setWaiting(count);
+    },
+    tellWaiting: (conversation) => {
+      void vscode.window.showInformationMessage('Claude is waiting for your answer in SidePiper.', 'Show').then((choice) => {
+        if (choice !== 'Show') return;
+        sidePiper.reveal(conversation);
+        void vscode.commands.executeCommand('sidepiper.panel.focus');
+      });
+    },
     showChange: (change) => {
       changeView.show(change).catch(() => {
         void vscode.window.showErrorMessage("VS Code couldn't show this change. Open the file itself to look at it.");
@@ -81,7 +97,7 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
   });
   context.subscriptions.push(
     new vscode.Disposable(() => {
-      sidePiper.close();
+      void sidePiper.close();
     }),
     onProjectFolderChange(() => {
       sidePiper.folderChanged();
@@ -89,6 +105,14 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
   );
   await sidePiper.start();
   return sidePiper;
+}
+
+/**
+ * VS Code waits for this as the window closes or reloads, for a few seconds, so that no command or app that SidePiper
+ * started is left running.
+ */
+export async function deactivate(): Promise<void> {
+  await running?.close();
 }
 
 /**

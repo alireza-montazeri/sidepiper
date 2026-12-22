@@ -1,18 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { Refusal } from './projectPath';
-import type { Question } from './workspaceTools';
+import type { Decision, Question } from './workspaceTools';
 
 /** A question that the user hasn't answered yet. */
-export interface OpenQuestion extends Question {
-  readonly id: string;
-}
+export type OpenQuestion = Question & { readonly id: string };
 
 /**
  * The questions that wait for the user, at most one in each conversation. Nothing that needs a yes happens without going
  * through here. A question that is withdrawn is gone, so an answer that comes a moment later counts for nothing.
  */
 export class Approvals {
-  readonly #open = new Map<string, { readonly question: OpenQuestion; readonly decide: (isAllowed: boolean) => void }>();
+  readonly #open = new Map<string, { readonly question: OpenQuestion; readonly decide: (decision: Decision) => void }>();
   readonly #onChange: () => void;
 
   constructor(onChange: () => void) {
@@ -33,11 +31,11 @@ export class Approvals {
     return null;
   }
 
-  /** Settles with whether the user said yes, or with false when the question is withdrawn. */
-  async ask(question: Question, signal?: AbortSignal): Promise<boolean> {
+  /** Settles with what the user decided, or with false when the question is withdrawn. */
+  async ask(question: Question, signal?: AbortSignal): Promise<Decision> {
     const { conversation } = question;
-    // Claude makes one change at a time, so only a server that was taken over gets here.
-    if (this.#open.has(conversation)) throw new Refusal('The user is still deciding about another change in this conversation. Wait for that answer, then try again.');
+    // Claude does one such thing at a time, so only a server that was taken over gets here.
+    if (this.#open.has(conversation)) throw new Refusal('The user is still deciding about something else in this conversation. Wait for that answer, then try again.');
     if (signal?.aborted === true) return false;
     const withdraw = () => {
       this.withdraw(conversation);
@@ -53,21 +51,21 @@ export class Approvals {
     }
   }
 
-  /** Does nothing if the question is no longer there. */
-  answer(id: string, isAllowed: boolean): void {
+  /** Does nothing if the question is no longer there. Only a command remembers an answer for the rest of the conversation. */
+  answer(id: string, decision: Decision): void {
     const question = this.find(id);
-    if (question) this.#close(question.conversation, isAllowed);
+    if (question) this.#close(question.conversation, decision);
   }
 
   withdraw(conversation: string): void {
     this.#close(conversation, false);
   }
 
-  #close(conversation: string, isAllowed: boolean): void {
+  #close(conversation: string, decision: Decision): void {
     const open = this.#open.get(conversation);
     if (!open) return;
     this.#open.delete(conversation);
-    open.decide(isAllowed);
+    open.decide(decision);
     this.#onChange();
   }
 }

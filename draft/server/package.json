@@ -1,9 +1,0 @@
-{
-  "name": "sidepiper-server",
-  "version": "0.1.0",
-  "private": true,
-  "description": "Connects the SidePiper VS Code extension to the Claude Code CLI on your own server",
-  "main": "sidepiper-server.js",
-  "bin": { "sidepiper-server": "sidepiper-server.js" },
-  "engines": { "node": ">=18.2" }
-}

@@ -9,4 +9,4 @@ export * from './session';
 export * from './tools';
 
 /** Raise this when a change means an older extension and a newer server, or the reverse, can't work together. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;

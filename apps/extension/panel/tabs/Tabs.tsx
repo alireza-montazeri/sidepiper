@@ -24,6 +24,15 @@ export function Tabs() {
     saveDraft('tab', tab);
   };
 
+  // The user asked VS Code to show a question that waits. Once only, so that the panel doesn't keep going back there.
+  const reveal = state?.reveal ?? null;
+  const [revealed, setRevealed] = useState(() => loadDraft('revealed'));
+  if (reveal !== null && reveal !== revealed) {
+    setRevealed(reveal);
+    saveDraft('revealed', reveal);
+    select('code');
+  }
+
   const onKeyDown = (event: KeyboardEvent) => {
     const index = TABS.findIndex(({ id }) => id === selected);
     const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: TABS.length - 1 }[event.key];

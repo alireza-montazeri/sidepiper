@@ -20,7 +20,7 @@ export function Step({ step }: { readonly step: StepItem }) {
 }
 
 function describe({ tool, target, status, outcome }: StepItem): string {
-  const { doing, did, tried } = wordsFor(tool, target, outcome);
+  const { doing, did, tried, failed } = wordsFor(tool, target, outcome);
   if (outcome === 'declined') return `You didn't allow ${doing}`;
   switch (status) {
     case 'running':
@@ -28,14 +28,22 @@ function describe({ tool, target, status, outcome }: StepItem): string {
     case 'done':
       return capitalized(did);
     case 'failed':
-      return `Couldn't ${tried}`;
+      return failed ?? `Couldn't ${tried}`;
     case 'stopped':
       return `Stopped ${doing}`;
   }
 }
 
+interface Words {
+  readonly doing: string;
+  readonly did: string;
+  readonly tried: string;
+  /** When "Couldn't" would be wrong: a command that ran, but reported a problem, failed too. */
+  readonly failed?: string;
+}
+
 /** A newer server may have tools that this version doesn't know. */
-function wordsFor(tool: string, target: string, outcome: StepOutcome | undefined): { doing: string; did: string; tried: string } {
+function wordsFor(tool: string, target: string, outcome: StepOutcome | undefined): Words {
   switch (tool) {
     case 'read_file':
       return { doing: `reading ${target}`, did: `read ${target}`, tried: `read ${target}` };
@@ -55,6 +63,23 @@ function wordsFor(tool: string, target: string, outcome: StepOutcome | undefined
     case 'delete_file': {
       const file = visible(target);
       return { doing: `deleting ${file}`, did: `deleted ${file}`, tried: `delete ${file}` };
+    }
+    case 'run_command': {
+      const command = visible(target);
+      return { doing: `running ${command}`, did: `ran ${command}`, tried: `run ${command}`, failed: `Running ${command} didn't succeed` };
+    }
+    case 'start_app': {
+      const command = visible(target);
+      return { doing: `starting ${command}`, did: `started ${command}`, tried: `start ${command}`, failed: `Starting ${command} didn't succeed` };
+    }
+    // The ID means nothing to the user, and the card of the app shows its command.
+    case 'read_app_output':
+      return { doing: 'reading what an app printed', did: 'read what an app printed', tried: 'read what an app printed' };
+    case 'stop_app':
+      return { doing: 'stopping an app', did: 'stopped an app', tried: 'stop an app' };
+    case 'check_url': {
+      const address = visible(target);
+      return { doing: `checking ${address}`, did: `checked ${address}`, tried: `check ${address}` };
     }
     default:
       return { doing: `using ${tool}`, did: `used ${tool}`, tried: `use ${tool}` };

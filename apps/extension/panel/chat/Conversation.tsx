@@ -1,7 +1,8 @@
 import type { HistoryItem, SessionMode } from '@sidepiper/protocol';
-import { useDeferredValue, useId, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useRef, useState } from 'react';
 import * as z from 'zod';
 import type { DraftView, PanelState } from '../../src/panel/messages';
+import { AppCard } from '../code/AppCard';
 import { announcementOf, ApprovalCard } from '../code/ApprovalCard';
 import { FolderNeeded } from '../code/FolderNeeded';
 import { ModifiedFiles } from '../code/ModifiedFiles';
@@ -51,7 +52,7 @@ interface ShownProps extends TabSnapshot, Required<ConversationProps> {
 
 function Shown({ mode, state: { [mode]: chat, connection, work }, entries, announcements, draft, isShown }: ShownProps) {
   const { conversation, notice } = chat;
-  const { approval, modified } = mode === 'code' ? work : { approval: null, modified: null };
+  const { approval, modified, apps } = mode === 'code' ? work : { approval: null, modified: null, apps: [] };
   const [isListOpen, setListOpen] = useState(() => loadDraft(`${mode}.list`) === true);
   // Both tabs are in the page at once, so their entries can't share IDs.
   const entryId = useId();
@@ -61,6 +62,7 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
     setListOpen(open);
     saveDraft(`${mode}.list`, open);
   };
+  useSeeing(mode === 'code' && isShown && !isListOpen && approval ? approval.id : null);
   const items = conversation && entries?.conversationId === conversation.id ? entries.items : null;
   const { from, drawEarlier } = useDrawn(`${mode}.drawn`, conversation && items ? { conversationId: conversation.id, items } : null);
   const writing = items ? (conversation?.partial ?? '') : '';
@@ -177,6 +179,9 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
           </div>
           <div className="work" hidden={isListOpen}>
             {modified && <ModifiedFiles key={modified.conversationId} modified={modified} onGone={goToMessageBox} />}
+            {apps.map((app) => (
+              <AppCard key={app.id} app={app} onGone={goToMessageBox} />
+            ))}
             {approval && <ApprovalCard key={approval.id} approval={approval} onGone={goToMessageBox} />}
           </div>
         </>
@@ -185,6 +190,22 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
         <Composer key={(draft ?? NO_DRAFT).key} mode={mode} chat={chat} draft={draft ?? NO_DRAFT} isConnected={connection.status === 'connected'} onSend={follow} />
       </div>
     </div>
+  );
+}
+
+/** Tells the extension which question's card is on screen, so that VS Code tells the user about any other (D-87). */
+function useSeeing(id: string | null) {
+  const told = useRef<string | null>(null);
+  useEffect(() => {
+    if (told.current === id) return;
+    told.current = id;
+    tell({ type: 'seeing', approvalId: id });
+  }, [id]);
+  useEffect(
+    () => () => {
+      if (told.current !== null) tell({ type: 'seeing', approvalId: null });
+    },
+    [],
   );
 }
 

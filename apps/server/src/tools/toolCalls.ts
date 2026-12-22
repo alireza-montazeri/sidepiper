@@ -48,9 +48,15 @@ export class ToolCalls {
 /** Longer search texts are cut in the history. */
 const LONGEST_TARGET = 200;
 
-/** What a call is about, for its step in the history: the path or the text to find. Empty for the whole project. */
+/** The argument that says what a call is about, in the order they are looked for. */
+const ABOUT = ['text', 'path', 'command', 'url', 'app_id'];
+
+/**
+ * What a call is about, for its step in the history: the path, the text to find, the command, the address or the app.
+ * Empty for the whole project. Never what a tool found or a command printed.
+ */
 export function targetOf(args: Readonly<Record<string, unknown>>): string {
-  const about = typeof args.text === 'string' ? args.text : typeof args.path === 'string' ? args.path : '';
+  const about = ABOUT.map((name) => args[name]).find((value): value is string => typeof value === 'string') ?? '';
   const [line = ''] = about.trim().split(/\r?\n/);
   return line.length > LONGEST_TARGET ? `${line.slice(0, LONGEST_TARGET)}…` : line;
 }

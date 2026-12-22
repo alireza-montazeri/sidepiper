@@ -131,8 +131,8 @@ const DraftViewSchema = z.object({
 /** Lines added and removed, or why there are none to count. */
 const LineCountsSchema = z.union([z.object({ added: z.int(), removed: z.int() }), z.enum(['endings', 'notText', 'tooLarge'])]);
 
-/** What Claude wants to do, and the user has to decide. SidePiper worked it out, so none of it is in Claude's words. */
-const ApprovalSchema = z.object({
+/** A change to a file that Claude wants, and the user has to decide. SidePiper worked it out, so none of it is in Claude's words. */
+const FileApprovalSchema = z.object({
   id: z.string(),
   path: z.string(),
   kind: z.enum(['create', 'change', 'delete']),
@@ -140,6 +140,17 @@ const ApprovalSchema = z.object({
   why: z.enum(['delete', 'runs', 'setting']),
   lines: LineCountsSchema,
 });
+
+/** A command that Claude wants to run, or an app to start. The command is Claude's, exactly as it would run. */
+const CommandApprovalSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['run', 'start']),
+  command: z.string(),
+  /** When SidePiper stops a command. Null for an app, which keeps running. */
+  seconds: z.int().nullable(),
+});
+
+const ApprovalSchema = z.union([FileApprovalSchema, CommandApprovalSchema]);
 
 const ModifiedFileSchema = z.object({
   path: z.string(),
@@ -161,6 +172,22 @@ const ModifiedSchema = z.object({
   result: z.string().nullable(),
   /** Claude may still change something, so nothing can be undone yet. */
   isBusy: z.boolean(),
+  /** A command or an app has run in this conversation, and Undo doesn't cover what it did. */
+  commandsRan: z.boolean(),
+});
+
+/** Something that start_app started in the open conversation. */
+const AppViewSchema = z.object({
+  id: z.string(),
+  /** Claude's, exactly as it runs. */
+  command: z.string(),
+  status: z.enum(['starting', 'running', 'stopping', 'stopped', 'ended']),
+  /** On this computer, built by SidePiper from the port its program listens on. */
+  address: z.string().nullable(),
+  /** The end of what it printed, once it has ended by itself. */
+  output: z.string().nullable(),
+  /** How it ended by itself. */
+  code: z.int().nullable(),
 });
 
 /** What Claude does to the files of the project. Only in Code. */
@@ -168,6 +195,8 @@ const WorkSchema = z.object({
   /** In the open conversation. */
   approval: ApprovalSchema.nullable(),
   modified: ModifiedSchema.nullable(),
+  /** In the open conversation, oldest first. */
+  apps: z.array(AppViewSchema),
   /** All conversations that wait for an answer of the user. */
   asking: z.array(z.string()),
 });
@@ -189,6 +218,8 @@ export const PanelStateSchema = z.object({
   chat: ChatViewSchema,
   code: ChatViewSchema,
   work: WorkSchema,
+  /** Changes each time the user asks VS Code to show a question that waits. The panel then opens the Code tab, once. */
+  reveal: z.string().nullable(),
 });
 
 /**
@@ -247,9 +278,22 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   /** The extension asks first. */
   z.object({ type: z.literal('delete'), ...ofTab, id: z.string().max(100) }),
   /** What the user decided about a question. The extension ignores one that is no longer asked. */
-  z.object({ type: z.literal('answerApproval'), id: z.string().max(100), isAllowed: z.boolean() }),
+  z.object({
+    type: z.literal('answerApproval'),
+    id: z.string().max(100),
+    isAllowed: z.boolean(),
+    /** Allowed for the rest of the conversation. Only a command can be. */
+    forConversation: z.boolean().optional(),
+  }),
   /** Opens VS Code's before-and-after view of what a question is about. */
   z.object({ type: z.literal('viewApproval'), id: z.string().max(100) }),
+  /** Of an app in the open conversation. The extension opens only the address it found itself. */
+  z.object({ type: z.literal('openApp'), id: z.string().max(100) }),
+  z.object({ type: z.literal('stopApp'), id: z.string().max(100) }),
+  /** The card of an app that has ended. */
+  z.object({ type: z.literal('removeApp'), id: z.string().max(100) }),
+  /** The question whose card is on screen now, if one is. VS Code tells the user about any other. */
+  z.object({ type: z.literal('seeing'), approvalId: z.string().max(100).nullable() }),
   /** The same for a file that Claude changed. A conversation's ID names its folder of originals, so nothing else may pass. */
   z.object({ type: z.literal('viewModified'), conversationId: z.uuid(), path: z.string() }),
   /** Forgets the originals. No file changes. */
@@ -274,6 +318,9 @@ export type FolderStatus = z.infer<typeof FolderStatusSchema>;
 export type ChatView = z.infer<typeof ChatViewSchema>;
 export type LineCounts = z.infer<typeof LineCountsSchema>;
 export type Approval = z.infer<typeof ApprovalSchema>;
+export type FileApproval = z.infer<typeof FileApprovalSchema>;
+export type CommandApproval = z.infer<typeof CommandApprovalSchema>;
+export type AppView = z.infer<typeof AppViewSchema>;
 export type ModifiedFile = z.infer<typeof ModifiedFileSchema>;
 export type Modified = z.infer<typeof ModifiedSchema>;
 export type Work = z.infer<typeof WorkSchema>;

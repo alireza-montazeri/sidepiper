@@ -1,6 +1,6 @@
 # SidePiper: rules for anyone changing the code
 
-SidePiper is a VS Code side panel for chatting with Claude, which runs on the owner's own server. Read [_docs/DESIGN.md](_docs/DESIGN.md) for the design and decisions, and [_docs/v0.1/TASKS.md](_docs/v0.1/TASKS.md) for the work. `draft/` is an old JavaScript version: use it as a reference for behaviour, never import from it, and don't fix it.
+SidePiper is a VS Code side panel for chatting with Claude, which runs on the owner's own server. Read [_docs/DESIGN.md](_docs/DESIGN.md) for the design and decisions, and [_docs/v0.1/TASKS.md](_docs/v0.1/TASKS.md) for the work. An old JavaScript draft can still be read in commit `af63b56`, under `draft/`: use it as a reference for behaviour only ([DESIGN section 13](_docs/DESIGN.md#13-the-draft-code)).
 
 ## Commands
 
@@ -25,7 +25,7 @@ SidePiper is a VS Code side panel for chatting with Claude, which runs on the ow
 1. Never send the access key or file contents to a log.
 2. Never add a way to run something without going through `approve`.
 3. Never read or move Claude's credentials.
-4. Never add a request from the extension to any host except the configured server.
+4. Never add a request from the extension to any host except the configured server. The one exception is `check_url`, which reaches only an app that SidePiper started, on this computer (DESIGN D-85).
 5. Treat everything from the network as untrusted: parse it with a schema before using it.
 
 ## Code

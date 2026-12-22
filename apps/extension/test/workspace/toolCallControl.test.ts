@@ -7,6 +7,8 @@ import { memoryInUse } from '../../../../test/support/memory';
 import type { ProjectFolder } from '../../src/workspace/toolCallControl';
 import type { HeldRequest } from '../panel/support/scriptedServer';
 import { aboutCode, openCalls, read, remove, SLOW_TO_SEARCH, slowSearch } from './support/calls';
+import type { Files } from './support/project';
+import { nodeRuns, PROGRAMS, stillRunning, untilStarted } from './support/programs';
 
 const NOBODY_ASKED = { text: expect.stringMatching(/user isn't waiting.*ask the user/is) as string, isError: true };
 
@@ -308,8 +310,8 @@ test.each<[string, (result: HeldRequest) => void]>([
 });
 
 /** A conversation in which Claude wants to delete "a.txt", and SidePiper asks the user about it. */
-async function askAbout(files = { 'a.txt': 'one', 'notes.txt': 'albatross' }) {
-  const window = await openCalls(files);
+async function askAbout(files: Files = {}) {
+  const window = await openCalls({ 'a.txt': 'one', 'notes.txt': 'albatross', ...files });
   const { server, control } = window;
   const conversation = randomUUID();
   const message = control.requests.begin(conversation);
@@ -360,7 +362,7 @@ test.each<[string, (window: Awaited<ReturnType<typeof askAbout>>) => void]>([
   ['the conversation is deleted on the server', ({ server, conversation }) => { server.push({ type: 'session_deleted', sessionId: conversation, rev: 1 }); }],
   ['the user disconnects', ({ control }) => { control.requests.clear(); }],
   ['the user connects to another server', ({ control }) => { control.useServer('http://192.168.1.20:8765'); }],
-  ['SidePiper ends', ({ control }) => { control.close(); }],
+  ['SidePiper ends', ({ control }) => { void control.dispose(); }],
 ])('the question goes, and a late yes changes nothing, once %s', async (_when, act) => {
   const window = await askAbout();
   const { control, conversation, question, files } = window;
@@ -372,6 +374,83 @@ test.each<[string, (window: Awaited<ReturnType<typeof askAbout>>) => void]>([
 
   expect(await files()).toEqual(['a.txt', 'notes.txt']);
 });
+
+/** A conversation in which the user allowed a command that started three programs, which still run. */
+async function runChain() {
+  const window = await askAbout(PROGRAMS);
+  const { server, control, conversation, folder } = window;
+  control.approvals.answer(window.question.id, true);
+  await server.next('POST', '/v1/tool-results');
+  server.push({ type: 'tool_call', sessionId: conversation, callId: randomUUID(), tool: 'run_command', args: { command: nodeRuns('chain.cjs') } });
+  await until(() => control.approvals.of(conversation) !== null);
+  control.approvals.answer(control.approvals.of(conversation)?.id ?? '', true);
+  return { ...window, started: await untilStarted(folder, 3) };
+}
+
+test.each<[string, (window: Awaited<ReturnType<typeof runChain>>) => void]>([
+  ['the user stops Claude or deletes the conversation', ({ control, conversation }) => { control.requests.end(conversation); }],
+  ['the conversation is deleted on the server', ({ server, conversation }) => { server.push({ type: 'session_deleted', sessionId: conversation, rev: 1 }); }],
+  ['the user disconnects', ({ control }) => { control.requests.clear(); }],
+  ['the user connects to another server', ({ control }) => { control.useServer('http://192.168.1.20:8765'); }],
+  ['SidePiper ends', ({ control }) => { void control.dispose(); }],
+])('a command that runs ends with everything it started, whatever the server says, once %s', async (_when, act) => {
+  const window = await runChain();
+
+  act(window);
+
+  await until(async () => (await stillRunning(window.started)).length === 0);
+}, 20_000);
+
+/** A conversation in which the user allowed an app, which has started and runs. */
+async function runApp() {
+  const window = await askAbout(PROGRAMS);
+  const { server, control, conversation, folder } = window;
+  control.approvals.answer(window.question.id, true);
+  await server.next('POST', '/v1/tool-results');
+  server.push({ type: 'tool_call', sessionId: conversation, callId: randomUUID(), tool: 'start_app', args: { command: nodeRuns('serve.cjs') } });
+  await until(() => control.approvals.of(conversation) !== null);
+  control.approvals.answer(control.approvals.of(conversation)?.id ?? '', true);
+  expect((await server.next('POST', '/v1/tool-results')).body).toMatchObject({ text: expect.stringMatching(/^Started app-1\. It listens at/) as string });
+  const started = await untilStarted(folder, 1);
+  // The server's answer to the user's message, so that its later news counts.
+  window.message.arrived(aboutCode(conversation, 'working', 100).session);
+  return { ...window, started };
+}
+
+test.each<[string, (window: Awaited<ReturnType<typeof runApp>>) => void]>([
+  ['Claude finishes', ({ server, conversation }) => { server.push(aboutCode(conversation, 'idle', 200)); }],
+  ['the user stops the reply', ({ control, conversation }) => { control.requests.end(conversation); }],
+])('an app keeps running when %s, because the user wants to look at it', async (_when, act) => {
+  const window = await runApp();
+
+  act(window);
+  await until(() => !window.control.requests.has(window.conversation));
+  // Long enough for a stop to have ended it, if one had been asked for.
+  await new Promise((resolve) => globalThis.setTimeout(resolve, 1_000));
+
+  expect(await stillRunning(window.started)).toEqual(window.started);
+}, 20_000);
+
+test.each<[string, (window: Awaited<ReturnType<typeof runApp>>) => void]>([
+  ['its conversation is deleted', ({ server, conversation }) => { server.push({ type: 'session_deleted', sessionId: conversation, rev: 1 }); }],
+  ['the user disconnects', ({ control }) => { control.leave(); }],
+  ['the user connects to another server', ({ control }) => { control.useServer('http://192.168.1.20:8765'); }],
+  ['SidePiper ends', ({ control }) => { void control.dispose(); }],
+])('an app ends with everything it started once %s', async (_when, act) => {
+  const window = await runApp();
+
+  act(window);
+
+  await until(async () => (await stillRunning(window.started)).length === 0);
+}, 20_000);
+
+test('as SidePiper ends, it waits until every program that was started has ended', async () => {
+  const { control, started } = await runChain();
+
+  await control.dispose();
+
+  expect(await stillRunning(started)).toEqual([]);
+}, 20_000);
 
 test('a yes changes nothing if at that very moment the user stops Claude', async () => {
   const { control, conversation, question, files, server } = await askAbout();

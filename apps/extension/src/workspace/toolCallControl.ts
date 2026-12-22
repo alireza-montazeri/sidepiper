@@ -1,6 +1,7 @@
 import type { ProjectId, ServerEvent, ToolCallEvent } from '@sidepiper/protocol';
 import * as z from 'zod';
 import type { Kept } from '../chat/drafts';
+import { Commands } from '../commands/commands';
 import { RefusedError, StrangerError } from '../connection/answers';
 import type { Request } from '../connection/connection';
 import { Approvals } from './approvals';
@@ -37,7 +38,10 @@ export interface ToolCallControlOptions {
 
 /** A call whose result the server doesn't have yet. */
 interface Handled extends Pick<ToolCallEvent, 'sessionId' | 'callId'> {
+  /** Stops the work and its result. */
   readonly stop: AbortController;
+  /** Stops only the work, because the user no longer waits for it. The result then says so. */
+  readonly work: AbortController;
   /** Null until the call has been carried out or refused. */
   outcome: ToolOutcome | null;
   /** Only the newest attempt to send the result goes on trying. */
@@ -111,7 +115,14 @@ export class ToolCallControl {
   /** What the user has to decide. */
   readonly approvals: Approvals;
   readonly #options: ToolCallControlOptions;
+
+  /** What runs in this window, and what the user allowed. */
+  get commands(): Commands {
+    return this.#commands;
+  }
+
   readonly #seen = new SeenFiles();
+  readonly #commands: Commands;
   /** Oldest first. */
   readonly #undelivered = new Map<string, Handled>();
   /** Those of them that wait their turn, oldest first. */
@@ -126,8 +137,15 @@ export class ToolCallControl {
   constructor(options: ToolCallControlOptions) {
     this.#options = options;
     this.approvals = new Approvals(options.onChange);
+    this.#commands = new Commands({
+      onChange: () => {
+        options.onChange();
+      },
+    });
     this.requests = new OpenRequests(options.openRequests, (id) => {
       this.approvals.withdraw(id);
+      // A command that runs for a conversation nobody waits for any more ends at once, whatever the server says.
+      for (const handled of this.#undelivered.values()) if (handled.sessionId === id) handled.work.abort();
     });
   }
 
@@ -137,7 +155,7 @@ export class ToolCallControl {
     if (address !== null) this.requests.useServer(address);
     if (address === this.#server) return;
     this.#server = address;
-    this.close();
+    void this.close();
   }
 
   onEvent(event: ServerEvent): void {
@@ -154,14 +172,31 @@ export class ToolCallControl {
       case 'tool_cancel':
         this.#forget(event.callId);
         break;
+      case 'session_deleted':
+        // Stopping is always safe, so whoever deleted it, its apps end.
+        void this.#commands.endConversation(event.sessionId);
+        break;
       default:
         break;
     }
   }
 
-  /** Stops whatever is being done. */
-  close(): void {
+  /** The user disconnected, here or in another window: nothing goes on for the server that was left. */
+  leave(): void {
+    this.requests.clear();
+    void this.close();
+  }
+
+  /** Stops whatever is being done, every command and app included, and forgets what the user allowed. Settles once all has ended. */
+  close(): Promise<void> {
     for (const id of [...this.#undelivered.keys(), ...this.#delivered]) this.#forget(id);
+    return this.#commands.stopAll();
+  }
+
+  /** The same, as VS Code closes. Nothing starts afterwards. */
+  dispose(): Promise<void> {
+    for (const id of [...this.#undelivered.keys(), ...this.#delivered]) this.#forget(id);
+    return this.#commands.close();
   }
 
   #onCall(call: ToolCallEvent): void {
@@ -177,6 +212,7 @@ export class ToolCallControl {
       sessionId,
       callId,
       stop: new AbortController(),
+      work: new AbortController(),
       outcome: null,
       attempt: 0,
       retry: undefined,
@@ -203,7 +239,7 @@ export class ToolCallControl {
   }
 
   async #carryOut(handled: Handled, call: ToolCallEvent): Promise<void> {
-    const outcome = await this.#run(call, handled.stop.signal).catch(() => FAILED);
+    const outcome = await this.#run(call, AbortSignal.any([handled.stop.signal, handled.work.signal])).catch(() => FAILED);
     // Not waited for, because the next call can start meanwhile.
     if (!handled.stop.signal.aborted) void this.#deliver(handled, outcome);
   }
@@ -219,6 +255,7 @@ export class ToolCallControl {
       askBeforeEveryChange,
       changes,
       seen: this.#seen,
+      commands: this.#commands,
       approve: (question, stop) => this.#withoutPlace(() => this.approvals.ask(question, stop)),
       whyNot: () => {
         if (!this.requests.has(call.sessionId)) return NOT_ASKED.text;

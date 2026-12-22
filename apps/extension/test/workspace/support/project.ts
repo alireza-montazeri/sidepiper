@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from 'n
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { onTestFinished } from 'vitest';
+import { Commands } from '../../../src/commands/commands';
 import { Changes } from '../../../src/workspace/changes';
 import { SeenFiles } from '../../../src/workspace/seenFiles';
 import { WorkspaceTools, type ToolCall, type WorkspaceToolsOptions } from '../../../src/workspace/workspaceTools';
@@ -42,12 +43,15 @@ export type ProjectTools = Awaited<ReturnType<typeof openTools>>['tools'];
 export async function openTools(folder: string, options?: Partial<WorkspaceToolsOptions>) {
   const changes = options?.changes ?? (await Changes.open(await temporaryFolder()));
   const approve = () => Promise.reject(new Error('This test expects no question.'));
-  const opened = await WorkspaceTools.open(folder, { seen: new SeenFiles(), approve, ...options, changes });
+  // Whatever a test leaves running ends with it, before its folder is removed, which Windows refuses while it is in use.
+  const commands = options?.commands ?? new Commands();
+  onTestFinished(() => commands.close());
+  const opened = await WorkspaceTools.open(folder, { seen: new SeenFiles(), approve, ...options, changes, commands });
   const conversation = randomUUID();
   /** Each call comes from this conversation and is a new one, unless the test says otherwise. */
   const run = (call: Pick<ToolCall, 'tool' | 'args'> & Partial<ToolCall>, signal?: AbortSignal) =>
     opened.run({ sessionId: conversation, callId: randomUUID(), ...call }, signal);
-  return { tools: { run }, changes, conversation };
+  return { tools: { run }, changes, commands, conversation };
 }
 
 /** A link to a folder. Windows makes a junction, which needs no special rights. */

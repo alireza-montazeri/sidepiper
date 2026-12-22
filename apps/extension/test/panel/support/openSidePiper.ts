@@ -140,6 +140,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
       });
     },
     openLink: (url) => opened.push(url),
+    openAddress: (url) => opened.push(url),
     openFolder: () => helped.push('openFolder'),
     manageTrust: () => helped.push('manageTrust'),
     onServerChange: () => undefined,
@@ -161,6 +162,8 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
       });
     },
     showChange: (change) => views.push(change),
+    showWaiting: () => undefined,
+    tellWaiting: () => undefined,
   });
   fakeVsCode.deliver = (message) => {
     soon(() => {
@@ -169,7 +172,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
   };
   const stop = () => {
     isRunning = false;
-    sidePiper.close();
+    return sidePiper.close();
   };
   onTestFinished(stop);
   await sidePiper.start();
@@ -190,7 +193,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     unsaved: [],
     asksAlways: false,
     async restart() {
-      stop();
+      await stop();
       return start(kept, folder);
     },
   };
