@@ -25,6 +25,7 @@ test('the owner gets the limits that DESIGN names', () => {
     connections: 200,
     heldBytes: 100 * 1024 * 1024,
     heldForSmallBytes: 10 * 1024 * 1024,
+    freeDiskBytes: 500 * 1024 * 1024,
   });
 });
 
@@ -85,6 +86,22 @@ test('messages are taken while all conversations together are under their limit,
   }
   expect((await client.ask('DELETE', `/v1/sessions/${id}`)).status).toBe(200);
   await client.say(other, 'Again');
+});
+
+test('a nearly full disk takes no more messages, and says what to do, while reading, Stop and deleting go on', async () => {
+  // More than any disk has free, as the test can't fill a real one.
+  const { client } = await startChat({}, { freeDiskBytes: Number.MAX_SAFE_INTEGER });
+  const id = await client.start();
+
+  const refused = await client.ask('POST', `/v1/sessions/${id}/messages`, { text: 'Hello' });
+
+  expect(refused).toEqual({
+    status: 409,
+    body: { error: "The server's disk is almost full, so it takes no new messages. Ask whoever set up the server to free some space: its guide says how. Reading, stopping and deleting conversations still work." },
+  });
+  expect((await client.load(id)).history).toEqual([]);
+  expect((await client.ask('POST', `/v1/sessions/${id}/stop`)).status).toBe(200);
+  expect((await client.ask('DELETE', `/v1/sessions/${id}`)).status).toBe(200);
 });
 
 /** What all conversations take on the disk, as the owner would count it. */

@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { homedir } from 'node:os';
 import { loadAccessKey } from './accessKey';
 import { ClaudeStatusCheck } from './claude/claudeStatus';
 import { closeDataFolder } from './dataFolder';
@@ -45,7 +46,7 @@ export async function startServer({ host, port, dataDir, claude, ...options }: S
     idleClaudes: limits.idleClaudes,
     maxSteps: limits.steps,
   });
-  const routes = [healthRoute(claudeStatus), eventsRoute(events, sessions), ...sessionRoutes(sessions, limits), toolResultsRoute(sessions), ...mcpRoutes(sessions, VERSION)];
+  const routes = [healthRoute(claudeStatus), eventsRoute(events, sessions), ...sessionRoutes(sessions, limits, [dataDir, homedir()]), toolResultsRoute(sessions), ...mcpRoutes(sessions, VERSION)];
   const http = createServer(serverOptions(limits), (request, response) => void answerRequest({ accessKey, routes, isOverLimit, held }, request, response));
   const isOverLimit = limitConnections(http, limits);
   const held = new HeldBytes(limits);

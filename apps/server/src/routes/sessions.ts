@@ -8,6 +8,7 @@ import {
   type ProjectId,
   type SessionAnswer,
 } from '@sidepiper/protocol';
+import { statfs } from 'node:fs/promises';
 import { isOffered, MODELS } from '../claude/models';
 import { HttpError } from '../http/httpError';
 import { parseBody } from '../http/parseBody';
@@ -24,7 +25,8 @@ function requireOffered(model: string = MODELS[0]): string {
   throw new HttpError(400, `This server doesn't offer the model "${model}". Choose another one, then try again.`);
 }
 
-export function sessionRoutes(sessions: Sessions, limits: ServerLimits): Route[] {
+/** @param folders Where SidePiper and Claude Code keep what they write: the data folder and the home folder. */
+export function sessionRoutes(sessions: Sessions, limits: ServerLimits, folders: readonly string[]): Route[] {
   /** A conversation of another project gets the same answer as one that never existed. */
   const requireSession = ({ url, id }: Exchange): Session => {
     const session = sessions.find(requireProject(url), id);
@@ -61,6 +63,19 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits): Route[]
       throw new HttpError(
         409,
         `The server has no room for more pictures: they take ${sizeOf(limits.pictureBytes)}, the most it keeps. Delete some conversations you no longer need, here or in another project, then send your pictures again. Messages without pictures still go.`,
+      );
+    }
+  };
+  /** Nothing in them is read: only how much room their drives have. */
+  const requireRoomOnDisk = async () => {
+    const free = await Promise.all(folders.map(async (folder) => {
+      const { bavail, bsize } = await statfs(folder);
+      return bavail * bsize;
+    }));
+    if (Math.min(...free) < limits.freeDiskBytes) {
+      throw new HttpError(
+        409,
+        "The server's disk is almost full, so it takes no new messages. Ask whoever set up the server to free some space: its guide says how. Reading, stopping and deleting conversations still work.",
       );
     }
   };
@@ -105,11 +120,14 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits): Route[]
       method: 'POST',
       path: '/v1/sessions/:id/messages',
       maxBytes: MAX_REQUEST_BYTES,
-      handle(exchange) {
-        const session = requireSession(exchange);
+      async handle(exchange) {
+        requireSession(exchange);
         const { text, attachments, model } = parseBody(SendMessageSchema, exchange.body);
         if (model !== undefined) requireOffered(model);
         const message = checkMessage(text, attachments);
+        await requireRoomOnDisk();
+        // Looked up again after the wait, because it may have been deleted in the meantime.
+        const session = requireSession(exchange);
         requireRoomToKeep(session);
         requireRoomForPictures(message);
         requireRoomToWork(session);

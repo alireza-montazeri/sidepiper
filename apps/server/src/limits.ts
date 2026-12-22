@@ -19,6 +19,11 @@ export interface ServerLimits extends StreamLimits, ConnectionLimits, HeldLimits
   readonly pictureBytes: number;
   /** Calls of tools in one request. */
   readonly steps: number;
+  /**
+   * Free space below which no message is taken, on the drive with SidePiper's data and on the one with the home folder,
+   * where Claude Code keeps copies that stay after a conversation is deleted.
+   */
+  readonly freeDiskBytes: number;
 }
 
 export const SERVER_LIMITS: ServerLimits = {
@@ -38,4 +43,5 @@ export const SERVER_LIMITS: ServerLimits = {
   connections: 200,
   heldBytes: 100 * 1024 * 1024,
   heldForSmallBytes: 10 * 1024 * 1024,
+  freeDiskBytes: 500 * 1024 * 1024,
 };
