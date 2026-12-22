@@ -23,12 +23,19 @@ const FOLDERS = new Set([
 /** Folders in other folders. */
 const NESTED_FOLDERS = ['.github/workflows', '.github/actions'];
 
+/** Files in a folder whose other files are ordinary. */
+const NESTED_FILES = ['.github/copilot-instructions.md'];
+
 const NAMES = new Set([
   '.mcp.json', '.devcontainer.json',
   // Git runs what these name. A folder with a "HEAD" and a few others counts as a repository of its own.
   '.gitattributes', '.gitmodules', '.gitconfig', 'head',
   // Tools that run on every commit.
   '.pre-commit-config.yaml', '.pre-commit-config.yml',
+  // pnpm runs this on every install, and mise runs the tasks and hooks in its settings when the folder is entered.
+  '.pnpmfile.cjs', 'mise.toml', '.mise.toml', 'mise.local.toml', '.mise.local.toml',
+  // AI tools follow these by themselves, Claude in SidePiper included (D-58), and may run what they say.
+  'claude.md', 'claude.local.md', 'agents.md', 'gemini.md', '.cursorrules', '.windsurfrules',
   // Automatic checks.
   '.gitlab-ci.yml', '.travis.yml', 'azure-pipelines.yml', 'appveyor.yml', '.appveyor.yml', 'bitbucket-pipelines.yml', '.drone.yml', 'jenkinsfile',
   // Editors run these to find out about a project.
@@ -58,5 +65,11 @@ export function canMakeSomethingRun(path: string): boolean {
   const name = parts.pop() ?? '';
   if (parts.some((folder) => FOLDERS.has(folder))) return true;
   const folders = `/${parts.join('/')}/`;
-  return NESTED_FOLDERS.some((nested) => folders.includes(`/${nested}/`)) || NAMES.has(name) || PATTERNS.some((pattern) => pattern.test(name));
+  const file = `${folders}${name}`;
+  return (
+    NESTED_FOLDERS.some((nested) => folders.includes(`/${nested}/`)) ||
+    NESTED_FILES.some((nested) => file.endsWith(`/${nested}`)) ||
+    NAMES.has(name) ||
+    PATTERNS.some((pattern) => pattern.test(name))
+  );
 }
