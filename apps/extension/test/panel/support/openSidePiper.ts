@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { setImmediate as soon } from 'node:timers';
 import { act } from '@testing-library/react';
 import { onTestFinished } from 'vitest';
@@ -7,6 +8,7 @@ import type { Choice, ShownChange } from '../../../src/changesControl';
 import type { Credentials } from '../../../src/connectionControl';
 import { SidePiper, type KeptByTab, type Question } from '../../../src/sidePiper';
 import { Changes } from '../../../src/workspace/changes';
+import { HandledCalls } from '../../../src/workspace/handledCalls';
 import type { SavedRequests } from '../../../src/workspace/openRequests';
 import type { ProjectFolder } from '../../../src/workspace/toolCallControl';
 import { temporaryFolder } from '../../workspace/support/project';
@@ -30,6 +32,8 @@ export interface Kept {
   lastModel: string | null;
   /** The folder for what Claude changed. */
   readonly storage: string;
+  /** The record of calls that changed or ran something. */
+  readonly handledCalls: string;
 }
 
 export interface RunningSidePiper {
@@ -78,6 +82,7 @@ export async function openSidePiper(
     openRequests: asked.length === 0 ? null : { server: server.url, conversations: [...asked] },
     lastModel,
     storage: await temporaryFolder(),
+    handledCalls: join(await temporaryFolder(), 'handled-calls.json'),
   };
   return start(kept, folder);
 }
@@ -108,6 +113,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     hasUnsavedChanges: (file) => running.unsaved.includes(file),
     askBeforeEveryChange: () => running.asksAlways,
     changes: await Changes.open(kept.storage),
+    handledCalls: await HandledCalls.open(kept.handledCalls),
     servers: {
       lastAddress: kept.server?.address ?? '',
       load: () => Promise.resolve(kept.server),

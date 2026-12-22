@@ -9,6 +9,7 @@ import { SavedServer } from './savedServer';
 import { SidePiper } from './sidePiper';
 import { isThisComputer } from './thisComputer';
 import { Changes } from './workspace/changes';
+import { HandledCalls } from './workspace/handledCalls';
 
 /** The SidePiper of this window, once it has started. */
 let running: SidePiper | null = null;
@@ -40,6 +41,14 @@ export function activate(context: vscode.ExtensionContext): void {
 
 async function start(context: vscode.ExtensionContext, panel: PanelView): Promise<SidePiper> {
   const project = await openProject(context);
+  // VS Code has no folder of its own for a window without a project, but then Claude can't change anything either.
+  const storage = (context.storageUri ?? context.globalStorageUri).fsPath;
+  const handledCalls = await HandledCalls.open(join(storage, 'handled-calls.json'));
+  if (handledCalls.wasDamaged) {
+    void vscode.window.showWarningMessage(
+      "SidePiper couldn't read its note of what Claude did in this folder, so it set the note aside. If Claude was in the middle of a change or a command, it is told that the result is unknown. Check your files before you go on.",
+    );
+  }
   const changeView = new ChangeView();
   context.subscriptions.push(changeView.register());
   const sidePiper = new SidePiper({
@@ -47,8 +56,8 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     folder: projectFolder,
     hasUnsavedChanges,
     askBeforeEveryChange,
-    // VS Code has no folder of its own for a window without a project, but then Claude can't change anything either.
-    changes: await Changes.open(join((context.storageUri ?? context.globalStorageUri).fsPath, 'changes')),
+    changes: await Changes.open(join(storage, 'changes')),
+    handledCalls,
     servers: new SavedServer(context),
     kept: {
       chat: { conversation: new SavedConversation(context, 'sidepiper.lastConversation'), drafts: savedInWorkspace(context, 'sidepiper.drafts', {}) },

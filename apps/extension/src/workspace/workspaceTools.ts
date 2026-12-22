@@ -80,6 +80,11 @@ export interface WorkspaceToolsOptions {
   readonly askBeforeEveryChange?: () => boolean;
   /** Why nothing may be changed at this moment, for Claude. Null if it may. Asked just before each change. */
   readonly whyNot?: () => string | null;
+  /**
+   * Called once the call is about to change or run something, after every question and check. Throws a Refusal if it
+   * can't be noted, and then nothing is done.
+   */
+  readonly onAct?: () => Promise<void>;
 }
 
 /** What Claude is told. An error is something Claude should know went wrong, worded so that it knows what to do. */
@@ -87,7 +92,9 @@ export interface ToolOutcome {
   readonly text: string;
   readonly isError: boolean;
   /** What became of the file, for the step in the conversation. */
-  readonly outcome?: StepOutcome;
+  readonly outcome?: StepOutcome | undefined;
+  /** Carried out or not, nobody knows what came of it, because VS Code ended meanwhile. */
+  readonly interrupted?: true | undefined;
 }
 
 /** A call as it came from the server: the tool may be unknown, and the arguments are whatever Claude sent. */
@@ -107,6 +114,7 @@ export class WorkspaceTools {
   readonly #commands: Commands;
   readonly #askBeforeEveryChange: () => boolean;
   readonly #whyNot: () => string | null;
+  readonly #onAct: () => Promise<void>;
 
   private constructor(root: string, options: WorkspaceToolsOptions) {
     this.#root = root;
@@ -117,6 +125,7 @@ export class WorkspaceTools {
     this.#commands = options.commands;
     this.#askBeforeEveryChange = options.askBeforeEveryChange ?? (() => false);
     this.#whyNot = options.whyNot ?? (() => null);
+    this.#onAct = options.onAct ?? (() => Promise.resolve());
   }
 
   /** Uses the folder's real name, so that every path is compared with what the system gives back. */
@@ -185,6 +194,7 @@ export class WorkspaceTools {
       case 'stop_app': {
         const app = this.#app(call, parse(tool, StopAppSchema, args).app_id);
         if (!app.isRunning && app.status !== 'stopping') return `${app.id} had already ended.`;
+        await this.#onAct();
         await app.stop();
         return `Stopped ${app.id}, with everything it started.`;
       }
@@ -242,6 +252,7 @@ export class WorkspaceTools {
       refuseIfNotNow(agreed);
       if (why !== null) refuseIfOther(shown, agreed);
       const { before, after, newFolders, isKnown, places } = agreed;
+      await this.#onAct();
       try {
         await this.#changes.make({
           ...this.#inProject(agreed.file),
@@ -269,6 +280,7 @@ export class WorkspaceTools {
   /** Runs the command only after a yes for exactly this text, and checks everything again just before it starts. */
   async #runCommand({ sessionId }: ToolCall, command: string, seconds: number, signal: AbortSignal | undefined): Promise<ToolOutcome> {
     if (!(await this.#mayRun({ conversation: sessionId, kind: 'run', command, seconds }, signal))) return COMMAND_DECLINED;
+    await this.#onAct();
     return describeResult(await refusingIfCantStart(this.#commands.run({ conversation: sessionId, command, folder: this.#root, seconds }, signal)), seconds);
   }
 
@@ -279,6 +291,7 @@ export class WorkspaceTools {
     if (same) return { text: alreadyRuns(same), isError: false };
     if (!this.#commands.canStartApp()) throw new Refusal(TOO_MANY_APPS);
     if (!(await this.#mayRun({ conversation: sessionId, kind: 'start', command }, signal))) return COMMAND_DECLINED;
+    await this.#onAct();
     return describeStart(await refusingIfCantStart(this.#commands.startApp({ conversation: sessionId, command, folder: this.#root }, signal)));
   }
 
