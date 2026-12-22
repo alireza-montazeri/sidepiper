@@ -1,4 +1,6 @@
-import type { ProjectId, ServerEvent } from '@sidepiper/protocol';
+import { BillingSchema, type Billing, type ProjectId, type ServerEvent } from '@sidepiper/protocol';
+import * as z from 'zod';
+import type { Kept } from './chat/drafts';
 import { Connection, type ClaudeState, type ConnectionState, type Request } from './connection/connection';
 import { notConnected, ProblemError, type Problem } from './connection/problems';
 import type { ClaudeView, ConnectionView, PanelState } from './panel/messages';
@@ -21,9 +23,19 @@ export interface ServerStore {
   onChange(listener: () => void): { dispose(): void };
 }
 
+/** The billing notice that the user put away last, and for which server. Any other billing or server shows it again. */
+export interface SeenBilling {
+  readonly server: string;
+  readonly billing: Billing;
+}
+
+const SeenBillingSchema = z.object({ server: z.string(), billing: BillingSchema });
+
 export interface ConnectionControlOptions {
   readonly project: ProjectId;
   readonly store: ServerStore;
+  /** Unchecked, because VS Code keeps it in a file. */
+  readonly billingSeen: Kept<unknown>;
   /** Something that the panel shows is different now. */
   readonly onChange: () => void;
   /** Only events from the server this window works with. */
@@ -60,7 +72,7 @@ export class ConnectionControl {
 
   get view(): Pick<PanelState, 'connection' | 'connectForm'> {
     return {
-      connection: this.#current ? describe(this.#current) : { status: 'notConnected' },
+      connection: this.#current ? describe(this.#current, this.#seenBilling()) : { status: 'notConnected' },
       connectForm: this.#form && { ...this.#form, isConnecting: this.#entered !== null, canCancel: this.#current !== null },
     };
   }
@@ -134,6 +146,18 @@ export class ConnectionControl {
 
   checkClaude(): void {
     void this.#current?.connection.checkClaude();
+  }
+
+  /** Only if it is still the billing that the user saw. */
+  putAwayBilling(billing: Billing): void {
+    const claude = this.#current?.connection.claude;
+    if (!this.#current || claude?.state !== 'signedIn' || claude.billing !== billing) return;
+    this.#options.billingSeen.save({ server: this.#current.credentials.address, billing } satisfies SeenBilling);
+    this.#options.onChange();
+  }
+
+  #seenBilling(): SeenBilling | null {
+    return SeenBillingSchema.safeParse(this.#options.billingSeen.load()).data ?? null;
   }
 
   /** Forgets the key, here and in every other window. Throws if VS Code can't delete it, and then nothing changes. */
@@ -228,12 +252,12 @@ function isSame(one: Credentials, other: Credentials | undefined): boolean {
   return one.address === other?.address && one.key === other.key;
 }
 
-function describe({ connection, state, isKeySaved }: Link): ConnectionView {
+function describe({ connection, state, isKeySaved, credentials }: Link, seen: SeenBilling | null): ConnectionView {
   if (!connection.server) return { status: 'notConnected' };
   const server = { name: connection.server.name, warnUnencrypted: connection.server.warnUnencrypted };
   switch (state.status) {
     case 'connected':
-      return { status: 'connected', server, isKeySaved, claude: claudeView(connection.claude) };
+      return { status: 'connected', server, isKeySaved, claude: claudeView(connection.claude, seen?.server === credentials.address ? seen.billing : null) };
     case 'failed':
       return { status: 'stopped', server, problem: state.problem };
     default:
@@ -242,13 +266,13 @@ function describe({ connection, state, isKeySaved }: Link): ConnectionView {
 }
 
 /** Only what the panel shows. A check that failed is as good as one the server couldn't make. */
-function claudeView(claude: ClaudeState | null): ClaudeView {
+function claudeView(claude: ClaudeState | null, seenBilling: Billing | null): ClaudeView {
   switch (claude?.state) {
     case 'notInstalled':
     case 'signedOut':
       return { state: claude.state };
     case 'signedIn':
-      return { state: 'signedIn', billing: claude.billing };
+      return { state: 'signedIn', billing: claude.billing, signInEnds: claude.signInEnds ?? null, isBillingSeen: claude.billing === seenBilling };
     default:
       return { state: 'unknown' };
   }

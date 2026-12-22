@@ -30,6 +30,8 @@ export interface Kept {
   openRequests: SavedRequests | null;
   /** The model chosen last, in any folder. */
   lastModel: string | null;
+  /** The billing notice put away last. */
+  billingSeen: unknown;
   /** The folder for what Claude changed. */
   readonly storage: string;
   /** The record of calls that changed or ran something. */
@@ -81,6 +83,7 @@ export async function openSidePiper(
     agents: { conversation: null, drafts: {} },
     openRequests: asked.length === 0 ? null : { server: server.url, conversations: [...asked] },
     lastModel,
+    billingSeen: null,
     storage: await temporaryFolder(),
     handledCalls: join(await temporaryFolder(), 'handled-calls.json'),
   };
@@ -143,6 +146,12 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
       load: () => kept.lastModel,
       save(model) {
         kept.lastModel = model;
+      },
+    },
+    billingSeen: {
+      load: () => kept.billingSeen,
+      save(seen) {
+        kept.billingSeen = structuredClone(seen);
       },
     },
     post(message) {

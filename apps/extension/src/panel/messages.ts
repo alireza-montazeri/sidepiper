@@ -12,6 +12,7 @@ import {
   MAX_ATTACHMENTS,
   PictureTypeSchema,
   SessionModeSchema,
+  SignInEndsSchema,
 } from '@sidepiper/protocol';
 import * as z from 'zod';
 
@@ -28,7 +29,13 @@ const ProblemSchema = z.object({
 const ClaudeViewSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('notInstalled') }),
   z.object({ state: z.literal('signedOut') }),
-  z.object({ state: z.literal('signedIn'), billing: BillingSchema }),
+  z.object({
+    state: z.literal('signedIn'),
+    billing: BillingSchema,
+    signInEnds: SignInEndsSchema.nullable(),
+    /** The user put away the notice about this billing on this server. */
+    isBillingSeen: z.boolean(),
+  }),
   z.object({ state: z.literal('unknown') }),
 ]);
 
@@ -329,6 +336,8 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('tryAgain') }),
   /** Asks the server about Claude on it again. */
   z.object({ type: z.literal('checkClaude') }),
+  /** OK on the notice about how Claude is billed. */
+  z.object({ type: z.literal('putAwayBilling'), billing: BillingSchema }),
   /** What is typed now, in the message box of this conversation. */
   z.object({ type: z.literal('draft'), ...ofBox, key: z.string().max(100), text: z.string() }),
   /** Files the panel has read and checked, for the message box of this conversation. */

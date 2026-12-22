@@ -72,6 +72,7 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     },
     openRequests: savedInWorkspace(context, 'sidepiper.openRequests', null),
     lastModel: savedGlobally(context, 'sidepiper.lastModel', null),
+    billingSeen: savedGlobally<unknown>(context, 'sidepiper.billingSeen', null),
     post: (message) => {
       panel.post(message);
     },

@@ -1,6 +1,9 @@
 import type { ConnectionView } from '../../src/panel/messages';
 import { Warning } from '../shared/Warning';
 
+/** Once the notice about it is put away, so that it can still be found. */
+const BILLED: Record<'apiKey' | 'other', string> = { apiKey: 'API key', other: 'Other account' };
+
 const LABELS: Record<ConnectionView['status'], string> = {
   notConnected: 'Not connected',
   connecting: 'Connecting',
@@ -16,6 +19,8 @@ interface StatusHeaderProps {
 
 export function StatusHeader({ connection, projectName }: StatusHeaderProps) {
   const server = 'server' in connection ? connection.server : null;
+  const claude = connection.status === 'connected' ? connection.claude : null;
+  const billed = claude?.state === 'signedIn' && claude.billing !== 'subscription' && claude.isBillingSeen ? BILLED[claude.billing] : null;
   return (
     <header className="status">
       <p role="status" className={`state ${connection.status}`}>
@@ -24,6 +29,7 @@ export function StatusHeader({ connection, projectName }: StatusHeaderProps) {
       <dl>
         {server && <Detail name="Server" value={server.name} />}
         <Detail name="Project" value={projectName ?? 'No folder open'} />
+        {billed && <Detail name="Billing" value={billed} />}
       </dl>
       {server?.warnUnencrypted && (
         <Warning>

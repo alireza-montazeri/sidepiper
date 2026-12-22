@@ -29,6 +29,8 @@ export interface SidePiperOptions {
   readonly changes: ProjectChanges;
   readonly handledCalls: ToolCallControlOptions['handledCalls'];
   readonly servers: ServerStore;
+  /** The billing notice put away last. */
+  readonly billingSeen: Kept<unknown>;
   /** For the Agents tab, the conversation is the one made for a first message that the server hasn't accepted yet. */
   readonly kept: Readonly<Record<SessionMode | 'agents', KeptByTab>>;
   /** What the user has asked for in Code in this folder, and Claude hasn't finished. */
@@ -99,6 +101,7 @@ export class SidePiper {
     this.#control = new ConnectionControl({
       project: options.project.id,
       store: options.servers,
+      billingSeen: options.billingSeen,
       onChange: () => {
         const { serverAddress, isConnected, models } = this.#control;
         for (const { control } of this.#allTabs) control.useServer(serverAddress, isConnected, models);
@@ -266,6 +269,9 @@ export class SidePiper {
         break;
       case 'checkClaude':
         this.#control.checkClaude();
+        break;
+      case 'putAwayBilling':
+        this.#control.putAwayBilling(data.billing);
         break;
       case 'draft':
         this.#boxOf(data.mode).type(data.key, data.text);
