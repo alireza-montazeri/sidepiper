@@ -1,0 +1,19 @@
+import { MAX_PROJECT_SESSIONS, MAX_SESSIONS, MAX_STORED_BYTES } from '@sidepiper/protocol';
+
+/**
+ * What one server allows, so that someone with the access key can't fill its memory or disk. The owner can't change
+ * these: only the tests set smaller ones, to reach a limit that is too large to reach in a test.
+ */
+export interface ServerLimits {
+  /** Conversations in one project, and on the whole server. */
+  readonly projectSessions: number;
+  readonly sessions: number;
+  /** All conversations together, as saved. */
+  readonly storedBytes: number;
+}
+
+export const SERVER_LIMITS: ServerLimits = {
+  projectSessions: MAX_PROJECT_SESSIONS,
+  sessions: MAX_SESSIONS,
+  storedBytes: MAX_STORED_BYTES,
+};

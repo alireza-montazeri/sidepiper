@@ -2,6 +2,7 @@ import { cp } from 'node:fs/promises';
 import { createFakeClaude, type FakeClaude } from '../../../../test/fake-claude/createFakeClaude';
 import { isRunning } from '../../../../test/fake-claude/isRunning';
 import type { Scenario } from '../../../../test/fake-claude/scenario';
+import type { ServerLimits } from '../../src/limits';
 import { until } from '../../../../test/support/clock';
 import { Client } from './client';
 import { startTestServer, temporaryFolder, type TestServer } from './testServer';
@@ -22,14 +23,14 @@ export interface Chat {
   restartAfterCrash(): Promise<Chat>;
 }
 
-/** A server with a Claude that answers like this. */
-export async function startChat(scenario: Conversation = {}): Promise<Chat> {
+/** A server with a Claude that answers like this. Smaller limits than the real ones are kept over restarts. */
+export async function startChat(scenario: Conversation = {}, limits?: Partial<ServerLimits>): Promise<Chat> {
   const claude = await createFakeClaude(await temporaryFolder(), { signIn: 'subscription', ...scenario });
-  return openChat(await temporaryFolder(), claude);
+  return openChat(await temporaryFolder(), claude, limits);
 }
 
-export async function openChat(dataDir: string, claude: FakeClaude): Promise<Chat> {
-  const server = await startTestServer({ dataDir, claude: claude.program });
+export async function openChat(dataDir: string, claude: FakeClaude, limits?: Partial<ServerLimits>): Promise<Chat> {
+  const server = await startTestServer({ dataDir, claude: claude.program, ...(limits && { limits }) });
   return {
     dataDir,
     claude,
@@ -38,14 +39,14 @@ export async function openChat(dataDir: string, claude: FakeClaude): Promise<Cha
     imitate: (scenario) => claude.imitate({ signIn: 'subscription', ...scenario }),
     async restart() {
       await server.close();
-      return openChat(dataDir, claude);
+      return openChat(dataDir, claude, limits);
     },
     async restartAfterCrash() {
       const copy = await temporaryFolder();
       await cp(dataDir, copy, { recursive: true });
       for (const { pid } of await claude.calls()) if (isRunning(pid)) process.kill(pid);
       await until(async () => (await runningClaudes(claude)) === 0);
-      return openChat(copy, claude);
+      return openChat(copy, claude, limits);
     },
   };
 }

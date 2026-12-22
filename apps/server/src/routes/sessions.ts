@@ -1,8 +1,5 @@
 import {
-  MAX_PROJECT_SESSIONS,
   MAX_SESSION_BYTES,
-  MAX_SESSIONS,
-  MAX_STORED_BYTES,
   MAX_WORKING_SESSIONS,
   SendMessageSchema,
   type PictureAnswer,
@@ -15,6 +12,7 @@ import { HttpError } from '../http/httpError';
 import { parseBody } from '../http/parseBody';
 import { requireProject } from '../http/requireProject';
 import type { Exchange, Route } from '../http/route';
+import type { ServerLimits } from '../limits';
 import { sendJson } from '../http/sendJson';
 import { checkMessage } from '../sessions/message';
 import type { Session } from '../sessions/session';
@@ -25,7 +23,7 @@ function requireOffered(model: string = MODELS[0]): string {
   throw new HttpError(400, `This server doesn't offer the model "${model}". Choose another one, then try again.`);
 }
 
-export function sessionRoutes(sessions: Sessions): Route[] {
+export function sessionRoutes(sessions: Sessions, limits: ServerLimits): Route[] {
   /** A conversation of another project gets the same answer as one that never existed. */
   const requireSession = ({ url, id }: Exchange): Session => {
     const session = sessions.find(requireProject(url), id);
@@ -34,13 +32,13 @@ export function sessionRoutes(sessions: Sessions): Route[] {
   };
   /** What is kept has limits, because someone with the access key could otherwise fill the server's disk and memory. */
   const requireRoomForSession = (project: ProjectId) => {
-    if (sessions.count(project) >= MAX_PROJECT_SESSIONS) {
-      throw new HttpError(409, `This project already has ${MAX_PROJECT_SESSIONS} conversations, the most the server keeps for one. Delete some you no longer need, then start a new one.`);
+    if (sessions.count(project) >= limits.projectSessions) {
+      throw new HttpError(409, `This project already has ${limits.projectSessions.toLocaleString('en')} conversations, the most the server keeps for one. Delete some you no longer need, then start a new one.`);
     }
-    if (sessions.count() >= MAX_SESSIONS) {
+    if (sessions.count() >= limits.sessions) {
       throw new HttpError(
         409,
-        `The server already keeps ${MAX_SESSIONS.toLocaleString('en')} conversations from all your projects, the most it can. Delete some you no longer need, here or in another project, then start a new one.`,
+        `The server already keeps ${limits.sessions.toLocaleString('en')} conversations from all your projects, the most it can. Delete some you no longer need, here or in another project, then start a new one.`,
       );
     }
   };
@@ -48,10 +46,10 @@ export function sessionRoutes(sessions: Sessions): Route[] {
     if (session.record.storedBytes >= MAX_SESSION_BYTES) {
       throw new HttpError(409, 'This conversation is too long to go on. Start a new conversation, and tell Claude there what still matters.');
     }
-    if (sessions.storedBytes >= MAX_STORED_BYTES) {
+    if (sessions.storedBytes >= limits.storedBytes) {
       throw new HttpError(
         409,
-        `The server has no room for more messages: all conversations together hold ${MAX_STORED_BYTES / 1024 / 1024} MB, the most it keeps. Delete some you no longer need, here or in another project, then send your message again.`,
+        `The server has no room for more messages: all conversations together hold ${megabytes(limits.storedBytes)} MB, the most it keeps. Delete some you no longer need, here or in another project, then send your message again.`,
       );
     }
   };
@@ -131,4 +129,9 @@ export function sessionRoutes(sessions: Sessions): Route[] {
       },
     },
   ];
+}
+
+/** Whole megabytes as people read them. A smaller limit, which only a test sets, is shown with its fraction. */
+export function megabytes(bytes: number): string {
+  return (bytes / 1024 / 1024).toLocaleString('en', { maximumFractionDigits: 2 });
 }

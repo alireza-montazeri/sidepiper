@@ -22,10 +22,10 @@ export async function temporaryFolder(): Promise<string> {
 }
 
 /** A real server, on a free port unless a test names one. It is stopped when the test ends. Unless a test brings a fake Claude, there is none. */
-export async function startTestServer(options: Partial<Pick<ServerOptions, 'port' | 'dataDir' | 'claude'>> = {}): Promise<TestServer> {
+export async function startTestServer(options: Partial<Pick<ServerOptions, 'port' | 'dataDir' | 'claude' | 'limits'>> = {}): Promise<TestServer> {
   const dataDir = options.dataDir ?? (await temporaryFolder());
   const claude = options.claude ?? { command: join(dataDir, 'no-claude-here'), args: [] };
-  const server = await startServer({ host: '127.0.0.1', port: options.port ?? 0, dataDir, claude });
+  const server = await startServer({ host: '127.0.0.1', port: options.port ?? 0, dataDir, claude, ...(options.limits && { limits: options.limits }) });
   onTestFinished(() => server.close());
   return { ...server, key: await keyIn(dataDir) };
 }

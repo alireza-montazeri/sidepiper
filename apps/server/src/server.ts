@@ -4,6 +4,7 @@ import { ClaudeStatusCheck } from './claude/claudeStatus';
 import { EventStreams } from './events/eventStreams';
 import { answerRequest } from './http/answerRequest';
 import { listen, type ListeningAddress } from './http/listen';
+import { SERVER_LIMITS } from './limits';
 import type { ServerOptions } from './options';
 import { eventsRoute } from './routes/events';
 import { healthRoute } from './routes/health';
@@ -24,7 +25,8 @@ function onThisMachine(url: string): string {
   return url.replace('//0.0.0.0:', '//127.0.0.1:').replace('//[::]:', '//[::1]:');
 }
 
-export async function startServer({ host, port, dataDir, claude }: ServerOptions): Promise<RunningServer> {
+export async function startServer({ host, port, dataDir, claude, ...options }: ServerOptions): Promise<RunningServer> {
+  const limits = { ...SERVER_LIMITS, ...options.limits };
   const claudeStatus = new ClaudeStatusCheck(claude, dataDir);
   const events = new EventStreams();
   const accessKey = loadAccessKey(dataDir);
@@ -37,7 +39,7 @@ export async function startServer({ host, port, dataDir, claude }: ServerOptions
     },
     toolAddress: () => toolAddress,
   });
-  const routes = [healthRoute(claudeStatus), eventsRoute(events, sessions), ...sessionRoutes(sessions), toolResultsRoute(sessions), ...mcpRoutes(sessions, VERSION)];
+  const routes = [healthRoute(claudeStatus), eventsRoute(events, sessions), ...sessionRoutes(sessions, limits), toolResultsRoute(sessions), ...mcpRoutes(sessions, VERSION)];
   const http = createServer((request, response) => void answerRequest({ accessKey, routes }, request, response));
   const address = await listen(http, host, port);
   toolAddress = onThisMachine(address.url);
