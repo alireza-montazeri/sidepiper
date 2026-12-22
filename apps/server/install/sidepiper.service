@@ -57,6 +57,8 @@ InaccessiblePaths=-@HOME@/.ssh
 # is signed in, and would start anything outside the service, and where the owner's agents for SSH keys may be.
 ProtectHome=tmpfs
 BindPaths=@HOME@
+# Homebrew keeps the programs it installs there, which may be Node.js or Claude Code. Its folder often belongs to the owner.
+BindReadOnlyPaths=-/home/linuxbrew
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes

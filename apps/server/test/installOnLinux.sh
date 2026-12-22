@@ -26,6 +26,9 @@ GROUP=sidepiper-check
 ! getent group "$GROUP" > /dev/null || refuse "the group $GROUP is there already."
 # The installer makes ~/.ssh if it is missing, and leaves it. This script takes it away again if it was missing.
 [ -e ~/.ssh ] && SSH_WAS_THERE=yes || SSH_WAS_THERE=no
+# Homebrew's folder, and the home folder of another account. Both are made here, and removed at the end.
+HOMEBREW=/home/linuxbrew OTHER_HOME=/home/sidepiper-check
+for place in "$HOMEBREW" "$OTHER_HOME"; do [ ! -e "$place" ] || refuse "$place is there already."; done
 
 # --- Helpers ---
 
@@ -39,6 +42,7 @@ leave() {
   jobs -p | xargs --no-run-if-empty kill 2> /dev/null
   rm -rf "$WORK"
   ! getent group "$GROUP" > /dev/null || sudo groupdel "$GROUP"
+  sudo rm -rf "$HOMEBREW" "$OTHER_HOME"
   if [ "$SSH_WAS_THERE" = no ]; then rmdir ~/.ssh 2> /dev/null; fi
 }
 trap leave EXIT
@@ -273,6 +277,10 @@ says 'a server that has everything passes the check' 0 'ready for SidePiper' bas
 says 'a missing Node.js is reported with the commands for it' 1 'nodejs.org/dist/latest-v24' env PATH="$WORK/bin:$WORK/system" bash install.sh
 mkdir "$WORK/old" && printf '#!/bin/sh\n[ "$2" = process.versions.node ] && echo 20.19.5 || echo /usr/bin/node\n' > "$WORK/old/node" && chmod +x "$WORK/old/node"
 says 'an old Node.js is reported with its version' 1 'version 20.19.5. SidePiper needs 24' env PATH="$WORK/old:$PATH" bash install.sh
+sudo mkdir -p "$OTHER_HOME/bin" "$HOMEBREW/.linuxbrew/bin" && sudo ln -s "$NODE" "$OTHER_HOME/bin/node" && sudo cp "$WORK/bin/claude" "$OTHER_HOME/claude"
+mkdir "$WORK/linked" && ln -s "$OTHER_HOME/claude" "$WORK/linked/claude"
+says "a Node.js in another account's home folder, which the service can't see, is reported" 1 "can't start $OTHER_HOME/bin/node" env PATH="$OTHER_HOME/bin:$PATH" bash install.sh --check
+says '... and so is a link to a Claude Code there' 1 "can't start $WORK/linked/claude" env PATH="$WORK/linked:$PATH" bash install.sh --check
 says 'a missing Claude Code is reported with the command for it' 1 'claude.ai/install.sh | bash' env HOME="$WORK/empty" PATH="$(dirname "$NODE"):$WORK/system" bash install.sh
 says 'everything that is missing is reported at once' 1 'claude.ai/install.sh' env HOME="$WORK/empty" PATH="$WORK/system" bash install.sh
 also 'Node.js included' 'nodejs.org'
@@ -719,7 +727,12 @@ rm ~/.ssh/install-check && rmdir ~/.ssh
 ln -s nowhere ~/.ssh
 says 'a ~/.ssh that is a link is reported, because the service could replace it' 0 '\.ssh is a link' bash "$WORK/a/install.sh" --check
 rm ~/.ssh
-says 'installed again, it goes on with them' 0 'is installed and running' bash "$WORK/a/install.sh"
+# Homebrew puts every program there, and its folder belongs to whoever installed it, which is often the owner.
+sudo cp "$NODE" "$HOMEBREW/.linuxbrew/bin/node" && sudo chown -R "$USER" "$HOMEBREW"
+says "installed again, with Homebrew's Node.js, it goes on with them" 0 'is installed and running' env PATH="$HOMEBREW/.linuxbrew/bin:$PATH" bash "$WORK/a/install.sh"
+check '... which it runs with' [ "$(sudo readlink "/proc/$(service MainPID)/exe")" = "$HOMEBREW/.linuxbrew/bin/node" ]
+check "... and can't change" not inside "touch $HOMEBREW/.linuxbrew/bin/node"
+check "... and it can't see the home folder of another account" not inside "ls $OTHER_HOME"
 check '... with the same key and conversation' lists "$CHAT"
 check "... and makes an empty ~/.ssh, which only the owner can open" [ "$(stat -c '%U %G %a' ~/.ssh) $(ls -A ~/.ssh)" = "$USER $(id -gn) 700 " ]
 check "... and which the service can't open" not inside 'ls ~/.ssh'
