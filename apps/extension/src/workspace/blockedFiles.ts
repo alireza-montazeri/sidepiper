@@ -42,6 +42,11 @@ const SECRET_NAMES = new Set([
   '.bash_history',
   // The password that opens Ansible's vault.
   '.vault_pass',
+  // Google's examples keep the user's sign-in here, beside "credentials.json".
+  'token.json',
+  'token.pickle',
+  '.sentryclirc',
+  'rclone.conf',
 ]);
 
 /** Private keys and the files that keep them. */

@@ -82,6 +82,11 @@ const SECRET_FILES = [
   '.secrets/token',
   'deploy/.Secrets/prod.txt',
   '.config/gh/hosts.yml',
+  // Finding 126: sign-ins that Google's examples, Sentry and rclone save in the project.
+  'token.json',
+  'scripts/token.pickle',
+  '.sentryclirc',
+  'backup/rclone.conf',
   // Letters that macOS may take for others, because it ignores case the way Unicode does: "ſ" is "s", and the Kelvin sign is "k".
   '.ſſh/config',
   '.\u212Aube/config',
@@ -131,6 +136,9 @@ const READABLE_FILES = [
   '.dev.vars.example',
   '.config/git/ignore',
   'docs/vault_pass.md',
+  'design/tokens.json',
+  'src/token.ts',
+  'gradle.properties',
 ];
 
 test.each(READABLE_FILES)('"%s" can be read', async (path) => {
