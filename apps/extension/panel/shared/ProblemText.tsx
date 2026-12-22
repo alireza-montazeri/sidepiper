@@ -4,7 +4,10 @@ import { WHO_ACTS } from './whoActs';
 
 interface ProblemTextProps {
   readonly problem: Problem;
-  /** False for what the panel refuses itself, such as a file too large: the details know nothing of it. */
+  /**
+   * False for what the panel refuses itself, such as a file too large, which the details know nothing of. False too where
+   * the button comes after the ones that can solve the problem, so that the keyboard reaches those first.
+   */
   readonly canCopy?: boolean;
 }
 

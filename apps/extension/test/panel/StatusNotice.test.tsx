@@ -61,6 +61,19 @@ test.each<[string, ClaudeView, RegExp, RegExp]>([
   expect(screen.getByRole('button', { name: 'Copy details for support' })).toBeDefined();
 });
 
+/** The buttons of the notice, in the order the keyboard reaches them. */
+const noticeButtons = () => within(screen.getByRole('status', { name: 'Notice' })).queryAllByRole('button').map(({ textContent }) => textContent);
+
+test.each<[string, ConnectionView, string[]]>([
+  ['the connection stopped', { status: 'stopped', server: SERVER, problem: problems.serverOff(ADDRESS) }, ['Try again', 'Change server', 'Copy details for support']],
+  ['SidePiper reconnecting', { status: 'reconnecting', server: SERVER, problem: problems.serverOff(ADDRESS) }, ['Change server', 'Copy details for support']],
+  ['Claude not signed in', connected({ state: 'signedOut' }), ['Check again', 'Copy details for support']],
+])('with %s, the keyboard reaches what can solve it first, and Copy details last', (_case, connection, buttons) => {
+  render(<StatusNotice connection={connection} />);
+
+  expect(noticeButtons()).toEqual(buttons);
+});
+
 test('only the most important problem shows: the connection, then Claude, then the key that VS Code could not save', () => {
   const signedOut = { state: 'signedOut' } as const;
   const { rerender } = render(<StatusNotice connection={{ status: 'reconnecting', server: SERVER, problem: problems.serverOff(ADDRESS) }} />);

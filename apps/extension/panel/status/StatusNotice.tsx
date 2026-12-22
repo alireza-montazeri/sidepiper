@@ -1,6 +1,7 @@
 import type { Billing, SignInEnds } from '@sidepiper/protocol';
 import type { ClaudeView, ConnectionView, Problem } from '../../src/panel/messages';
 import { tell, usePanel } from '../host';
+import { CopyDetails } from '../shared/CopyDetails';
 import { ProblemText } from '../shared/ProblemText';
 import { Warning } from '../shared/Warning';
 
@@ -106,7 +107,7 @@ function Notice({ connection }: { readonly connection: ConnectionView }) {
       if (claude.state !== 'signedIn') {
         return (
           <div className="notice">
-            <ProblemText problem={CLAUDE_PROBLEMS[claude.state]} />
+            <ProblemText problem={CLAUDE_PROBLEMS[claude.state]} canCopy={false} />
             <button
               type="button"
               onClick={() => {
@@ -115,6 +116,7 @@ function Notice({ connection }: { readonly connection: ConnectionView }) {
             >
               Check again
             </button>
+            <CopyDetails />
           </div>
         );
       }
@@ -155,15 +157,16 @@ function Notice({ connection }: { readonly connection: ConnectionView }) {
     case 'reconnecting':
       return (
         <div className="notice">
-          {connection.problem && <ProblemText problem={connection.problem} />}
+          {connection.problem && <ProblemText problem={connection.problem} canCopy={false} />}
           <p>SidePiper keeps trying by itself.</p>
           {connection.problem && <ChangeServer />}
+          {connection.problem && <CopyDetails />}
         </div>
       );
     case 'stopped':
       return (
         <div className="notice">
-          <ProblemText problem={connection.problem} />
+          <ProblemText problem={connection.problem} canCopy={false} />
           <button
             type="button"
             onClick={() => {
@@ -173,6 +176,7 @@ function Notice({ connection }: { readonly connection: ConnectionView }) {
             Try again
           </button>
           <ChangeServer />
+          <CopyDetails />
         </div>
       );
   }
