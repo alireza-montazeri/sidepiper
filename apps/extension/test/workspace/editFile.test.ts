@@ -85,6 +85,7 @@ test('a file that doesn\'t exist is refused, with what to use instead', async ()
   });
 });
 
+// 50 rounds of real file work take about a second alone, but can take more than the usual 5 seconds on a busy computer.
 test('two conversations that edit one file at the same moment both keep their edit', async () => {
   const { tools, folder } = await openProject({ 'a.txt': '' });
   for (let round = 0; round < 50; round += 1) {
@@ -94,7 +95,7 @@ test('two conversations that edit one file at the same moment both keep their ed
     expect(await Promise.all([edit('one', '1'), edit('two', '2')])).toMatchObject([{ isError: false }, { isError: false }]);
     expect(await readFile(join(folder, 'a.txt'), 'utf8')).toBe('1 2');
   }
-});
+}, 30_000);
 
 test('a call that made its change before VS Code restarted is not carried out again', async () => {
   const { tools, folder } = await openProject({ 'a.txt': '1px' });
