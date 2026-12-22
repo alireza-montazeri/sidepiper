@@ -9,7 +9,10 @@ import { spelling } from './spelling';
 export type Blocked = 'git' | 'secret';
 
 /** Every file in these folders is a sign-in, a key or a cloud account's settings. */
-const SECRET_FOLDERS = new Set(['.ssh', '.gnupg', '.aws', '.azure', '.docker', '.kube', 'gcloud']);
+const SECRET_FOLDERS = new Set(['.ssh', '.gnupg', '.aws', '.azure', '.docker', '.kube', 'gcloud', '.secrets']);
+
+/** The same for folders in other folders: the GitHub command keeps its sign-in in ".config/gh". */
+const NESTED_SECRET_FOLDERS = ['.config/gh'];
 
 /** Saved sign-ins of tools, and other files that hold nothing but passwords. */
 const SECRET_NAMES = new Set([
@@ -37,10 +40,12 @@ const SECRET_NAMES = new Set([
   'local.settings.json',
   // What was typed in a shell, passwords given as arguments included.
   '.bash_history',
+  // The password that opens Ansible's vault.
+  '.vault_pass',
 ]);
 
 /** Private keys and the files that keep them. */
-const KEY_EXTENSIONS = new Set(['pem', 'key', 'p8', 'p12', 'pfx', 'jks', 'keystore', 'kdbx', 'ppk', 'asc', 'gpg', 'secret', 'secrets']);
+const KEY_EXTENSIONS = new Set(['pem', 'key', 'p8', 'p12', 'pfx', 'jks', 'keystore', 'kdbx', 'ppk', 'asc', 'gpg', 'secret', 'secrets', 'ovpn']);
 
 /** A file named after credentials is only taken for one if it holds data, not code such as "secrets.ts". */
 const DATA_EXTENSIONS = new Set(['', 'json', 'yaml', 'yml', 'toml', 'ini', 'txt', 'xml', 'conf', 'cfg', 'config', 'properties', 'env', 'enc', 'plist', 'cnf']);
@@ -57,6 +62,7 @@ export function blockedReason(path: string): Blocked | null {
   if (parts.includes('.git')) return 'git';
   const name = parts.pop() ?? '';
   if (parts.some((folder) => SECRET_FOLDERS.has(folder))) return 'secret';
+  if (NESTED_SECRET_FOLDERS.some((nested) => `/${parts.join('/')}/`.includes(`/${nested}/`))) return 'secret';
   // Composer keeps its tokens in "auth.json" next to "composer.json". Deeper down it is usually a translation or a form.
   if (parts.length === 0 && name === 'auth.json') return 'secret';
   return isSecretName(name) ? 'secret' : null;
@@ -74,6 +80,8 @@ function isSecretName(name: string): boolean {
   if (KEY_EXTENSIONS.has(extension)) return true;
   if (dotted.some((part) => EXAMPLE_PARTS.has(part))) return false;
   if (name === '.env' || name.startsWith('.env.') || name.startsWith('.env-') || name.endsWith('.env')) return true;
+  // Cloudflare's tools read the secrets for a worker on this computer from these, as others do from ".env".
+  if (name === '.dev.vars' || name.startsWith('.dev.vars.')) return true;
   if (/\.(tfstate|tfvars)(\.|$)/.test(name)) return true;
   // .NET keeps the settings of each place it runs in its own file. Only the one for the developer's own computer is ordinary.
   if (/^appsettings\..+\.json$/.test(name) && name !== 'appsettings.development.json') return true;

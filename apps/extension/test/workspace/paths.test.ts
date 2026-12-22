@@ -74,6 +74,14 @@ const SECRET_FILES = [
   'private.gpg',
   'photos-app-firebase-adminsdk-x1y2z-0123456789.json',
   'config/serviceAccountKey-firebase-adminsdk.json',
+  // Task 14a, finding 98: Cloudflare's local secrets, Ansible's vault password, VPN profiles, and the GitHub command's sign-in.
+  '.dev.vars',
+  'workers/api/.dev.vars.staging',
+  '.vault_pass',
+  'vpn/office.ovpn',
+  '.secrets/token',
+  'deploy/.Secrets/prod.txt',
+  '.config/gh/hosts.yml',
   // Letters that macOS may take for others, because it ignores case the way Unicode does: "ſ" is "s", and the Kelvin sign is "k".
   '.ſſh/config',
   '.\u212Aube/config',
@@ -117,6 +125,12 @@ const READABLE_FILES = [
   'src/firebase.ts',
   'docs/wp-config-guide.md',
   'local.settings.example.json',
+  // Next to the names of finding 98, and ordinary: a folder named "secrets" is often code.
+  'src/secrets/index.ts',
+  'secrets/README.md',
+  '.dev.vars.example',
+  '.config/git/ignore',
+  'docs/vault_pass.md',
 ];
 
 test.each(READABLE_FILES)('"%s" can be read', async (path) => {

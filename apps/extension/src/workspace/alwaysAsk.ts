@@ -11,7 +11,7 @@ const FOLDERS = new Set([
   // Settings of editors.
   '.vscode', '.vscode-insiders', '.idea', '.fleet', '.zed', '.vs', '.devcontainer',
   // Settings of AI tools.
-  '.claude', '.cursor', '.windsurf', '.gemini', '.codex', '.continue',
+  '.claude', '.cursor', '.windsurf', '.gemini', '.codex', '.continue', '.clinerules', '.roo', '.kiro', '.amazonq',
   // Git hooks.
   '.husky', '.githooks', '.git-hooks', '.lefthook',
   // Automatic checks. Of GitHub's own folder only the parts below count.
@@ -21,7 +21,7 @@ const FOLDERS = new Set([
 ]);
 
 /** Folders in other folders. */
-const NESTED_FOLDERS = ['.github/workflows', '.github/actions'];
+const NESTED_FOLDERS = ['.github/workflows', '.github/actions', '.github/instructions', '.github/prompts', '.github/agents', '.github/chatmodes'];
 
 /** Files in a folder whose other files are ordinary. */
 const NESTED_FILES = ['.github/copilot-instructions.md'];
@@ -35,7 +35,9 @@ const NAMES = new Set([
   // pnpm runs this on every install, and mise runs the tasks and hooks in its settings when the folder is entered.
   '.pnpmfile.cjs', 'mise.toml', '.mise.toml', 'mise.local.toml', '.mise.local.toml',
   // AI tools follow these by themselves, Claude in SidePiper included (D-58), and may run what they say.
-  'claude.md', 'claude.local.md', 'agents.md', 'gemini.md', '.cursorrules', '.windsurfrules',
+  'claude.md', 'claude.local.md', 'agents.md', 'agent.md', 'gemini.md', '.cursorrules', '.windsurfrules', '.clinerules', '.roorules', '.aider.conf.yml',
+  // Python runs these as it starts, wherever they are on its path.
+  'sitecustomize.py', 'usercustomize.py',
   // Automatic checks.
   '.gitlab-ci.yml', '.travis.yml', 'azure-pipelines.yml', 'appveyor.yml', '.appveyor.yml', 'bitbucket-pipelines.yml', '.drone.yml', 'jenkinsfile',
   // Editors run these to find out about a project.
