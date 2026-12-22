@@ -56,7 +56,8 @@ async function receive({ accessKey, routes }: Api, request: IncomingMessage): Pr
 function parseAddress(address = ''): URL {
   // "//name/path" and "/\\name/path" would be read as a different server, and "//" can't be read at all.
   const url = address.startsWith('/') && URL.canParse(address, THIS_SERVER) ? new URL(address, THIS_SERVER) : undefined;
-  if (url?.origin !== THIS_SERVER) {
+  // Reading turns "/v1/..\\mcp/x" into "/mcp/x", and "%2e" into ".". Whatever the address leads to, it must be what was sent.
+  if (url?.origin !== THIS_SERVER || `${url.pathname}${url.search}` !== address) {
     throw new HttpError(400, "That address isn't valid. Check the server address.");
   }
   return url;
