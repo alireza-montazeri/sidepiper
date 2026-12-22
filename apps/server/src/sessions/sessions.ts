@@ -15,6 +15,8 @@ export interface SessionsOptions {
   readonly toolAddress: () => string;
   /** How many Claudes may wait with nothing to do. */
   readonly idleClaudes: number;
+  /** Calls of tools in one request. */
+  readonly maxSteps: number;
 }
 
 /** Every conversation on this server, the ones from before it started included. */
@@ -106,6 +108,7 @@ export class Sessions {
       toolAddress,
       idleClaudes: this.#idleClaudes,
       pictures: this.pictures,
+      maxSteps: this.#options.maxSteps,
       folder: join(this.#folder, id),
       publish: (event) => {
         publish(saved.project, event);

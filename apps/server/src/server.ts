@@ -39,6 +39,7 @@ export async function startServer({ host, port, dataDir, claude, ...options }: S
     },
     toolAddress: () => toolAddress,
     idleClaudes: limits.idleClaudes,
+    maxSteps: limits.steps,
   });
   const routes = [healthRoute(claudeStatus), eventsRoute(events, sessions), ...sessionRoutes(sessions, limits), toolResultsRoute(sessions), ...mcpRoutes(sessions, VERSION)];
   const http = createServer((request, response) => void answerRequest({ accessKey, routes }, request, response));

@@ -15,6 +15,8 @@ export interface ServerLimits extends StreamLimits {
   readonly idleClaudes: number;
   /** Pictures on the disk, Claude's copies of them included. */
   readonly pictureBytes: number;
+  /** Calls of tools in one request. */
+  readonly steps: number;
 }
 
 export const SERVER_LIMITS: ServerLimits = {
@@ -26,4 +28,5 @@ export const SERVER_LIMITS: ServerLimits = {
   streams: 50,
   waitingBytes: 200 * 1024 * 1024,
   pictureBytes: 1024 * 1024 * 1024,
+  steps: 1_000,
 };

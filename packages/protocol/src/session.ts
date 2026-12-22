@@ -94,6 +94,8 @@ export const CauseSchema = z.enum([
   'restarted',
   'unexpectedTools',
   'missingTools',
+  // Since Task 14.6. An older extension leaves it out and shows the text, which says everything.
+  'tooManySteps',
 ]);
 
 /** One entry in a conversation, in the order the user saw them. */

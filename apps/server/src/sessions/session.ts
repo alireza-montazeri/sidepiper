@@ -8,7 +8,7 @@ import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { compareTools, toolServerConfig } from '../claude/conversationArguments';
 import { stepEndOf, targetOf, ToolCalls, type ToolOutcome } from '../tools/toolCalls';
-import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, RESTARTED, STOPPED, UNREADABLE, unexpectedTools } from './problems';
+import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, RESTARTED, STOPPED, tooManySteps, tooManyStepsCall, UNREADABLE, unexpectedTools } from './problems';
 import type { IdleClaudes } from './idleClaudes';
 import type { Message, MessageFile } from './message';
 import { CLAUDE_TEMPORARY, PICTURES, type PictureSpace } from './pictureSpace';
@@ -22,6 +22,8 @@ export interface SessionOptions extends SessionRecordOptions {
   /** Shared by every conversation on the server. */
   readonly idleClaudes: IdleClaudes;
   readonly pictures: PictureSpace;
+  /** Calls of tools in one request. */
+  readonly maxSteps: number;
 }
 
 /** A call as Claude made it, after the server checked it. */
@@ -53,6 +55,10 @@ interface Request {
   mark: string | undefined;
   /** When a plan's usage limit resets, if Claude Code said that it was reached. */
   resetsAt: number | undefined;
+  /** Calls of tools so far. */
+  steps: number;
+  /** Why SidePiper stopped it, if the user didn't. */
+  halted: ErrorItem | undefined;
 }
 
 /** What Claude Code says when it was started the wrong way, in either direction. */
@@ -81,6 +87,7 @@ export class Session {
   #idleTimer: NodeJS.Timeout | undefined;
   readonly #idleClaudes: IdleClaudes;
   readonly #pictures: PictureSpace;
+  readonly #maxSteps: number;
 
   constructor(options: SessionOptions) {
     this.project = options.saved.project;
@@ -88,6 +95,7 @@ export class Session {
     this.#program = options.program;
     this.#idleClaudes = options.idleClaudes;
     this.#pictures = options.pictures;
+    this.#maxSteps = options.maxSteps;
     this.#folder = options.folder;
     this.#toolAddress = options.toolAddress;
     this.#publish = options.publish;
@@ -103,7 +111,7 @@ export class Session {
   send(message: Message, model = this.record.summary.model): void {
     this.#stopWaiting();
     if (model !== this.record.summary.model) this.#dismiss();
-    const request: Request = { message, isReady: false, hasTriedBoth: false, waiting: [], usesKey: false, mark: undefined, resetsAt: undefined };
+    const request: Request = { message, isReady: false, hasTriedBoth: false, waiting: [], usesKey: false, mark: undefined, resetsAt: undefined, steps: 0, halted: undefined };
     this.#request = request;
     this.record.beginRequest(message.text, this.#keep(message.files), model);
     if (this.#claude) this.#claude.send(message, this.record.lostText);
@@ -126,10 +134,19 @@ export class Session {
   /** Goes to the user's computer as an event, and waits however long it takes. The step in the history says what it is about. */
   callTool({ requestId, tool, args }: NewCall, answer: (outcome: ToolOutcome) => void): void {
     // Claude made this call before it learned that the user stopped the reply.
-    if (!this.#request || this.#request.waiting.length > 0) {
+    const request = this.#request;
+    if (!request || request.waiting.length > 0) {
       answer(STOPPED_CALL);
       return;
     }
+    // A misled Claude can call tools without end, and each call adds to the history.
+    if (request.steps >= this.#maxSteps) {
+      answer(tooManyStepsCall(this.#maxSteps));
+      request.halted = tooManySteps(this.#maxSteps);
+      void this.stop();
+      return;
+    }
+    request.steps += 1;
     const callId = randomUUID();
     const step = this.record.addStep(tool, targetOf(args));
     this.#calls.add({ callId, requestId, tool, args, step, answer });
@@ -359,8 +376,11 @@ export class Session {
     this.#idleClaudes.remove(this);
   }
 
+  /** By the user, or by SidePiper, which then says why. */
   #endStopped(): void {
-    this.#end('stopped', { kind: 'note', text: STOPPED });
+    const halted = this.#request?.halted;
+    if (halted) this.#end('failed', halted);
+    else this.#end('stopped', { kind: 'note', text: STOPPED });
   }
 
   #fail(problem: ErrorItem): void {
@@ -414,7 +434,8 @@ export class Session {
         }
         if (!output.isError) {
           this.record.knownToClaude = 'surely';
-          this.#end('completed');
+          if (request.halted) this.#endStopped();
+          else this.#end('completed');
           break;
         }
         if (this.record.knownToClaude === 'no') this.record.knownToClaude = 'likely';

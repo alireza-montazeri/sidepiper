@@ -2,6 +2,7 @@
 
 import { MAX_SAID_LENGTH, type ErrorItem } from '@sidepiper/protocol';
 import type { ClaudeEnding } from '../claude/claudeProcess';
+import type { ToolOutcome } from '../tools/toolCalls';
 
 export const LOST_CLAUDE: Record<ClaudeEnding['how'], ErrorItem> = {
   missing: {
@@ -41,6 +42,21 @@ const GAVE_UP: ErrorItem = {
 
 /** For each conversation that was working when the server stopped, whether it was asked to stop or crashed. */
 export const RESTARTED: ErrorItem = { kind: 'error', text: 'The server restarted. Send your message again.', actor: 'user', cause: 'restarted' };
+
+/** Claude was misled into calling tools without end, or is stuck. The user decides whether it goes on. */
+export function tooManySteps(limit: number): ErrorItem {
+  return {
+    kind: 'error',
+    text: `Claude was stopped after ${limit.toLocaleString('en')} steps for one message, the most SidePiper allows. To let it carry on, say "go on". Or tell it what to do instead.`,
+    actor: 'user',
+    cause: 'tooManySteps',
+  };
+}
+
+/** What Claude is told for the call that went past the limit. */
+export function tooManyStepsCall(limit: number): ToolOutcome {
+  return { text: `SidePiper stopped this reply, because it took ${limit.toLocaleString('en')} steps, the most for one message. Stop now. The user can tell you to go on.`, isError: true };
+}
 
 /** Not a failure: the user asked for it. */
 export const STOPPED = 'Stopped.';
