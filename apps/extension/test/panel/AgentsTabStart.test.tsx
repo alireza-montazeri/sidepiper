@@ -152,6 +152,35 @@ test('a first message whose arrival SidePiper could not check is not sent again 
   expect(posts(server.asked)).toEqual(['/v1/sessions', '/v1/sessions/ID/messages']);
 });
 
+test('text changed after a first message that arrived unseen stays in the box, with what happened, and is never sent to that task', async () => {
+  const server = await startScriptedServer();
+  const { start, user } = await openAgentsTab(server);
+  await start('Add a footer');
+  const task = server.conversation([], { mode: 'code', created: 5 });
+  (await server.next('POST', '/v1/sessions')).answer(200, { session: task.summary });
+  (await server.next('POST', `/v1/sessions/${task.id}/messages`)).drop();
+  (await server.next('GET', `/v1/sessions/${task.id}`)).drop();
+  await until(() => problem() !== '');
+  task.begin('Add a footer');
+  await until(() => cards().length === 1);
+
+  await user.clear(messageBox());
+  await user.keyboard('Add a header too');
+  await user.keyboard('{Enter}');
+
+  await until(() => problem().startsWith('Your first message had arrived'));
+  expect(problem()).toBe(
+    "Your first message had arrived after all, so the task started with it.You can fix this yourself.What you changed since wasn't sent. Send it to start another task, or clear the box.Copy details for support",
+  );
+  expect(messageBox().value).toBe('Add a header too');
+  await settle();
+  expect(posts(server.asked)).toEqual(['/v1/sessions', '/v1/sessions/ID/messages']);
+
+  await user.keyboard('{Enter}');
+  const next = await server.next('POST', '/v1/sessions');
+  expect(next.body).toMatchObject({ project: 'project-one', mode: 'code' });
+});
+
 test('what is typed stays when the panel is drawn again and after VS Code starts again', async () => {
   const server = await startScriptedServer();
   const { running, user } = await openAgentsTab(server);

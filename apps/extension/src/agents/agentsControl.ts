@@ -23,6 +23,15 @@ const NO_SERVER: Problem = {
   kind: 'noServer',
 };
 
+/** The text and the files changed after a try whose arrival couldn't be checked, and the server has that try. */
+const STARTED_WITHOUT_CHANGES: Problem = {
+  summary: 'Your first message had arrived after all, so the task started with it.',
+  nextStep: "What you changed since wasn't sent. Send it to start another task, or clear the box.",
+  field: null,
+  actor: 'user',
+  kind: 'startedWithoutChanges',
+};
+
 const SENT_TO_GONE: Problem = {
   summary: "Your message wasn't sent, because the conversation for it was deleted.",
   nextStep: 'Send it again to start the task.',
@@ -69,6 +78,8 @@ export class AgentsControl {
   #sending: SendView | null = null;
   #server: string | null = null;
   #models: readonly string[] = [];
+  /** What the box held at the last try, as text and the IDs of its files. Unknown after VS Code starts again. */
+  #lastTry: string | null = null;
 
   constructor(options: AgentsControlOptions) {
     this.#options = options;
@@ -163,6 +174,9 @@ export class AgentsControl {
     // Without a folder the tab has no box, so nobody is waiting for an answer.
     if (this.#isSending || key !== NEW || !this.#options.isFolderReady() || (text.trim() === '' && files.length === 0)) return;
     this.#drafts.type(NEW, text);
+    const lastTry = this.#lastTry;
+    const thisTry = JSON.stringify([text, this.#drafts.view(NEW).files.map(({ id }) => id)]);
+    this.#lastTry = thisTry;
     const model = this.#model;
     const sending: SendView = { id, status: 'sending' };
     this.#sending = sending;
@@ -180,7 +194,9 @@ export class AgentsControl {
       const known = conversation === null ? null : find(conversation);
       // A message whose answer was lost may have arrived after all, and it must not be sent twice.
       if (known && (known.status === 'working' || known.lastRequest !== 'none')) {
-        this.#accept(sending, known);
+        // Clearing the box would lose what the user changed, and sending it would make it the task's second message.
+        if (thisTry === lastTry) this.#accept(sending, known);
+        else this.#acceptOnly(sending, known);
         return;
       }
       if (conversation === null) {
@@ -289,6 +305,13 @@ export class AgentsControl {
     this.#drafts.sent(NEW);
     this.#options.learn(session);
     this.#options.onDraft();
+  }
+
+  /** The task started with an earlier try, and the box keeps what is in it now, to start another one. */
+  #acceptOnly(sending: SendView, session: SessionSummary): void {
+    this.#sending = { id: sending.id, status: 'failed', problem: STARTED_WITHOUT_CHANGES };
+    this.#options.pending.save(null);
+    this.#options.learn(session);
   }
 
   #fail(sending: SendView, problem: Problem, isGone = false): void {
