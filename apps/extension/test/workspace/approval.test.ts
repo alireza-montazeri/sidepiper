@@ -52,6 +52,8 @@ test.each([
   '.lefthook.toml', '.pre-commit-config.yaml', '.lintstagedrc.json', '.gitattributes', 'docs/.gitattributes', '.gitmodules', '.github/workflows/check.yml', '.gitlab-ci.yml', '.circleci/config.yml',
   'eslint.config.js', 'packages/web/eslint.config.mts', '.eslintrc.json', '.prettierrc', 'prettier.config.cjs', 'vite.config.ts', 'tailwind.config.js',
   'node_modules/left-pad/index.js', 'packages/web/node_modules/.bin/run', '.venv/lib/site.py', 'vendor/autoload.php', 'conftest.py', 'build.rs', 'app/build.gradle.kts', 'tools/HEAD',
+  // The same under spellings that a system may take for them.
+  '.vſcode/tasks.json',
 ])('%s always asks, because it can make something run', async (path) => {
   const { tools, approve, folder, before } = await openWithUser({ 'a.txt': '' }, NO);
 

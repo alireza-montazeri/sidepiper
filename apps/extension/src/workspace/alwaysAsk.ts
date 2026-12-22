@@ -1,3 +1,5 @@
+import { spelling } from './spelling';
+
 /**
  * Files that an editor, Git, an AI tool or an automatic check reads by itself, and that can make it run something. SidePiper
  * asks before every change to one, wherever it is in the project. No such list is ever complete. "package.json" isn't in
@@ -47,9 +49,12 @@ const PATTERNS = [
   /\.(cs|fs|vb)proj$/,
 ];
 
-/** The path is relative to the project, with "/" between folders and after following links. Upper and lower case count the same. */
+/**
+ * The path is relative to the project, with "/" between folders and after following links. Every spelling that a system
+ * may take for the same name counts the same.
+ */
 export function canMakeSomethingRun(path: string): boolean {
-  const parts = path.normalize('NFC').toLowerCase().split('/');
+  const parts = spelling(path).split('/');
   const name = parts.pop() ?? '';
   if (parts.some((folder) => FOLDERS.has(folder))) return true;
   const folders = `/${parts.join('/')}/`;

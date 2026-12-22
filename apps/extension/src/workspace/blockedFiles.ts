@@ -3,6 +3,8 @@
  * such a file is attached by hand, so nothing from Node.js or VS Code belongs here.
  */
 
+import { spelling } from './spelling';
+
 /** Why a path is off limits. */
 export type Blocked = 'git' | 'secret';
 
@@ -47,11 +49,11 @@ const DATA_EXTENSIONS = new Set(['', 'json', 'yaml', 'yml', 'toml', 'ini', 'txt'
 const EXAMPLE_PARTS = new Set(['example', 'examples', 'sample', 'samples', 'template', 'templates', 'dist', 'default', 'defaults']);
 
 /**
- * Null if Claude may read it. The path is relative to the project, with "/" between folders. Upper and lower case count
- * the same, as they do on Windows and macOS.
+ * Null if Claude may read it. The path is relative to the project, with "/" between folders. Every spelling that a system
+ * may take for the same name counts the same.
  */
 export function blockedReason(path: string): Blocked | null {
-  const parts = path.normalize('NFC').toLowerCase().split('/');
+  const parts = spelling(path).split('/');
   if (parts.includes('.git')) return 'git';
   const name = parts.pop() ?? '';
   if (parts.some((folder) => SECRET_FOLDERS.has(folder))) return 'secret';

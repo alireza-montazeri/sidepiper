@@ -74,6 +74,10 @@ const SECRET_FILES = [
   'private.gpg',
   'photos-app-firebase-adminsdk-x1y2z-0123456789.json',
   'config/serviceAccountKey-firebase-adminsdk.json',
+  // Letters that macOS may take for others, because it ignores case the way Unicode does: "ſ" is "s", and the Kelvin sign is "k".
+  '.ſſh/config',
+  '.\u212Aube/config',
+  'ſecrets.json',
 ];
 
 test.each(SECRET_FILES)('"%s" is refused, and nothing of it is shown', async (path) => {
@@ -121,7 +125,7 @@ test.each(READABLE_FILES)('"%s" can be read', async (path) => {
   expect(await tools.run(read(path))).toEqual({ text: expect.stringContaining('ordinary text') as string, isError: false });
 });
 
-test.each(['.git/config', '.GIT/config', 'src/../.git/config', '.git'])('"%s" in the .git folder is refused', async (path) => {
+test.each(['.git/config', '.GIT/config', 'src/../.git/config', '.git', '.gıt/config'])('"%s" in the .git folder is refused', async (path) => {
   const { tools } = await openProject({ '.git/config': '[remote] url = https://token-pelican@example.com', 'src/index.html': '' });
 
   const refused = await tools.run(read(path));
