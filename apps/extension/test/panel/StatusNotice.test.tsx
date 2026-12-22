@@ -2,7 +2,7 @@
 import './support/fakeVsCode';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, expect, onTestFinished, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { settle, until } from '../../../../test/support/clock';
 import { StatusNotice } from '../../panel/status/StatusNotice';
 import * as problems from '../../src/connection/problems';
@@ -119,6 +119,11 @@ const endingIn = (days: number): ClaudeView => {
 };
 
 test('the end of the sign-in is warned of a week before the earlier date, which it names, and from that date on it can end any day now', () => {
+  // A day on which neither date's number is a part of the other's, as 3 is of 31.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 10, 12) });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const { rerender } = render(<StatusNotice connection={connected(endingIn(7.1))} />);
   expect(noticeLines(), 'more than a week ahead').toEqual([]);
 

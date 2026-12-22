@@ -3,7 +3,7 @@ import './support/fakeVsCode';
 import type { ErrorItem } from '@sidepiper/protocol';
 import { cleanup, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { until } from '../../../../test/support/clock';
 import { openRemembered } from './support/onScreen';
 
@@ -24,10 +24,15 @@ function lastProblem(): string[] {
   return [...problem.querySelectorAll('p, button')].map(({ textContent }) => textContent);
 }
 
-test('a usage limit says when it resets, in the time of this computer, and that nobody has to act', async () => {
+test.each<[string, Date, Date]>([
+  ['later today', new Date(2026, 11, 22, 9, 5), new Date(2026, 11, 22, 11, 37)],
+  ['on another day, which it names', new Date(2026, 11, 22, 23, 5), new Date(2026, 11, 23, 1, 37)],
+])('a usage limit says when it resets %s, in the time of this computer, and that nobody has to act', async (_case, now, reset) => {
+  vi.useFakeTimers({ toFake: ['Date'], now });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const { conversation } = await openRemembered();
-  // In two hours, at 37 minutes past, so that a time in seconds, or in another zone, would show otherwise.
-  const resetsAt = new Date(Date.now() + 2 * 60 * 60 * 1000).setMinutes(37, 0, 0);
 
   conversation.end('failed', {
     kind: 'error',
@@ -35,19 +40,20 @@ test('a usage limit says when it resets, in the time of this computer, and that 
     actor: 'nobody',
     cause: 'usageLimit',
     said: "You've hit your session limit · resets 3pm",
-    resetsAt,
+    resetsAt: reset.getTime(),
   });
   await until(() => screen.queryByRole('article', { name: 'Problem' }) !== null);
 
-  const [summary, reset, who, next] = lastProblem();
+  const [summary, when, who, next] = lastProblem();
   expect([summary, who, next]).toEqual([
     'The usage limit of the Claude plan on the server has been reached.',
     'Nobody has to do anything. It passes by itself.',
     'Send your message again once it resets.',
   ]);
-  const shown = /^It resets (on [^,]+, )?at (\d{1,2})[:.](\d{2})/.exec(reset ?? '');
-  const hour = new Date(resetsAt).getHours();
-  expect([Number(shown?.[2]) % 12, shown?.[3]]).toEqual([hour % 12, '37']);
+  // The order of the date, its commas and the 12 or 24 hours are the computer's own.
+  const shown = /^It resets (?:on (.+), )?at (\d{1,2})[:.](\d{2})/.exec(when ?? '');
+  expect([Number(shown?.[2]) % 12, shown?.[3]]).toEqual([reset.getHours() % 12, '37']);
+  expect(/\d+/.exec(shown?.[1] ?? '')?.[0]).toBe(reset.getDate() === now.getDate() ? undefined : '23');
 });
 
 test("a screen reader is told the problem once, with when it resets, but not Claude Code's words", async () => {
