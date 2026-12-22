@@ -367,6 +367,7 @@ const COMMAND_DECLINED: ToolOutcome = {
 const ONLY_LOCAL =
   "check_url only loads pages from apps that start_app started, at http://localhost or http://127.0.0.1 with the app's port, such as http://localhost:5173/. It can't load other addresses.";
 
+/** Any answer of the page means the check worked, also "not found": its status tells Claude how the page did. */
 function describePage({ status, type, location, text, isCut }: Page): ToolOutcome {
   const heading = `${statusOf(status)}${type === '' ? '' : `, ${type}`}`;
   if (location !== null && status >= 300 && status < 400) {
@@ -375,11 +376,10 @@ function describePage({ status, type, location, text, isCut }: Page): ToolOutcom
       isError: false,
     };
   }
-  const isError = status >= 400;
-  if (text === null) return { text: `${heading}. It isn't text, so it isn't shown.`, isError };
-  if (text === '') return { text: `${heading}. The page sent nothing.`, isError };
+  if (text === null) return { text: `${heading}. It isn't text, so it isn't shown.`, isError: false };
+  if (text === '') return { text: `${heading}. The page sent nothing.`, isError: false };
   const notes = isCut ? [`(Only the beginning is shown, because the page is longer than ${MAX_PAGE_TEXT.toLocaleString('en')} characters.)`] : [];
-  return { text: withNotes(`${heading}. What the page sent, as text. Pictures, styles and scripts that it loads were not loaded:\n\n${text}`, notes), isError };
+  return { text: withNotes(`${heading}. What the page sent, as text. Pictures, styles and scripts that it loads were not loaded:\n\n${text}`, notes), isError: false };
 }
 
 async function refusingIfCantStart<T>(starting: Promise<T>): Promise<T> {

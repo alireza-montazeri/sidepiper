@@ -63,7 +63,8 @@ async function otherProgram(port = 0): Promise<{ port: number; requests: () => n
   return { port: (server.address() as AddressInfo).port, requests: () => requests };
 }
 
-test('a page of an app that SidePiper started comes back with its status, as text', async () => {
+// A page that says "not found" was still checked, so the user's step doesn't say that the check failed.
+test('a page of an app that SidePiper started comes back with its status, as text, also when it is an error page', async () => {
   const { tools, startSite } = await openWithSite();
   const port = await startSite();
 
@@ -71,7 +72,7 @@ test('a page of an app that SidePiper started comes back with its status, as tex
     text: 'Status 200 (OK), text/html. What the page sent, as text. Pictures, styles and scripts that it loads were not loaded:\n\n<!doctype html><h1>Photos</h1><img src="a.jpg">',
     isError: false,
   });
-  expect(await tools.run(check(`http://127.0.0.1:${String(port)}/missing`))).toMatchObject({ text: expect.stringMatching(/^Status 404 \(Not Found\).*\n\nNot here$/s) as string, isError: true });
+  expect(await tools.run(check(`http://127.0.0.1:${String(port)}/missing`))).toMatchObject({ text: expect.stringMatching(/^Status 404 \(Not Found\).*\n\nNot here$/s) as string, isError: false });
   expect(await tools.run(check(`http://localhost:${String(port)}/latin`))).toMatchObject({ text: expect.stringMatching(/\n\ncafé$/) as string });
 }, 20_000);
 
