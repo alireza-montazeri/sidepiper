@@ -36,19 +36,28 @@ leave() {
 }
 trap leave EXIT
 
+# Anything that looks like an access key, so that a failed check never shows one, also in the log of an automatic check.
+hide_keys() { sed -E 's/(^|[^A-Za-z0-9_-])[A-Za-z0-9_-]{43}([^A-Za-z0-9_-]|$)/\1<access key>\2/g'; }
+
 result() { # <0 if it went well> <what was expected>
   if [ "$1" = 0 ]; then
     echo "ok      $2"
   else
     echo "FAILED  $2"
-    sed 's/^/        | /' "$WORK/output"
+    hide_keys < "$WORK/output" | sed 's/^/        | /'
     FAILURES=$((FAILURES + 1))
   fi
+}
+
+# What every command said, except where the access key was asked for, to find a key that shows where it shouldn't.
+keep_said() { # <command>
+  case "$*" in 'sidepiper key'*) ;; *) cat "$WORK/output" >> "$WORK/said" ;; esac
 }
 
 check() { # <what is expected> <command that succeeds if it is so>
   "${@:2}" > "$WORK/output" 2>&1
   result $? "$1"
+  keep_said "${@:2}"
 }
 
 says() { # <what is expected> <exit code> <text it says> <command>
@@ -56,6 +65,7 @@ says() { # <what is expected> <exit code> <text it says> <command>
   local code=$?
   [ "$code" = "$2" ] && grep -q -e "$3" "$WORK/output"
   result $? "$1"
+  keep_said "${@:4}"
 }
 
 also() { # <what is expected> <text that the last command said>
@@ -85,29 +95,32 @@ wait_for() { # <seconds> <command>
 SERVER=http://127.0.0.1:8765
 KEY_FILE=~/.sidepiper/access-key
 
-ask() { # <key> <curl's arguments>. The key goes in through the back, because everyone can see what a program was started with
-  printf 'header = "Authorization: Bearer %s"\n' "$1" | curl -sS -m 20 -K - "${@:2}"
+# The key goes in through the back, because everyone can see what a program was started with. It is never in a variable or
+# an argument either, so that a trace of this script doesn't show it.
+ask() { # <file with the key> <curl's arguments>
+  { printf 'header = "Authorization: Bearer ' && tr -d '\n' < "$1" && printf '"\n'; } | curl -sS -m 20 -K - "${@:2}"
 }
 
-answers_with() { # <status> <key> <path>
+answers_with() { # <status> <file with the key> <path>
   [ "$(ask "$2" -m 2 -o /dev/null -w '%{http_code}' "$SERVER$3" 2> /dev/null)" = "$1" ]
 }
 
-is_up() { answers_with 200 "$(cat "$KEY_FILE")" /v1/health; }
+is_up() { answers_with 200 "$KEY_FILE" /v1/health; }
+
+shows_key() { grep -qxF -f "$KEY_FILE" "$WORK/output"; }
 
 lists() { # <conversation>
   local events
-  events=$(ask "$(cat "$KEY_FILE")" -m 2 "$SERVER/v1/events?project=project-one" 2> /dev/null)
+  events=$(ask "$KEY_FILE" -m 2 "$SERVER/v1/events?project=project-one" 2> /dev/null)
   [[ $events == *"$1"* ]]
 }
 
 # Starts a conversation, in which Claude then works until it is told to go on. Its ID is in CHAT.
 start_chat() {
-  local key working
-  key=$(cat "$KEY_FILE")
+  local working
   working=$(working_claudes)
-  CHAT=$(ask "$key" -d '{"project":"project-one","mode":"chat"}' "$SERVER/v1/sessions" | sed 's/.*"id":"\([^"]*\)".*/\1/')
-  ask "$key" -o /dev/null -d '{"text":"Count"}' "$SERVER/v1/sessions/$CHAT/messages?project=project-one"
+  CHAT=$(ask "$KEY_FILE" -d '{"project":"project-one","mode":"chat"}' "$SERVER/v1/sessions" | sed 's/.*"id":"\([^"]*\)".*/\1/')
+  ask "$KEY_FILE" -o /dev/null -d '{"text":"Count"}' "$SERVER/v1/sessions/$CHAT/messages?project=project-one"
   wait_for 10 works_on $((working + 1))
 }
 
@@ -303,10 +316,9 @@ start_chat
 main=$(service MainPID)
 sudo systemctl set-property --runtime sidepiper MemoryMax=400M MemorySwapMax=0
 touch "$FAKE/hungry"
-key=$(cat "$KEY_FILE")
-hungry=$(ask "$key" -d '{"project":"project-one","mode":"chat"}' "$SERVER/v1/sessions" | sed 's/.*"id":"\([^"]*\)".*/\1/')
-ask "$key" -o /dev/null -d '{"text":"Eat"}' "$SERVER/v1/sessions/$hungry/messages?project=project-one"
-has_failed() { ask "$key" "$SERVER/v1/sessions/$hungry?project=project-one" | grep -q '"lastRequest":"failed"'; }
+hungry=$(ask "$KEY_FILE" -d '{"project":"project-one","mode":"chat"}' "$SERVER/v1/sessions" | sed 's/.*"id":"\([^"]*\)".*/\1/')
+ask "$KEY_FILE" -o /dev/null -d '{"text":"Eat"}' "$SERVER/v1/sessions/$hungry/messages?project=project-one"
+has_failed() { ask "$KEY_FILE" "$SERVER/v1/sessions/$hungry?project=project-one" | grep -q '"lastRequest":"failed"'; }
 check 'a Claude that uses up the memory is ended' wait_for 30 has_failed
 check '... by the system' [ "$(awk '$1 == "oom_kill" { print $2 }' /sys/fs/cgroup/system.slice/sidepiper.service/memory.events)" = 1 ]
 check '... and the server and the other Claude go on' [ "$main $(working_claudes)" = "$(service MainPID) 1" ]
@@ -504,28 +516,42 @@ check 'the next installer is not held up by one that was ended' back_to_start
 # --- The access key ---
 
 echo
-says 'key shows the access key' 0 "^$(cat "$KEY_FILE")$" sidepiper key
-old=$(cat "$KEY_FILE")
-ask "$old" -N -m 60 "$SERVER/v1/events?project=project-one" > "$WORK/stream" 2>&1 &
+says 'key shows the access key' 0 . sidepiper key
+shows_key
+result $? '... the one in its file'
+# A failed check shows what the command said. A key in it is hidden, also where it was asked for.
+(result 1 'a check that fails while the access key is shown') > "$WORK/shown"
+cp "$WORK/shown" "$WORK/output"
+not grep -q -F -f "$KEY_FILE" "$WORK/shown"
+result $? 'a failed check never shows the access key'
+check '... but says where one was' grep -q '<access key>' "$WORK/shown"
+sudo bash -x /opt/sidepiper/current/sidepiper status > /dev/null 2> "$WORK/trace"
+sudo bash -x "$WORK/b/sidepiper-server-0.1.0/install.sh" --as-root "$USER" "$NODE" "$WORK/bin/claude" 8765 > /dev/null 2>> "$WORK/trace"
+check 'a trace of sidepiper status, and of the installer, shows no access key' not grep -q -F -f "$KEY_FILE" "$WORK/trace"
+check '... but does show what they did' grep -q 'ask_health' "$WORK/trace"
+cp "$KEY_FILE" "$WORK/old-key"
+ask "$WORK/old-key" -N -m 60 "$SERVER/v1/events?project=project-one" > "$WORK/stream" 2>&1 &
 stream=$!
 wait_for 5 grep -q hello "$WORK/stream"
 says 'key --new asks first' 1 'Nothing was changed' sidepiper key --new
-check '... and without a yes, the key stays' answers_with 200 "$old" /v1/health
+check '... and without a yes, the key stays' answers_with 200 "$WORK/old-key" /v1/health
 printf 'yes\nyes\n' > "$WORK/yes"
 ANSWERS=$WORK/yes says 'with a yes, it says what the new key means' 0 'The old key no longer works' sidepiper key --new
-also 'and shows it' "^$(cat "$KEY_FILE")$"
+shows_key
+result $? '... and shows it'
 check '... and the open connection has ended' wait_for 2 not kill -0 $stream
 for path in /v1/health '/v1/events?project=project-one'; do
-  check "the old key no longer opens $path" answers_with 401 "$old" "$path"
-  check '... and the new one does' answers_with 200 "$(cat "$KEY_FILE")" "$path"
+  check "the old key no longer opens $path" answers_with 401 "$WORK/old-key" "$path"
+  check '... and the new one does' answers_with 200 "$KEY_FILE" "$path"
 done
 check 'the conversations are still there' lists "$CHAT"
 check 'nothing in the data folder belongs to somebody else' [ -z "$(sudo find ~/.sidepiper ! -user "$USER")" ]
-printf '%s\n' "$old" "$(cat "$KEY_FILE")" > "$WORK/keys"
+{ tr -d '\n' < "$WORK/old-key" && echo && cat "$KEY_FILE"; } > "$WORK/keys"
 sudo journalctl --boot --no-pager | cat > "$WORK/log"
 check 'the log of the whole system holds no access key' not grep -q -F -f "$WORK/keys" "$WORK/log"
 check '... but does hold what SidePiper says' grep -q 'is listening on' "$WORK/log"
 says 'a command that does not exist is refused' 1 'sidepiper help' sidepiper pause
+check 'no script showed an access key, except where it was asked for' not grep -q -F -f "$WORK/keys" "$WORK/said"
 
 # --- Uninstalling ---
 
@@ -538,7 +564,8 @@ check '... and no Claude is left' works_on 0
 snapshot after
 places() { grep -v " $HOME\|^$HOME" "$WORK/$1" | cut -d ' ' -f 1-4; }
 check '... and nothing outside the home folder' diff <(places before-installing) <(places after)
-check '... but keeps the access key and the conversation' [ "$(tail -n 1 "$WORK/keys")" = "$(cat "$KEY_FILE")" -a -f ~/".sidepiper/sessions/$CHAT/session.json" ]
+tail -n 1 "$WORK/keys" | cmp -s - "$KEY_FILE" && [ -f ~/".sidepiper/sessions/$CHAT/session.json" ]
+result $? '... but keeps the access key and the conversation'
 # It also has to start where there is no such folder.
 rm ~/.ssh/install-check && rmdir ~/.ssh
 says 'installed again, it goes on with them' 0 'is installed and running' bash "$WORK/a/install.sh"
