@@ -20,6 +20,8 @@ WorkingDirectory=@HOME@
 # root. It also drops the rights it used for that, and becomes Node.js in the same process, which keeps the port. The
 # installer puts the number of the owner's own group after --regid=, whatever its name.
 ExecStart=!/usr/bin/setpriv --reuid=@OWNER@ --regid=@OWNER@ --clear-groups --inh-caps=-all --bounding-set=-all -- @NODE@ /opt/sidepiper/@BUILD@/sidepiper-server.mjs
+# The log names SidePiper, not setpriv, which is the program systemd starts.
+SyslogIdentifier=sidepiper
 
 # Everything the service is told. It doesn't see the settings of the owner's shell, so an API key there can't cause costs.
 Environment=SIDEPIPER_PORT=@PORT@ SIDEPIPER_DATA=@HOME@/.sidepiper SIDEPIPER_CLAUDE=@CLAUDE@

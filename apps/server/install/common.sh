@@ -304,14 +304,13 @@ explain_problem() {
   said=$(last_messages)
   say 'These are its last messages:'
   say "$said"
-  if systemctl is-failed --quiet sidepiper.socket; then
+  case $said in *'access key in '*' is damaged'*) say 'To get a new access key: sidepiper key --new' ;; esac
+  # The system's own words for a port that it couldn't open.
+  if systemctl is-failed --quiet sidepiper.socket && [ "$(systemctl show sidepiper.socket --property Result --value)" = resources ]; then
     say "The system could not open port $PORT for SidePiper, because another program uses it."
-    said="is already in use"
+    said="$said is already in use"
   fi
-  case $said in
-    *'access key in '*' is damaged'*) say 'To get a new access key: sidepiper key --new' ;;
-    *'is already in use'*) say "To see which program uses the port: sudo ss -ltnp 'sport = :$PORT'" ;;
-  esac
+  case $said in *'is already in use'*) say "To see which program uses the port: sudo ss -ltnp 'sport = :$PORT'" ;; esac
   say 'Once the problem is solved, run: sidepiper restart'
 }
 
