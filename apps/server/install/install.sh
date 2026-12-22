@@ -133,6 +133,10 @@ $(guide_commands node)")
       PROBLEMS+=("SidePiper can't work with the name \"$value\". Use an account and folders with only letters, digits and the characters / . _ + @ -")
   done
 
+  if [ -L "$(owner_home)/.ssh" ]; then
+    WARNINGS+=("$(owner_home)/.ssh is a link. SidePiper keeps this folder out of its own reach, so that a break-in can't add a key to sign in with, but a link could be replaced. Put the folder itself there. If SidePiper is installed already, then run: sidepiper restart")
+  fi
+
   memory=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
   if [ "$memory" -lt 3500 ]; then
     WARNINGS+=("This server has $memory MB of memory, and Claude Code asks for 4 GB. SidePiper will run, but Claude may be slow or stop in the middle of a reply.")

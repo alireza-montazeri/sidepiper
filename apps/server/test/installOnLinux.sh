@@ -168,6 +168,7 @@ stop_watching() { kill "$WATCHER" && wait "$WATCHER" 2> /dev/null; cp "$WORK/too
 holders() { sudo ss -Hltnp "src 127.0.0.1:$1" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -n | xargs; }
 system_holds() { [[ " $(holders "$1") " == *' 1 '* ]]; }
 listening_socket() { sudo ss -Hltne "src 127.0.0.1:$1" | grep -o 'ino:[0-9]*' | cut -d: -f2; }
+has_socket() { sudo find "/proc/$1/fd" -lname "socket:\[$2\]" | grep -q .; } # <process> <socket>
 
 # Another user of the server who takes SidePiper's port, answers as SidePiper would, and writes down what it is sent.
 # It takes the port at once, or once the settings of SidePiper name it, so after the installer has checked it.
@@ -341,8 +342,12 @@ check "Claude Code doesn't update itself" [ "$(grep -c '^DISABLE_AUTOUPDATER=1$'
 claude=$(ls "$FAKE/holding")
 check "Claude has only the owner's own group too" own_group "$claude"
 check '... and could not read the file of that group' not test -e "$FAKE/read-group-only"
-check "Claude doesn't get SidePiper's port" [ -z "$(sudo find "/proc/$claude/fd" -lname "socket:\[$(listening_socket 8765)\]")" ]
-check '... nor is told about it' not grep -q '^LISTEN_' <(sudo cat "/proc/$claude/environ" | tr '\0' '\n')
+port_socket=$(listening_socket 8765)
+check 'SidePiper has the socket of its port' has_socket "$(service MainPID)" "$port_socket"
+check "Claude doesn't get SidePiper's port" not has_socket "$claude" "$port_socket"
+sudo cat "/proc/$claude/environ" | tr '\0' '\n' > "$WORK/claude-environment"
+check '... nor is told about it' not grep '^LISTEN_' "$WORK/claude-environment"
+check "Claude knows the owner's home folder" grep -x "HOME=$HOME" "$WORK/claude-environment"
 
 echo
 snapshot before
@@ -547,9 +552,9 @@ exec /usr/bin/$command "\$@"
 CUT
   chmod +x "$WORK/cut/$command"
 done
-cut_installer() { # <package folder>. As sidepiper update runs it, in a process group of its own
+cut_installer() { # <package folder> [port]. As sidepiper update runs it, in a process group of its own
   echo 0 > "$WORK/cut-count"
-  sudo env PATH="$WORK/cut:$PATH" setsid --wait bash "$1/install.sh" --as-root "$USER" "$NODE" "$WORK/bin/claude" 8765
+  sudo env PATH="$WORK/cut:$PATH" setsid --wait bash "$1/install.sh" --as-root "$USER" "$NODE" "$WORK/bin/claude" "${2:-8765}"
 }
 sudo tar -C / -cpf "$WORK/start.tar" opt/sidepiper etc/systemd/system/sidepiper.service etc/systemd/system/sidepiper.socket
 back_to_start() {
@@ -606,6 +611,18 @@ result $? '... and rollback goes back to the version before the update, or stays
 echo '        What each cut left behind:'
 sed 's/^/        /' "$WORK/cuts"
 check 'the next installer is not held up by one that was ended' back_to_start
+
+# Another port, ended between the two files that name it. Then the server starts anew.
+awk '/before sync .*sidepiper\.(socket|service)\.new/ { step = $1 } END { print step }' "$WORK/cuts" > "$WORK/cut-at"
+cut_installer "$WORK/c/sidepiper-server-0.1.0" 8766 > /dev/null 2>&1
+named() { grep -ohE '(SIDEPIPER_PORT=|ListenStream=127.0.0.1:)[0-9]+' /etc/systemd/system/sidepiper.{service,socket} | grep -oE '[0-9]+$' | sort -u | wc -l; }
+check 'a change of port is cut off with one of the two files at each port' [ "$(named)" = 2 ]
+sudo systemctl stop sidepiper sidepiper.socket && sudo systemctl daemon-reload && sudo systemctl start sidepiper.socket sidepiper
+check 'a change of port that is cut off leaves SidePiper where the proxy looks for it' wait_for 15 is_up
+check '... and the system holds that port' system_holds 8765
+says '... and the installer can go on with it' 0 'is installed and running' bash "$WORK/c/sidepiper-server-0.1.0/install.sh" --port 8766
+sudo systemctl stop sidepiper sidepiper.socket
+check '... and back' back_to_start
 
 # --- The access key ---
 
@@ -666,6 +683,9 @@ tail -n 1 "$WORK/keys" | cmp -s - "$KEY_FILE" && [ -f ~/".sidepiper/sessions/$CH
 result $? '... but keeps the access key and the conversation'
 check '... and leaves ~/.ssh' test -f ~/.ssh/install-check
 rm ~/.ssh/install-check && rmdir ~/.ssh
+ln -s nowhere ~/.ssh
+says 'a ~/.ssh that is a link is reported, because the service could replace it' 0 '\.ssh is a link' bash "$WORK/a/install.sh" --check
+rm ~/.ssh
 says 'installed again, it goes on with them' 0 'is installed and running' bash "$WORK/a/install.sh"
 check '... with the same key and conversation' lists "$CHAT"
 check "... and makes an empty ~/.ssh, which only the owner can open" [ "$(stat -c '%U %G %a' ~/.ssh) $(ls -A ~/.ssh)" = "$USER $(id -gn) 700 " ]

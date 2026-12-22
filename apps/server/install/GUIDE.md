@@ -133,7 +133,7 @@ It changes only these places:
 | `/etc/systemd/system/sidepiper.socket` | Holds the port of SidePiper from the start of the server, also while SidePiper restarts or is updated, so that no other program can take it |
 | `/usr/local/bin/sidepiper` | The command `sidepiper`, for everything in [Looking after it](#looking-after-it) |
 | `~/.sidepiper` | Your access key and the conversations. SidePiper makes it when it starts |
-| `~/.ssh` | Only if you have none: an empty folder that only you can open. SidePiper keeps it out of its own reach, but only if it is there when SidePiper starts. It stays when you remove SidePiper |
+| `~/.ssh` | Only if you have none: an empty folder that only you can open. SidePiper keeps it out of its own reach, but only if it is there when SidePiper starts. It stays when you remove SidePiper. If yours is a link to another folder, put the folder itself there: whoever breaks into SidePiper could replace a link |
 | `/run/sidepiper.lock` | Keeps two installers from running at once. It is empty, and gone after a restart |
 
 See whether everything is right:
@@ -380,7 +380,7 @@ sidepiper status
 | VS Code: the server is receiving too much at once | Many large messages arrive at the same time. Wait a minute. If it keeps happening and nobody you know sends them, change the access key |
 | Nothing here helps | `sidepiper log` shows the last messages |
 
-To use another port than 8765, unpack the package and run `bash sidepiper-server-0.1.0/install.sh --port 8766`. Then change the port in the file of Caddy or Cloudflare too.
+To use another port than 8765, unpack the package and run `bash sidepiper-server-0.1.0/install.sh --port 8766`. Then change the port in the file of Caddy or Cloudflare too. If other people have an account on this server, stop Caddy or Cloudflare's program first, and start it again once its file has the new port. Until then it sends your access key to the old port, which anyone on the server can take.
 
 ## Removing it
 

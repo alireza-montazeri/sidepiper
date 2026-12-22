@@ -212,21 +212,24 @@ socket_for() { # <build>
 start_build() { # <build>, with the settings as they are now. Succeeds once it answers
   # The installer reads the service file as the owner, whatever the owner's shell says about new files.
   umask 022
-  # The service file last, because a start of the server uses it: until the build answers once, a power cut leaves the one
-  # that ran before.
+  # The service file after the rest of the program, because a start of the server uses it: a power cut before that leaves
+  # the build that ran before.
   settings > "$PROGRAM_DIR/settings.new" &&
     put_in_place "$PROGRAM_DIR/settings" &&
     link "$1" "$PROGRAM_DIR/current" &&
     make_ssh_folder &&
-    if [ -f "$PROGRAM_DIR/$1/sidepiper.socket" ]; then
-      socket_for "$1" > "$SOCKET.new" && put_in_place "$SOCKET"
-    else
+    if [ ! -f "$PROGRAM_DIR/$1/sidepiper.socket" ]; then
       # A version from before the socket listens by itself, so the system must let go of the port first.
       systemctl disable --now --quiet sidepiper.socket 2> /dev/null
       rm -f -- "$SOCKET"
     fi &&
     unit_for "$1" > "$UNIT.new" &&
     put_in_place "$UNIT" &&
+    # The socket after it. With another port, a power cut between the two leaves SidePiper at the port that the proxy
+    # knows, and the installer, which goes by the service file, can go on.
+    if [ -f "$PROGRAM_DIR/$1/sidepiper.socket" ]; then
+      socket_for "$1" > "$SOCKET.new" && put_in_place "$SOCKET"
+    fi &&
     link "$PROGRAM_DIR/current/sidepiper" "$COMMAND" &&
     systemctl daemon-reload &&
     hold_port &&
@@ -246,9 +249,10 @@ make_ssh_folder() {
 # Makes sure the system holds the port named in the socket file. It keeps the port open while the service restarts, but
 # after another port is named, the system closes the old one as it reads the file again and opens nothing, until the socket
 # starts anew. That needs SidePiper stopped, so it is done only then. Nothing to do for a version from before the socket.
+# The text it looks for is longer than the name that a program can give itself, so none can pass for the system.
 hold_port() {
   [ -f "$SOCKET" ] || return 0
-  if ! ss -Hltnp "src 127.0.0.1:$PORT" | grep -q '"systemd",pid=1,'; then
+  if ! ss -Hltnp "src 127.0.0.1:$PORT" | grep -qF '("systemd",pid=1,fd='; then
     systemctl stop sidepiper sidepiper.socket &&
       systemctl start sidepiper.socket || return 1
   fi
