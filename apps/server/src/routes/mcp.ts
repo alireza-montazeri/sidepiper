@@ -1,5 +1,5 @@
 import type { ServerResponse } from 'node:http';
-import { isToolName, MAX_CLAUDE_MESSAGE_BYTES, TOOL_NAMES, TOOL_SERVER, TOOLS } from '@sidepiper/protocol';
+import { isToolName, MAX_CLAUDE_MESSAGE_BYTES, MAX_FILE_BYTES, TOOL_NAMES, TOOL_SERVER, TOOLS } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { waitWithoutLimit } from '../http/connections';
 import { HttpError } from '../http/httpError';
@@ -25,6 +25,12 @@ const InitializeSchema = z.object({ protocolVersion: z.string().max(200) });
 const CallSchema = z.object({ name: z.string().max(200), arguments: z.unknown().optional() });
 
 const CancelledSchema = z.object({ requestId: IdSchema });
+
+/**
+ * Only a call with a whole file, or two long texts, comes near the limit. Claude counts characters, and its limit for a
+ * text is in characters, so it is told the limit that it went past: the file's bytes.
+ */
+const TOO_LARGE_FOR_CLAUDE = `That is too much text for one tool call. A file you write or change can be at most ${MAX_FILE_BYTES / 1024 / 1024} MB, counted in bytes as UTF-8, where most letters outside English take two or three bytes. Nothing was changed. Make it smaller, or spread it over several files.`;
 
 /** How each tool is described to Claude. Claude Code calls several at once only of those that say they only read. */
 const TOOL_LIST = TOOL_NAMES.map((name) => {
@@ -54,7 +60,7 @@ export function mcpRoutes(sessions: Sessions, version: string): Route[] {
     return session;
   };
   // Each route asks for the session once more as it answers, because Claude may have ended while its message arrived.
-  const guard: Guard = { admit: requireSession, maxBytes: MAX_CLAUDE_MESSAGE_BYTES };
+  const guard: Guard = { admit: requireSession, maxBytes: MAX_CLAUDE_MESSAGE_BYTES, tooLarge: TOO_LARGE_FOR_CLAUDE };
   return [
     {
       method: 'POST',

@@ -65,7 +65,7 @@ test('with the right token, a message of up to 11 MB is answered and a larger on
   };
 
   expect(await callDirectly(server, path, token, ping(11 * MB))).toMatchObject({ status: 200, answer: { id: 1, result: {} } });
-  expect(await callDirectly(server, path, token, ping(11 * MB + 1))).toEqual({ status: 413, answer: { error: expect.stringMatching(/too large.*11 MB/is) as string } });
+  expect(await callDirectly(server, path, token, ping(11 * MB + 1))).toEqual({ status: 413, answer: { error: expect.stringMatching(/too much text for one tool call.*5 MB, counted in bytes/is) as string } });
 });
 
 interface Upload {

@@ -56,7 +56,7 @@ async function receive({ accessKey, routes, isOverLimit }: Api, request: Incomin
   const { size, body } = await readBody(request, { keepUpTo: found ? limit : 0 });
   if (size > limit) {
     const what = limit === MAX_REQUEST_BYTES ? ', including attachments' : '';
-    throw new HttpError(413, `That is too large to send. The limit is ${limit / 1024 / 1024} MB${what}. Send less at once.`);
+    throw new HttpError(413, found?.route.guard?.tooLarge ?? `That is too large to send. The limit is ${limit / 1024 / 1024} MB${what}. Send less at once.`);
   }
   if (!found) throw new HttpError(404, 'There is nothing at this address. Check the server address.');
   return { url, body, ...found };

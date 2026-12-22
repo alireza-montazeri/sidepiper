@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describePicture } from './describePicture.ts';
 import { isRunning } from './isRunning.ts';
 import type { Asked, Failure, Received, Scenario, Step, ToolCall } from './scenario';
-import { connectToolServers, type ToolResult, type ToolServer } from './toolServers.ts';
+import { connectToolServers, RefusedMessage, type ToolResult, type ToolServer } from './toolServers.ts';
 
 /** Long enough for any test. It only makes sure that a failed test leaves nothing running. */
 const LONGEST_HOLD_MS = 60_000;
@@ -425,8 +425,9 @@ export function holdConversation(folder: string, given: readonly string[]): void
       return await server.call(tool, args, open.controller.signal, (requestId) => {
         open.requestId = requestId;
       });
-    } catch {
+    } catch (error) {
       if (open.controller.signal.aborted) return { text: INTERRUPTED_CALL, isError: true };
+      if (error instanceof RefusedMessage) return { text: `Error calling tool: ${error.message}`, isError: true };
       return { text: 'Error calling tool: the connection to the tool server was lost.', isError: true };
     } finally {
       openCalls.delete(open);

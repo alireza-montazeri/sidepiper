@@ -16,6 +16,8 @@ export interface Guard {
   /** Throws an HttpError for everyone else. Asked before any of the body is kept, so it can only go by the headers. */
   readonly admit: (asking: Pick<Exchange, 'id' | 'request'>) => void;
   readonly maxBytes: number;
+  /** What a sender of more than maxBytes is told, when it needs other words than a person would. */
+  readonly tooLarge?: string;
 }
 
 interface AnyRoute {
