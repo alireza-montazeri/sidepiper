@@ -57,6 +57,8 @@ export async function openCalls(files: Files) {
   return {
     server,
     folder,
+    /** What Claude changed, and what was there before. */
+    changes,
     /** As when the user closes the folder, or takes the trust in it away. */
     changeFolder: (changed: ProjectFolder) => {
       folderNow = changed;

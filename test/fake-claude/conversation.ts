@@ -126,11 +126,17 @@ export function holdConversation(folder: string, given: readonly string[]): void
     const commands = (hasPicture ? texts : texts.slice(-1)).map((text) => /^\/(clear|compact|cost|init|model)\b/.exec(text)?.[0]);
     const command = commands.find((found) => found !== undefined);
     if (command) runCommand(command);
-    else await reply(isPictureRefused ? { ...scenario, reply: [{ error: PICTURE_REFUSED }] } : scenario, message.join('\n'));
+    else await reply(isPictureRefused ? { ...scenario, reply: [{ error: PICTURE_REFUSED }] } : ownReply(scenario, texts.at(-1) ?? ''), message.join('\n'));
 
     isWorking = false;
     isReady = false;
     if (isInputOver) end();
+  }
+
+  /** The server puts the user's own text last, after any files. */
+  function ownReply(scenario: Scenario, text: string): Scenario {
+    const steps = Object.entries(scenario.replies ?? {}).find(([message]) => message === text.trim())?.[1];
+    return steps ? { ...scenario, reply: steps } : scenario;
   }
 
   /** Claude Code keeps a copy of every picture in a temporary folder. The fake's own folder stands in for the system's. */

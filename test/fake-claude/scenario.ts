@@ -11,6 +11,11 @@ export interface Scenario {
   readonly fault?: 'notJson' | 'otherFormat' | 'hangs';
   /** What Claude does after each message. Looked up again for every message. */
   readonly reply?: readonly Step[];
+  /**
+   * What Claude does instead after a message with exactly this text, attachments aside. Several conversations can then
+   * go differently at once, such as one that asks for a change, one that fails and one that works on.
+   */
+  readonly replies?: Readonly<Record<string, readonly Step[]>>;
   /** slow: holds before it says that it is ready. crashesAfterSaving: ends before that, but already knows the message. */
   readonly start?: 'slow' | 'crashesAfterSaving';
   /** Reported instead of the tools that were asked for. */

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
-import type { ServerEvent } from '@sidepiper/protocol';
+import type { ServerEvent, ToolCallEvent, ToolResult } from '@sidepiper/protocol';
 import { expect, test, vi } from 'vitest';
 import { controlClock, settle, until } from '../../../../test/support/clock';
 import { memoryInUse } from '../../../../test/support/memory';
@@ -484,3 +484,55 @@ test('a second question in the same conversation is refused, because Claude make
   expect((await server.next('POST', '/v1/tool-results')).body).toMatchObject({ isError: true, text: expect.stringMatching(/still deciding.*wait/is) as string });
   expect(control.approvals.of(conversation)?.id).toBe(question.id);
 });
+
+test('three conversations at work at once stay apart: each answer, withdrawal, "for this conversation", change and app counts for its own only', async () => {
+  const { server, control, changes, folder } = await openCalls({ 'a.txt': 'one', 'b.txt': 'two', ...PROGRAMS });
+  const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
+  for (const conversation of [first, second, third]) control.requests.begin(conversation);
+  const take = async () => {
+    const result = await server.next('POST', '/v1/tool-results');
+    result.answer(200, {});
+    return result.body as ToolResult;
+  };
+  const call = (sessionId: string, tool: string, args: object): ToolCallEvent => ({ type: 'tool_call', sessionId, callId: randomUUID(), tool, args });
+  const question = (conversation: string) => control.approvals.of(conversation);
+  const quick = nodeRuns('untilStarted.cjs', '0');
+
+  const deleteA = remove(first, 'a.txt');
+  const runQuick = call(third, 'run_command', { command: quick });
+  const deleteB = remove(second, 'b.txt');
+  for (const event of [deleteA, runQuick, deleteB]) server.push(event);
+  await until(() => [first, second, third].every((conversation) => question(conversation) !== null));
+  const [askedA, askedC] = [question(first)?.id, question(third)?.id];
+
+  control.approvals.answer(question(second)?.id ?? '', true);
+  expect(await take()).toMatchObject({ sessionId: second, callId: deleteB.callId, outcome: 'deleted' });
+  expect([question(first)?.id, question(second), question(third)?.id]).toEqual([askedA, null, askedC]);
+  server.push({ type: 'tool_cancel', sessionId: first, callId: deleteA.callId });
+  await until(() => question(first) === null);
+  expect(question(third)?.id, 'a withdrawal in one leaves the others').toBe(askedC);
+  control.approvals.answer(askedC ?? '', 'forConversation');
+  expect(await take()).toMatchObject({ sessionId: third, callId: runQuick.callId, isError: false });
+
+  const again = call(third, 'run_command', { command: quick });
+  server.push(again);
+  expect(await take(), 'allowed for that conversation').toMatchObject({ sessionId: third, callId: again.callId, isError: false });
+  server.push(call(first, 'run_command', { command: quick }));
+  await until(() => question(first) !== null);
+  expect(question(first)).toMatchObject({ kind: 'run', command: quick });
+  server.push(call(first, 'write_file', { path: 'new.txt', content: 'three' }));
+  server.push(call(third, 'start_app', { command: nodeRuns('serve.cjs') }));
+  await until(() => question(third) !== null);
+  control.approvals.answer(question(third)?.id ?? '', true);
+  const done = [await take(), await take()];
+
+  expect(done).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ sessionId: first, outcome: 'created' }),
+      expect.objectContaining({ sessionId: third, text: expect.stringMatching(/^Started app-1/) as string }),
+    ]),
+  );
+  expect([first, second, third].map((conversation) => changes.list(conversation).map(({ path }) => path))).toEqual([['new.txt'], ['b.txt'], []]);
+  expect([first, second, third].map((conversation) => control.commands.apps(conversation).length)).toEqual([0, 0, 1]);
+  expect((await readdir(folder)).filter((name) => name.endsWith('.txt')).sort()).toEqual(['a.txt', 'new.txt']);
+}, 20_000);
