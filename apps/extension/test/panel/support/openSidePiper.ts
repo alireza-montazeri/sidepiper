@@ -23,6 +23,8 @@ export interface Kept {
   server: Credentials | null;
   chat: KeptTab;
   code: KeptTab;
+  /** The conversation is the one made for a first message of the Agents tab that the server hasn't accepted yet. */
+  agents: KeptTab;
   openRequests: SavedRequests | null;
   /** The model chosen last, in any folder. */
   lastModel: string | null;
@@ -72,6 +74,7 @@ export async function openSidePiper(
     server: { address: server.url, key: server.key },
     chat: { conversation: lastUsed(remembered), drafts: {} },
     code: { conversation: lastUsed(rememberedCode), drafts: {} },
+    agents: { conversation: null, drafts: {} },
     openRequests: asked.length === 0 ? null : { server: server.url, conversations: [...asked] },
     lastModel,
     storage: await temporaryFolder(),
@@ -123,7 +126,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
         return { dispose: () => listeners.delete(listener) };
       },
     },
-    kept: { chat: keeping(kept.chat), code: keeping(kept.code) },
+    kept: { chat: keeping(kept.chat), code: keeping(kept.code), agents: keeping(kept.agents) },
     openRequests: {
       load: () => kept.openRequests,
       save(requests) {

@@ -219,6 +219,9 @@ const TaskViewSchema = z.object({
   isStopping: z.boolean(),
 });
 
+/** The message box of the Agents tab, which starts a new task each time. */
+const TaskBoxSchema = ChatViewSchema.pick({ send: true, models: true, model: true, unofferedModel: true });
+
 /** Everything the Agents tab shows, worked out in one place. */
 const AgentsViewSchema = z.object({
   /** Newest first, by when they started. */
@@ -231,6 +234,7 @@ const AgentsViewSchema = z.object({
   working: z.int(),
   /** What went wrong last in the tab, with what to do about it. */
   problem: ProblemSchema.nullable(),
+  box: TaskBoxSchema,
 });
 
 /** The folder open in VS Code, and why Claude can't work on it, if it can't. */
@@ -274,13 +278,21 @@ const ChangesSchema = z.object({
 
 /** From the extension to the panel. */
 export const ExtensionMessageSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('state'), state: PanelStateSchema, changes: z.object({ chat: ChangesSchema, code: ChangesSchema }) }),
+  z.object({
+    type: z.literal('state'),
+    state: PanelStateSchema,
+    changes: z.object({ chat: ChangesSchema, code: ChangesSchema, agents: ChangesSchema.pick({ draft: true }) }),
+  }),
   /** The answer to "loadPicture". Null if it couldn't be loaded, or wasn't what it should be: then its name shows instead. */
   z.object({ type: z.literal('picture'), conversationId: z.string(), id: z.string(), picture: PictureViewSchema.nullable() }),
 ]);
 
 /** Which tab's conversation it is about. Chat and Code each have their own. */
 const ofTab = { mode: SessionModeSchema };
+
+/** Which message box it is about. The Agents tab has one too, which starts a Code conversation. */
+const BoxSchema = z.enum(['chat', 'code', 'agents']);
+const ofBox = { mode: BoxSchema };
 
 /** From the panel to the extension. */
 export const PanelMessageSchema = z.discriminatedUnion('type', [
@@ -294,16 +306,16 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   /** Starts again after SidePiper stopped trying. */
   z.object({ type: z.literal('tryAgain') }),
   /** What is typed now, in the message box of this conversation. */
-  z.object({ type: z.literal('draft'), ...ofTab, key: z.string().max(100), text: z.string() }),
+  z.object({ type: z.literal('draft'), ...ofBox, key: z.string().max(100), text: z.string() }),
   /** Files the panel has read and checked, for the message box of this conversation. */
-  z.object({ type: z.literal('attach'), ...ofTab, key: z.string().max(100), files: z.array(AttachmentSchema).max(MAX_ATTACHMENTS) }),
-  z.object({ type: z.literal('detach'), ...ofTab, key: z.string().max(100), id: z.string().max(100) }),
+  z.object({ type: z.literal('attach'), ...ofBox, key: z.string().max(100), files: z.array(AttachmentSchema).max(MAX_ATTACHMENTS) }),
+  z.object({ type: z.literal('detach'), ...ofBox, key: z.string().max(100), id: z.string().max(100) }),
   /** A picture of a sent message, by its ID in the conversation's history. */
   z.object({ type: z.literal('loadPicture'), ...ofTab, conversationId: z.string().max(100), id: z.string().max(100) }),
   /** Applies from the next message of this conversation, and to new ones. */
-  z.object({ type: z.literal('chooseModel'), ...ofTab, key: z.string().max(100), model: z.string().max(100) }),
+  z.object({ type: z.literal('chooseModel'), ...ofBox, key: z.string().max(100), model: z.string().max(100) }),
   /** The panel names each message, so that it can tell when the extension has it. */
-  z.object({ type: z.literal('send'), ...ofTab, id: z.string().max(100), key: z.string().max(100), text: z.string() }),
+  z.object({ type: z.literal('send'), ...ofBox, id: z.string().max(100), key: z.string().max(100), text: z.string() }),
   z.object({ type: z.literal('stop'), ...ofTab }),
   z.object({ type: z.literal('newConversation'), ...ofTab }),
   /** One from the list of past conversations. */
@@ -363,6 +375,8 @@ export type Work = z.infer<typeof WorkSchema>;
 export type TaskState = z.infer<typeof TaskStateSchema>;
 export type TaskView = z.infer<typeof TaskViewSchema>;
 export type AgentsView = z.infer<typeof AgentsViewSchema>;
+export type TaskBox = z.infer<typeof TaskBoxSchema>;
+export type Box = z.infer<typeof BoxSchema>;
 export type DraftView = z.infer<typeof DraftViewSchema>;
 export type DraftFile = z.infer<typeof DraftFileSchema>;
 export type PictureView = z.infer<typeof PictureViewSchema>;

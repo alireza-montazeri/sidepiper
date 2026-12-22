@@ -178,7 +178,7 @@ test('a fifth conversation has to wait while four are working, and so does a sec
 
   const tooMany = await client.ask('POST', `/v1/sessions/${fifth}/messages`, { text: 'Work' });
   expect(tooMany.status).toBe(429);
-  expect(ErrorAnswerSchema.parse(tooMany.body).error).toMatch(/4 conversations.*wait.*or stop one/is);
+  expect(ErrorAnswerSchema.parse(tooMany.body).error).toMatch(/4 conversations.*other windows and on other computers count too.*wait.*or stop one/is);
   expect((await client.load(fifth)).history).toEqual([]);
 
   const [busy = ''] = working;

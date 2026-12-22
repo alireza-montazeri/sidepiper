@@ -62,7 +62,9 @@ export function sessionRoutes(sessions: Sessions): Route[] {
     if (sessions.workingCount >= MAX_WORKING_SESSIONS) {
       throw new HttpError(
         429,
-        `${MAX_WORKING_SESSIONS} conversations are already working, and the server can't do more at once. Wait until one is finished, or stop one, then send your message again.`,
+        `${MAX_WORKING_SESSIONS} conversations are already working, and the server can't do more at once. ` +
+          'Conversations in your other windows and on other computers count too. ' +
+          'Wait until one is finished, or stop one, then send your message again.',
       );
     }
   };

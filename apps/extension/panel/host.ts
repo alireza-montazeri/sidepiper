@@ -55,10 +55,12 @@ export interface PanelSnapshot {
   readonly state: PanelState | null;
   readonly chat: TabSnapshot;
   readonly code: TabSnapshot;
+  /** The message box of the Agents tab, which has no conversation of its own. */
+  readonly agents: Pick<TabSnapshot, 'draft'>;
 }
 
 const NOTHING_IN_TAB: TabSnapshot = { entries: null, announcements: [], draft: null };
-const NOTHING_YET: PanelSnapshot = { state: null, chat: NOTHING_IN_TAB, code: NOTHING_IN_TAB };
+const NOTHING_YET: PanelSnapshot = { state: null, chat: NOTHING_IN_TAB, code: NOTHING_IN_TAB, agents: { draft: null } };
 const ANNOUNCEMENTS_KEPT = 5;
 let lastAnnouncement = 0;
 
@@ -79,7 +81,12 @@ function receive({ data }: MessageEvent<unknown>): void {
   if (!message.success) return;
   if (message.data.type === 'state') {
     const { state, changes } = message.data;
-    snapshot = { state, chat: apply(snapshot.chat, changes.chat), code: apply(snapshot.code, changes.code) };
+    snapshot = {
+      state,
+      chat: apply(snapshot.chat, changes.chat),
+      code: apply(snapshot.code, changes.code),
+      agents: changes.agents.draft ? { draft: changes.agents.draft } : snapshot.agents,
+    };
   } else pictures.set(message.data.id, message.data.picture ? { status: 'shown', ...message.data.picture } : FAILED);
   for (const listener of listeners) listener();
 }

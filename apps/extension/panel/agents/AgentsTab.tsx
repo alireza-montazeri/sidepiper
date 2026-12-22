@@ -1,5 +1,6 @@
-import { useId, useState } from 'react';
-import type { AgentsView, TaskState, TaskView } from '../../src/panel/messages';
+import { useId, useRef, useState } from 'react';
+import type { AgentsView, DraftView, TaskState, TaskView } from '../../src/panel/messages';
+import { Composer } from '../chat/Composer';
 import { lastUse, UNTITLED } from '../chat/ConversationList';
 import { FolderNeeded } from '../code/FolderNeeded';
 import { tell, usePanel } from '../host';
@@ -28,6 +29,9 @@ interface News {
 
 let lastNews = 0;
 
+/** Until the extension has said otherwise. It always does with its first message. */
+const NO_DRAFT: DraftView = { key: 'new', text: '', textRevision: 0, files: [], lostFiles: [] };
+
 /** Where the keyboard goes once the Code tab shows the task. */
 export type OpenAt = 'messageBox' | 'question';
 
@@ -38,12 +42,33 @@ interface AgentsTabProps {
 
 /** Every Code conversation of this folder, and how each is doing. */
 export function AgentsTab({ onOpen }: AgentsTabProps) {
-  const { state } = usePanel();
+  const { state, agents: box } = usePanel();
+  const frame = useRef<HTMLDivElement>(null);
   if (!state) return null;
   // Tasks are Code conversations, which need the folder as much as the Code tab does.
   if (state.folder !== 'ready') return <FolderNeeded why={state.folder} />;
-  const isOutOfDate = state.connection.status === 'reconnecting' || state.connection.status === 'stopped';
-  return <Tasks agents={state.agents} isOutOfDate={isOutOfDate} onOpen={onOpen} />;
+  const { connection, agents } = state;
+  const isOutOfDate = connection.status === 'reconnecting' || connection.status === 'stopped';
+  const draft = box.draft ?? NO_DRAFT;
+  return (
+    <div className="agents-tab" ref={frame}>
+      <Tasks agents={agents} isOutOfDate={isOutOfDate} onOpen={onOpen} />
+      <div className="composer-frame">
+        <Composer
+          // A state can come before the answer to "ready", which has the kept text. The box takes that text once.
+          key={box.draft === null ? 'waiting' : draft.key}
+          mode="agents"
+          chat={{ ...agents.box, conversation: null, isStopping: false }}
+          draft={draft}
+          isConnected={connection.status === 'connected'}
+          onSend={() => {
+            // The user stays here to start the next task, also after pressing Send rather than Enter.
+            frame.current?.querySelector<HTMLElement>('.composer textarea')?.focus();
+          }}
+        />
+      </div>
+    </div>
+  );
 }
 
 interface TasksProps extends AgentsTabProps {

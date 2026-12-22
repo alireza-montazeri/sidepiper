@@ -15,7 +15,7 @@ export interface TasksInput {
  * that waits for an answer of the user. The Agents tab, its count and the number on SidePiper's icon all show what this
  * says, so they can't disagree. Doesn't use VS Code, so it can be tested alone.
  */
-export function tasksOf({ sessions, asking, stopping }: TasksInput): Omit<AgentsView, 'problem'> {
+export function tasksOf({ sessions, asking, stopping }: TasksInput): Omit<AgentsView, 'problem' | 'box'> {
   const listed = new Map((sessions ?? []).map((session) => [session.id, session]));
   const waits = new Set(asking);
   // A question can come before the server's news of its conversation, and it must never be missed.

@@ -10,6 +10,7 @@ import { Tabs } from '../../panel/tabs/Tabs';
 import type { ProjectFolder } from '../../src/workspace/toolCallControl';
 import { remove } from '../workspace/support/calls';
 import { addFiles, temporaryFolder } from '../workspace/support/project';
+import { cards, selectedTab, summary } from './support/agentsTab';
 import { reconnect } from './support/onScreen';
 import { openSidePiper } from './support/openSidePiper';
 import { startScriptedServer, type ScriptedConversation, type ScriptedServer } from './support/scriptedServer';
@@ -17,25 +18,6 @@ import { startScriptedServer, type ScriptedConversation, type ScriptedServer } f
 afterEach(cleanup);
 
 const HOUR = 60 * 60 * 1000;
-
-/** Each card, top to bottom, as a screen reader names and describes it. */
-function cards(): { readonly title: string; readonly state: string }[] {
-  const list = screen.queryByRole('list', { name: 'Tasks' });
-  if (!list) return [];
-  return within(list)
-    .queryAllByRole('article')
-    .map((card) => {
-      const titleId = card.getAttribute('aria-labelledby') ?? '';
-      const stateId = card.getAttribute('aria-describedby') ?? '';
-      return { title: document.getElementById(titleId)?.textContent ?? '', state: document.getElementById(stateId)?.textContent ?? '' };
-    });
-}
-
-/** The line at the top of the list, which describes it. */
-function summary(): string | null | undefined {
-  const list = screen.getByRole('list', { name: 'Tasks' });
-  return document.getElementById(list.getAttribute('aria-describedby') ?? '')?.textContent;
-}
 
 /** The Agents tab of a window with a folder open, connected to this server. */
 async function openAgents(server: ScriptedServer, folder?: ProjectFolder) {
@@ -294,7 +276,6 @@ async function inTabs(user: UserEvent) {
   await user.click(screen.getByRole('tab', { name: 'Agents' }));
 }
 
-const selectedTab = () => screen.getAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true')?.textContent;
 const codeTab = () => within(screen.getByRole('tabpanel', { name: /^Code/ }));
 
 test('Open on a card shows that task in the Code tab, with the keyboard in its message box', async () => {

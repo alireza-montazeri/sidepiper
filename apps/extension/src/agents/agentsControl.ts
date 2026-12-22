@@ -1,27 +1,74 @@
-import { SessionAnswerSchema, type ProjectId, type ServerEvent } from '@sidepiper/protocol';
-import type { Request } from '../connection/connection';
+import {
+  MAX_SESSION_BYTES,
+  SessionAnswerSchema,
+  SessionHistorySchema,
+  type Attachment,
+  type ProjectId,
+  type ServerEvent,
+  type SessionSummary,
+} from '@sidepiper/protocol';
+import type { ConversationKind, ConversationMemory } from '../chat/chatControl';
+import { Drafts, NEW, type Kept, type SavedDrafts } from '../chat/drafts';
+import { RefusedError } from '../connection/answers';
+import { UnansweredError, type Request } from '../connection/connection';
 import { ProblemError, type Problem } from '../connection/problems';
-import type { OpenRequests } from '../workspace/openRequests';
+import type { DraftView, SendView, TaskBox } from '../panel/messages';
+import type { OpenRequests, SentMessage } from '../workspace/openRequests';
+
+const NO_SERVER: Problem = {
+  summary: "Your message wasn't sent, because SidePiper isn't connected to a server.",
+  nextStep: 'Connect to your server, then send it again.',
+  field: null,
+};
+
+const SENT_TO_GONE: Problem = {
+  summary: "Your message wasn't sent, because the conversation for it was deleted.",
+  nextStep: 'Send it again to start the task.',
+  field: null,
+};
 
 export interface AgentsControlOptions {
   readonly project: ProjectId;
-  /** Told when the user stops a task, because Claude may then use the project no more. */
+  /** A task is a Code conversation. */
+  readonly kind: Extract<ConversationKind, { mode: 'code' }>;
+  /** Told what the user asks for, because that lets Claude use the project (D-62). */
   readonly openRequests: OpenRequests;
+  /** The unsent first message of the next task. */
+  readonly drafts: Kept<SavedDrafts>;
+  /**
+   * The conversation that the server made for a first message it hasn't accepted yet. Sending again goes there, so
+   * that no empty conversation is left behind. Kept between starts of VS Code, as the text is.
+   */
+  readonly pending: ConversationMemory;
+  /** The model chosen last, in any folder. New conversations start with it. */
+  readonly lastModel: Kept<string | null>;
+  /** What the server said last about a Code conversation of this folder. Null if it hasn't listed it. */
+  readonly find: (id: string) => SessionSummary | null;
+  /** Tells the Code tab of a conversation that started here, so that its card shows at once. */
+  readonly learn: (session: SessionSummary) => void;
+  readonly isFolderReady: () => boolean;
   /** Throws a ProblemError. */
   readonly request: <Answer>(request: Request<Answer>) => Promise<Answer>;
   /** Something that the panel shows is different now. */
   readonly onChange: () => void;
+  /** The extension changed the unsent message. */
+  readonly onDraft: () => void;
 }
 
 /** What the Agents tab does with tasks, whichever conversation the Code tab shows. Doesn't use VS Code. */
 export class AgentsControl {
   readonly #options: AgentsControlOptions;
+  readonly #drafts: Drafts;
   /** Tasks the user has stopped, until the server says they are. */
   readonly #stopping = new Set<string>();
   #problem: Problem | null = null;
+  #sending: SendView | null = null;
+  #server: string | null = null;
+  #models: readonly string[] = [];
 
   constructor(options: AgentsControlOptions) {
     this.#options = options;
+    this.#drafts = new Drafts(options.drafts);
   }
 
   get stopping(): ReadonlySet<string> {
@@ -31,6 +78,140 @@ export class AgentsControl {
   /** What went wrong last, with what to do about it. */
   get problem(): Problem | null {
     return this.#problem;
+  }
+
+  get box(): TaskBox {
+    return { send: this.#sending, models: [...this.#models], model: this.#model, unofferedModel: this.#unofferedModel };
+  }
+
+  get draft(): DraftView {
+    return this.#drafts.view(NEW);
+  }
+
+  /** The last choice, if the server still offers it. */
+  get #model(): string | null {
+    const last = this.#options.lastModel.load();
+    return last !== null && this.#models.includes(last) ? last : (this.#models[0] ?? null);
+  }
+
+  /** The last choice, if the server doesn't offer it any more. */
+  get #unofferedModel(): string | null {
+    const last = this.#options.lastModel.load();
+    return last !== null && this.#models.length > 0 && !this.#models.includes(last) ? last : null;
+  }
+
+  get #isSending(): boolean {
+    return this.#sending?.status === 'sending';
+  }
+
+  /** Call after every change of the connection. */
+  useServer(address: string | null, models: readonly string[]): void {
+    this.#models = models;
+    if (address === this.#server) return;
+    this.#server = address;
+    this.#sending = null;
+    this.#problem = null;
+    this.#stopping.clear();
+  }
+
+  /** No server is saved any more, so nothing is kept for it. */
+  forget(): void {
+    this.#options.pending.save(null);
+  }
+
+  close(): void {
+    this.#drafts.close();
+  }
+
+  /** What the panel says is typed now. */
+  type(key: string, text: string): void {
+    if (key === NEW && !this.#isSending) this.#drafts.type(NEW, text);
+  }
+
+  /** Not while a message is on its way, because what is attached then goes with it. */
+  attach(key: string, files: readonly Attachment[]): void {
+    if (key !== NEW || this.#isSending) return;
+    this.#drafts.attach(NEW, files);
+    this.#options.onDraft();
+  }
+
+  detach(key: string, id: string): void {
+    if (key !== NEW || this.#isSending) return;
+    this.#drafts.detach(NEW, id);
+    this.#options.onDraft();
+  }
+
+  /** Counts for new conversations from now on, in every tab. */
+  chooseModel(key: string, model: string): void {
+    if (key !== NEW || !this.#models.includes(model)) return;
+    this.#options.lastModel.save(model);
+    this.#options.onChange();
+  }
+
+  /**
+   * Starts a task with its first message, as the Code tab starts a conversation, without opening it. The text stays in
+   * the box until the server has accepted it.
+   */
+  async send(id: string, key: string, text: string): Promise<void> {
+    const { project, kind, openRequests, pending, request, find, onChange } = this.#options;
+    const files = this.#drafts.filesOf(NEW);
+    const server = this.#server;
+    // Without a folder the tab has no box, so nobody is waiting for an answer.
+    if (this.#isSending || key !== NEW || !this.#options.isFolderReady() || (text.trim() === '' && files.length === 0)) return;
+    this.#drafts.type(NEW, text);
+    const model = this.#model;
+    const sending: SendView = { id, status: 'sending' };
+    this.#sending = sending;
+    if (server === null) {
+      this.#fail(sending, NO_SERVER);
+      onChange();
+      return;
+    }
+    onChange();
+    const last = pending.load();
+    let conversation = last?.server === server ? last.id : null;
+    const isAgain = conversation !== null;
+    let asked: SentMessage | undefined;
+    try {
+      const known = conversation === null ? null : find(conversation);
+      // A message whose answer was lost may have arrived after all, and it must not be sent twice.
+      if (known && (known.status === 'working' || known.lastRequest !== 'none')) {
+        this.#accept(sending, known);
+        return;
+      }
+      if (conversation === null) {
+        const { session } = await request({
+          method: 'POST',
+          path: '/v1/sessions',
+          body: { project, ...kind, ...(model !== null && { model }) },
+          answer: SessionAnswerSchema,
+        });
+        conversation = session.id;
+        pending.save({ server, id: conversation });
+      }
+      // Before the message goes out, because Claude's first call can arrive before the server's answer does.
+      const sent = openRequests.begin(conversation);
+      asked = sent;
+      const { session } = await request({
+        method: 'POST',
+        path: `/v1/sessions/${conversation}/messages?project=${project}`,
+        // The model went with the new conversation. A later choice goes with the message.
+        body: { text, ...(files.length > 0 && { attachments: files }), ...(isAgain && model !== null && { model }) },
+        answer: SessionAnswerSchema,
+      }).catch((error: unknown) => {
+        if (error instanceof RefusedError) sent.refused();
+        throw error;
+      });
+      sent.arrived(session);
+      this.#accept(sending, session);
+    } catch (error) {
+      if (sending !== this.#sending) return;
+      if (error instanceof UnansweredError && conversation !== null && asked) await this.#settle(sending, conversation, asked, error);
+      else if (error instanceof RefusedError && error.status === 404) this.#fail(sending, SENT_TO_GONE, true);
+      else this.#fail(sending, problemOf(error));
+    } finally {
+      onChange();
+    }
   }
 
   async stop(id: string): Promise<void> {
@@ -68,4 +249,51 @@ export class AgentsControl {
         break;
     }
   }
+
+  /** No answer came, so the conversation says whether the message arrived. */
+  async #settle(sending: SendView, conversation: string, asked: SentMessage, unanswered: UnansweredError): Promise<void> {
+    const { project, request } = this.#options;
+    try {
+      const { session, history } = await request({
+        method: 'GET',
+        path: `/v1/sessions/${conversation}?project=${project}`,
+        answer: SessionHistorySchema,
+        maxLength: MAX_SESSION_BYTES,
+      });
+      if (sending !== this.#sending) return;
+      if (history.some(({ kind }) => kind === 'user')) {
+        asked.arrived(session);
+        this.#accept(sending, session);
+        return;
+      }
+      asked.refused();
+      this.#fail(sending, unanswered.problem);
+    } catch (error) {
+      if (sending !== this.#sending) return;
+      if (error instanceof RefusedError && error.status === 404) {
+        asked.refused();
+        this.#fail(sending, SENT_TO_GONE, true);
+      }
+      // It may still have arrived, so Claude may go on. Sending again first looks whether it did.
+      else this.#fail(sending, unanswered.problem);
+    }
+  }
+
+  #accept(sending: SendView, session: SessionSummary): void {
+    this.#sending = { id: sending.id, status: 'accepted' };
+    this.#options.pending.save(null);
+    this.#drafts.sent(NEW);
+    this.#options.learn(session);
+    this.#options.onDraft();
+  }
+
+  #fail(sending: SendView, problem: Problem, isGone = false): void {
+    if (isGone) this.#options.pending.save(null);
+    this.#sending = { id: sending.id, status: 'failed', problem };
+  }
+}
+
+function problemOf(error: unknown): Problem {
+  if (error instanceof ProblemError) return error.problem;
+  return { summary: 'Something went wrong inside SidePiper.', nextStep: 'Try again. If it keeps happening, reload the window.', field: null };
 }

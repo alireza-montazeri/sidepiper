@@ -56,6 +56,10 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
         conversation: new SavedConversation(context, 'sidepiper.lastCodeConversation'),
         drafts: savedInWorkspace(context, 'sidepiper.codeDrafts', {}),
       },
+      agents: {
+        conversation: new SavedConversation(context, 'sidepiper.agentsPending'),
+        drafts: savedInWorkspace(context, 'sidepiper.agentsDrafts', {}),
+      },
     },
     openRequests: savedInWorkspace(context, 'sidepiper.openRequests', null),
     lastModel: savedGlobally(context, 'sidepiper.lastModel', null),

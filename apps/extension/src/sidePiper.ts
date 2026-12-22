@@ -7,7 +7,7 @@ import type { Kept, SavedDrafts } from './chat/drafts';
 import { ChangesControl, type ChangesControlOptions } from './changesControl';
 import { ConnectionControl, type ServerStore } from './connectionControl';
 import type { App } from './commands/app';
-import { PanelMessageSchema, type AgentsView, type AppView, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
+import { PanelMessageSchema, type AgentsView, type Box, type AppView, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
 import type { Changes as ProjectChanges } from './workspace/changes';
 import type { SavedRequests } from './workspace/openRequests';
 import { ToolCallControl, type ToolCallControlOptions } from './workspace/toolCallControl';
@@ -28,7 +28,8 @@ export interface SidePiperOptions {
   /** What Claude changed in the project, and the originals. */
   readonly changes: ProjectChanges;
   readonly servers: ServerStore;
-  readonly kept: Readonly<Record<SessionMode, KeptByTab>>;
+  /** For the Agents tab, the conversation is the one made for a first message that the server hasn't accepted yet. */
+  readonly kept: Readonly<Record<SessionMode | 'agents', KeptByTab>>;
   /** What the user has asked for in Code in this folder, and Claude hasn't finished. */
   readonly openRequests: Kept<SavedRequests | null>;
   /** The model chosen last, in any folder. */
@@ -83,6 +84,7 @@ export class SidePiper {
   readonly #tools: ToolCallControl;
   readonly #changes: ChangesControl;
   readonly #agents: AgentsControl;
+  #isAgentsDraftChanged = false;
   #isStatePending = false;
   /** The question whose card the panel shows. */
   #seeing: string | null = null;
@@ -99,6 +101,7 @@ export class SidePiper {
       onChange: () => {
         const { serverAddress, isConnected, models } = this.#control;
         for (const { control } of this.#allTabs) control.useServer(serverAddress, isConnected, models);
+        this.#agents.useServer(serverAddress, models);
         this.#tools.useServer(serverAddress);
         options.onServerChange();
         this.#showState();
@@ -110,6 +113,7 @@ export class SidePiper {
       },
       onLeave: () => {
         for (const { control } of this.#allTabs) control.forget();
+        this.#agents.forget();
         this.#tools.leave();
       },
     });
@@ -138,18 +142,32 @@ export class SidePiper {
         this.#showState();
       },
     });
+    const code = { mode: 'code', env: { system: SYSTEMS[process.platform] ?? 'other' } } as const;
+    this.#tabs = {
+      chat: this.#newTab({ mode: 'chat' }),
+      code: this.#newTab(code),
+    };
     this.#agents = new AgentsControl({
       project: options.project.id,
+      kind: code,
       openRequests: this.#tools.requests,
+      drafts: options.kept.agents.drafts,
+      pending: options.kept.agents.conversation,
+      lastModel: options.lastModel,
+      find: (id) => this.#tabs.code.control.find(id),
+      learn: (session) => {
+        this.#tabs.code.control.learn(session);
+      },
+      isFolderReady: () => options.folder().status === 'ready',
       request: (request) => this.#control.request(request),
       onChange: () => {
         this.#showState();
       },
+      onDraft: () => {
+        this.#isAgentsDraftChanged = true;
+        this.#showState();
+      },
     });
-    this.#tabs = {
-      chat: this.#newTab({ mode: 'chat' }),
-      code: this.#newTab({ mode: 'code', env: { system: SYSTEMS[process.platform] ?? 'other' } }),
-    };
   }
 
   #newTab(kind: ConversationKind): Tab {
@@ -220,6 +238,7 @@ export class SidePiper {
     for (const timer of this.#noticed.values()) clearTimeout(timer);
     this.#control.close();
     for (const { control } of this.#allTabs) control.close();
+    this.#agents.close();
     return this.#tools.dispose();
   }
 
@@ -243,23 +262,23 @@ export class SidePiper {
         this.#control.tryAgain();
         break;
       case 'draft':
-        this.#tabs[data.mode].control.type(data.key, data.text);
+        this.#boxOf(data.mode).type(data.key, data.text);
         break;
       case 'attach':
-        this.#tabs[data.mode].control.attach(data.key, data.files);
+        this.#boxOf(data.mode).attach(data.key, data.files);
         break;
       case 'detach':
-        this.#tabs[data.mode].control.detach(data.key, data.id);
+        this.#boxOf(data.mode).detach(data.key, data.id);
         break;
       case 'loadPicture':
         void this.#tabs[data.mode].control.loadPicture(data.conversationId, data.id);
         break;
       case 'chooseModel':
-        this.#tabs[data.mode].control.chooseModel(data.key, data.model);
+        this.#boxOf(data.mode).chooseModel(data.key, data.model);
         break;
       case 'send':
         this.#changes.goOn();
-        void this.#tabs[data.mode].control.send(data.id, data.key, data.text);
+        void this.#boxOf(data.mode).send(data.id, data.key, data.text);
         break;
       case 'stop':
         void this.#tabs[data.mode].control.stop();
@@ -356,7 +375,13 @@ export class SidePiper {
       tab.changedFrom = 0;
       tab.isDraftChanged = true;
     }
+    this.#isAgentsDraftChanged = true;
     this.#post();
+  }
+
+  /** The message box that the panel means. */
+  #boxOf(box: Box): ChatControl | AgentsControl {
+    return box === 'agents' ? this.#agents : this.#tabs[box].control;
   }
 
   /** Call when another folder is open, or the user has trusted this one. */
@@ -377,13 +402,13 @@ export class SidePiper {
       chat: this.#tabs.chat.control.view,
       code: code.view,
       work: { ...this.#changes.view(conversation?.id ?? null, gone), apps: conversation ? this.#tools.commands.apps(conversation.id).map(viewOf) : [] },
-      agents: { ...this.#tasks, problem: this.#agents.problem },
+      agents: { ...this.#tasks, problem: this.#agents.problem, box: this.#agents.box },
       reveal: this.#reveal,
     };
   }
 
   /** Every task, and how each is doing. The Agents tab and the number on the icon both come from this. */
-  get #tasks(): Omit<AgentsView, 'problem'> {
+  get #tasks(): Omit<AgentsView, 'problem' | 'box'> {
     return tasksOf({ sessions: this.#tabs.code.control.sessions, asking: this.#tools.approvals.conversations, stopping: this.#agents.stopping });
   }
 
@@ -422,7 +447,9 @@ export class SidePiper {
 
   #post(): void {
     this.#checkWaiting();
-    this.#options.post({ type: 'state', state: this.#state(), changes: { chat: takeChanges(this.#tabs.chat), code: takeChanges(this.#tabs.code) } });
+    const agents = { draft: this.#isAgentsDraftChanged ? this.#agents.draft : null };
+    this.#isAgentsDraftChanged = false;
+    this.#options.post({ type: 'state', state: this.#state(), changes: { chat: takeChanges(this.#tabs.chat), code: takeChanges(this.#tabs.code), agents } });
   }
 }
 
