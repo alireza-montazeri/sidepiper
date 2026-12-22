@@ -6,7 +6,7 @@ import type { Kept, SavedDrafts } from './chat/drafts';
 import { ChangesControl, type ChangesControlOptions } from './changesControl';
 import { ConnectionControl, type ServerStore } from './connectionControl';
 import type { App } from './commands/app';
-import { PanelMessageSchema, type AppView, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
+import { PanelMessageSchema, type AgentsView, type AppView, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
 import type { Changes as ProjectChanges } from './workspace/changes';
 import type { SavedRequests } from './workspace/openRequests';
 import { ToolCallControl, type ToolCallControlOptions } from './workspace/toolCallControl';
@@ -359,19 +359,25 @@ export class SidePiper {
       chat: this.#tabs.chat.control.view,
       code: code.view,
       work: { ...this.#changes.view(conversation?.id ?? null, gone), apps: conversation ? this.#tools.commands.apps(conversation.id).map(viewOf) : [] },
-      agents: tasksOf(code.sessions),
+      agents: this.#tasks,
       reveal: this.#reveal,
     };
   }
 
+  /** Every task, and how each is doing. The Agents tab and the number on the icon both come from this. */
+  get #tasks(): AgentsView {
+    return tasksOf(this.#tabs.code.control.sessions, this.#tools.approvals.conversations);
+  }
+
   /** Keeps the number on the icon right, and has VS Code tell about a question that the panel doesn't show. */
   #checkWaiting(): void {
+    const { needsYou } = this.#tasks;
+    if (needsYou !== this.#waiting) {
+      this.#waiting = needsYou;
+      this.#options.showWaiting(needsYou);
+    }
     const approvals = this.#tools.approvals;
     const open = approvals.conversations.flatMap((conversation) => approvals.of(conversation) ?? []);
-    if (open.length !== this.#waiting) {
-      this.#waiting = open.length;
-      this.#options.showWaiting(open.length);
-    }
     for (const [id, timer] of this.#noticed) {
       if (open.some((question) => question.id === id)) continue;
       clearTimeout(timer);

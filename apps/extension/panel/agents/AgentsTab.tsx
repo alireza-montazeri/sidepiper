@@ -1,17 +1,31 @@
-import { useId } from 'react';
-import type { TaskState, TaskView } from '../../src/panel/messages';
+import { useId, useState } from 'react';
+import type { AgentsView, TaskState, TaskView } from '../../src/panel/messages';
 import { lastUse, UNTITLED } from '../chat/ConversationList';
 import { FolderNeeded } from '../code/FolderNeeded';
 import { usePanel } from '../host';
-import { DoneIcon, ErrorIcon, RunningIcon, StoppedIcon } from '../shared/icons';
+import { DoneIcon, ErrorIcon, RunningIcon, StoppedIcon, WarningIcon } from '../shared/icons';
 
 /** In words, and an icon that only repeats them. */
 const STATES: Record<TaskState, { readonly words: string; readonly Icon: () => React.JSX.Element }> = {
+  needsApproval: { words: 'Needs approval', Icon: WarningIcon },
   working: { words: 'Working', Icon: RunningIcon },
   completed: { words: 'Completed', Icon: DoneIcon },
   stopped: { words: 'Stopped', Icon: StoppedIcon },
   failed: { words: 'Failed. Open it to see what happened.', Icon: ErrorIcon },
 };
+
+/** What a screen reader says of a task that comes to be in this state. The others are the user's own doing, or no news. */
+const SAID: Partial<Record<TaskState, string>> = { needsApproval: 'needs approval.', completed: 'is completed.', failed: 'failed.' };
+
+/** Only the newest are kept, so that a reconnect that changes many tasks at once says only a little. */
+const NEWS_KEPT = 3;
+
+interface News {
+  readonly id: number;
+  readonly text: string;
+}
+
+let lastNews = 0;
 
 /** Every Code conversation of this folder, and how each is doing. */
 export function AgentsTab() {
@@ -19,14 +33,24 @@ export function AgentsTab() {
   if (!state) return null;
   // Tasks are Code conversations, which need the folder as much as the Code tab does.
   if (state.folder !== 'ready') return <FolderNeeded why={state.folder} />;
-  const { tasks, isListed, working } = state.agents;
+  const isOutOfDate = state.connection.status === 'reconnecting' || state.connection.status === 'stopped';
+  return <Tasks agents={state.agents} isOutOfDate={isOutOfDate} />;
+}
+
+function Tasks({ agents, isOutOfDate }: { readonly agents: AgentsView; readonly isOutOfDate: boolean }) {
+  const { tasks, isListed, needsYou, working } = agents;
+  const summaryId = useId();
+  const news = useNews(agents);
   return (
     <div className="agents">
-      <p className="tasks-summary" role="status" aria-label="Tasks">
-        {summaryOf(working)}
+      {/* Not read out by itself: each change would repeat it. The news below says what changed. */}
+      <p id={summaryId} className="tasks-summary">
+        {summaryOf(needsYou, working)}
       </p>
+      {/* The status above the tabs says what to do about the connection. */}
+      {isOutOfDate && <p className="tasks-note">SidePiper can't reach the server now, so this may be out of date.</p>}
       {tasks.length > 0 ? (
-        <ul className="tasks" aria-label="Tasks">
+        <ul className="tasks" aria-label="Tasks" aria-describedby={summaryId}>
           {tasks.map((task) => (
             <Task key={task.id} task={task} />
           ))}
@@ -40,11 +64,46 @@ export function AgentsTab() {
         <p className="loading">Loading the tasks…</p>
       )}
       <p className="tasks-note">Tasks pause while this computer is off or VS Code is closed, and go on when you open this folder again.</p>
+      <div className="visually-hidden" role="log" aria-label="Task news">
+        {news.map(({ id, text }) => (
+          <p key={id}>{text}</p>
+        ))}
+      </div>
     </div>
   );
 }
 
-function summaryOf(working: number): string {
+/** Each task that has come to need the user, to be completed or to fail since the tab opened, once. */
+function useNews({ tasks, isListed }: AgentsView): readonly News[] {
+  const [heard, setHeard] = useState<{ readonly tasks: readonly TaskView[]; readonly isListed: boolean; readonly news: readonly News[] }>({
+    tasks,
+    isListed,
+    news: [],
+  });
+  if (heard.tasks !== tasks) {
+    // What is there when the tab opens, or when the server first lists its conversations, is old.
+    const added = heard.isListed && isListed ? newsOf(heard.tasks, tasks) : [];
+    setHeard({ tasks, isListed, news: added.length === 0 ? heard.news : [...heard.news, ...added].slice(-NEWS_KEPT) });
+  }
+  return heard.news;
+}
+
+function newsOf(before: readonly TaskView[], now: readonly TaskView[]): News[] {
+  const was = new Map(before.map(({ id, state }) => [id, state]));
+  return now.flatMap(({ id, title, state }) => {
+    const said = SAID[state];
+    if (said === undefined || was.get(id) === state) return [];
+    lastNews += 1;
+    return [{ id: lastNews, text: `"${title === '' ? UNTITLED : title}" ${said}` }];
+  });
+}
+
+function summaryOf(needsYou: number, working: number): string {
+  if (needsYou > 0) {
+    const waits = needsYou === 1 ? '1 task needs you.' : `${String(needsYou)} tasks need you.`;
+    if (working === 0) return waits;
+    return `${waits} ${String(working)} ${working === 1 ? 'is' : 'are'} working.`;
+  }
   const busy = working === 0 ? 'and no task is working.' : working === 1 ? '1 task is working.' : `${String(working)} tasks are working.`;
   return working === 0 ? `Nothing needs you, ${busy}` : `Nothing needs you. ${busy}`;
 }
@@ -62,7 +121,7 @@ function Task({ task: { title, state, updated } }: { readonly task: TaskView }) 
           <Icon />
           {words}
         </p>
-        <time dateTime={new Date(updated).toISOString()}>{lastUse(updated)}</time>
+        {updated > 0 && <time dateTime={new Date(updated).toISOString()}>{lastUse(updated)}</time>}
       </article>
     </li>
   );

@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
 import './support/fakeVsCode';
+import { randomUUID } from 'node:crypto';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
-import { until } from '../../../../test/support/clock';
+import { controlClock, settle, until } from '../../../../test/support/clock';
 import { AgentsTab } from '../../panel/agents/AgentsTab';
 import type { ProjectFolder } from '../../src/workspace/toolCallControl';
-import { temporaryFolder } from '../workspace/support/project';
+import { remove } from '../workspace/support/calls';
+import { addFiles, temporaryFolder } from '../workspace/support/project';
+import { reconnect } from './support/onScreen';
 import { openSidePiper } from './support/openSidePiper';
-import { startScriptedServer, type ScriptedServer } from './support/scriptedServer';
+import { startScriptedServer, type ScriptedConversation, type ScriptedServer } from './support/scriptedServer';
 
 afterEach(cleanup);
 
@@ -25,6 +28,12 @@ function cards(): { readonly title: string; readonly state: string }[] {
       const stateId = card.getAttribute('aria-describedby') ?? '';
       return { title: document.getElementById(titleId)?.textContent ?? '', state: document.getElementById(stateId)?.textContent ?? '' };
     });
+}
+
+/** The line at the top of the list, which describes it. */
+function summary(): string | null | undefined {
+  const list = screen.getByRole('list', { name: 'Tasks' });
+  return document.getElementById(list.getAttribute('aria-describedby') ?? '')?.textContent;
 }
 
 /** The Agents tab of a window with a folder open, connected to this server. */
@@ -59,6 +68,7 @@ test('each Code conversation of this folder is a card, newest first, with its ti
     .getAllByRole('article')
     .map((card) => card.querySelector('time')?.getAttribute('dateTime'));
   expect(times).toEqual([4, 3, 2, 1].map((created) => new Date(now - created * HOUR).toISOString()));
+  expect(news(), 'what the tab shows when it opens is not news').toEqual([]);
 });
 
 const PAUSE = /^Tasks pause while this computer is off or VS Code is closed, and go on when you open this folder again\.$/;
@@ -69,13 +79,13 @@ test('the line at the top counts what is working, the tab says when tasks pause,
   server.conversation([{ kind: 'user', text: 'Plan the menu' }], { mode: 'code', created: 2, status: 'working' });
   await openAgents(server);
 
-  expect(screen.getByRole('status', { name: 'Tasks' }).textContent).toBe('Nothing needs you. 2 tasks are working.');
+  expect(summary()).toBe('Nothing needs you. 2 tasks are working.');
   expect(screen.getByText(PAUSE)).toBeDefined();
 
   first.end('failed');
 
   await until(() => cards()[1]?.state === 'Failed. Open it to see what happened.');
-  expect(screen.getByRole('status', { name: 'Tasks' }).textContent).toBe('Nothing needs you. 1 task is working.');
+  expect(summary()).toBe('Nothing needs you. 1 task is working.');
   expect(screen.getByText(PAUSE)).toBeDefined();
 });
 
@@ -126,3 +136,151 @@ test('without tasks, the tab says what a task is and how to start one', async ()
   expect(screen.getByText(/^A task is a conversation in the Code tab.*Start one there/)).toBeDefined();
   expect(screen.getByText(PAUSE)).toBeDefined();
 });
+
+/** Two tasks that Claude works on, in a folder with old.txt, which Claude may only delete after a yes. */
+async function twoWorking() {
+  const folder = await temporaryFolder();
+  await addFiles(folder, { 'old.txt': 'one', 'other.txt': 'two' });
+  const server = await startScriptedServer();
+  const footer = server.conversation([{ kind: 'user', text: 'Fix the footer' }], { mode: 'code', created: 1, updated: 10, status: 'working' });
+  const menu = server.conversation([{ kind: 'user', text: 'Plan the menu' }], { mode: 'code', created: 2, updated: 10, status: 'working' });
+  const running = await openSidePiper(server, { folder: { status: 'ready', path: folder }, asked: [footer.id, menu.id] });
+  render(<AgentsTab />);
+  await until(() => cards().length === 2);
+  /** Claude asks to delete a file. Returns the call. */
+  const ask = (conversation: ScriptedConversation, path = 'old.txt') => {
+    const call = remove(conversation.id, path);
+    server.push(call);
+    return call;
+  };
+  return { server, running, footer, menu, ask };
+}
+
+test('a task that waits for an answer says so, and the line at the top and the number on the icon count it', async () => {
+  const { server, running, footer, ask } = await twoWorking();
+
+  const { sessionId, callId } = ask(footer);
+
+  await until(() => cards()[1]?.state === 'Needs approval');
+  expect(cards()[0]?.state).toBe('Working');
+  expect(summary()).toBe('1 task needs you. 1 is working.');
+  expect(running.waiting).toBe(1);
+
+  server.push({ type: 'tool_cancel', sessionId, callId });
+
+  await until(() => cards()[1]?.state === 'Working');
+  expect(summary()).toBe('Nothing needs you. 2 tasks are working.');
+  expect(running.waiting).toBe(0);
+});
+
+test('a question in a task whose first message is still on its way shows at once as the first card, also after the server lists conversations without it', async () => {
+  const { server, running, ask } = await twoWorking();
+  running.sidePiper.receive({ type: 'send', mode: 'code', id: randomUUID(), key: 'new', text: 'Add a footer' });
+  const start = await server.next('POST', '/v1/sessions');
+  const added = server.conversation([], { mode: 'code', created: 3, updated: 10 });
+  start.answer(200, { session: added.summary });
+  await server.next('POST', `/v1/sessions/${added.id}/messages`);
+
+  server.waitingCalls = [ask(added)];
+
+  await until(() => cards()[0]?.state === 'Needs approval');
+  expect(cards()).toEqual([
+    { title: 'Untitled conversation', state: 'Needs approval' },
+    { title: 'Plan the menu', state: 'Working' },
+    { title: 'Fix the footer', state: 'Working' },
+  ]);
+  expect(summary()).toBe('1 task needs you. 2 are working.');
+  expect(running.waiting).toBe(1);
+
+  // The list was made just before the conversation was.
+  server.conversations.delete(added.id);
+  server.dropStreams();
+  await until(() => server.streams === 0);
+  await until(() => server.streams === 1);
+  await settle();
+
+  expect(cards()[0]).toEqual({ title: 'Untitled conversation', state: 'Needs approval' });
+  expect(screen.getAllByRole('article')[0]?.querySelector('time'), 'the server has not said when').toBeNull();
+  expect(summary()).toBe('1 task needs you. 2 are working.');
+  expect(running.waiting).toBe(1);
+});
+
+/** What a screen reader was told about tasks, oldest first. */
+function news(): string[] {
+  return within(screen.getByRole('log', { name: 'Task news' }))
+    .queryAllByRole('paragraph')
+    .map((said) => said.textContent);
+}
+
+test('a screen reader hears once of each task that comes to need you, completes or fails, and of nothing else', async () => {
+  const { server, footer, menu, ask } = await twoWorking();
+  const heard: string[] = [];
+  /** Waits for the next thing said, and keeps it. */
+  const hear = async () => {
+    const before = news().at(-1);
+    await until(() => news().at(-1) !== before);
+    heard.push(...news().slice(-1));
+  };
+  await settle();
+  expect(news(), 'nothing when the tab opens').toEqual([]);
+
+  const first = ask(footer);
+  await hear();
+  menu.add({ kind: 'step', tool: 'read_file', target: 'index.html', status: 'running' });
+  menu.write('Thinking');
+  server.push({ type: 'tool_cancel', sessionId: first.sessionId, callId: first.callId });
+  await until(() => cards()[1]?.state === 'Working');
+  menu.end('completed');
+  await hear();
+  const second = ask(footer);
+  await hear();
+  server.push({ type: 'tool_cancel', sessionId: second.sessionId, callId: second.callId });
+  footer.end('failed');
+  await hear();
+  menu.miss(() => {
+    menu.end('completed');
+  });
+  server.push({ type: 'session', sessionId: menu.id, rev: menu.rev, session: menu.summary });
+  await settle();
+
+  expect(heard).toEqual([
+    '"Fix the footer" needs approval.',
+    '"Plan the menu" is completed.',
+    '"Fix the footer" needs approval.',
+    '"Fix the footer" failed.',
+  ]);
+  expect(news(), 'nothing more, and nothing twice').toEqual(heard.slice(-3));
+});
+
+test('a task deleted while it waits for an answer goes, and nothing counts it any more', async () => {
+  const { running, footer, ask } = await twoWorking();
+  ask(footer);
+  await until(() => running.waiting === 1);
+
+  footer.delete();
+
+  await until(() => cards().length === 1);
+  expect(cards()).toEqual([{ title: 'Plan the menu', state: 'Working' }]);
+  expect(summary()).toBe('Nothing needs you. 1 task is working.');
+  expect(running.waiting).toBe(0);
+});
+
+test('while the connection is lost, the cards keep their last state and the tab says it may be out of date', async () => {
+  controlClock();
+  const { server, footer, ask } = await twoWorking();
+  ask(footer);
+  await until(() => cards()[1]?.state === 'Needs approval');
+  expect(screen.queryByText(OUT_OF_DATE)).toBeNull();
+
+  server.dropStreams();
+
+  await until(() => screen.queryByText(OUT_OF_DATE) !== null);
+  expect(cards()).toEqual([
+    { title: 'Plan the menu', state: 'Working' },
+    { title: 'Fix the footer', state: 'Needs approval' },
+  ]);
+  await reconnect(server);
+  await until(() => screen.queryByText(OUT_OF_DATE) === null);
+});
+
+const OUT_OF_DATE = /^SidePiper can't reach the server now, so this may be out of date\.$/;

@@ -201,16 +201,19 @@ const WorkSchema = z.object({
   asking: z.array(z.string()),
 });
 
-/** How a task is doing. Stopped is the user's own doing, so it is neither Completed nor Failed. */
-const TaskStateSchema = z.enum(['working', 'completed', 'stopped', 'failed']);
+/**
+ * How a task is doing. A question that waits wins over every other state. Stopped is the user's own doing, so it is
+ * neither Completed nor Failed.
+ */
+const TaskStateSchema = z.enum(['needsApproval', 'working', 'completed', 'stopped', 'failed']);
 
 /** A Code conversation of this folder in which something was sent, as the Agents tab shows it. */
 const TaskViewSchema = z.object({
   id: z.string(),
-  /** Empty if there is nothing to take one from. */
+  /** Empty if there is nothing to take one from, or the server hasn't said yet. */
   title: z.string(),
   state: TaskStateSchema,
-  /** Milliseconds since 1970: when it last did something. */
+  /** Milliseconds since 1970: when it last did something. 0 if the server hasn't said yet. */
   updated: z.int(),
 });
 
@@ -220,6 +223,8 @@ const AgentsViewSchema = z.object({
   tasks: z.array(TaskViewSchema),
   /** False until the server has said which conversations there are. */
   isListed: z.boolean(),
+  /** How many tasks wait for an answer of the user. The number on SidePiper's icon is the same. */
+  needsYou: z.int(),
   /** How many tasks Claude is working on. */
   working: z.int(),
 });
