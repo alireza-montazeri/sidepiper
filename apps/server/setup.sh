@@ -84,6 +84,12 @@ check_system() {
 # The account that SidePiper is installed for. Empty if it isn't installed.
 installed_for() { sed -n 's/^User=//p' "$UNIT" 2> /dev/null || true; }
 
+# The keys in a file of SSH keys that open an account without limits. Rented servers often give root a line that only tells
+# whoever uses the key to sign in as somebody else. In a new account it would do the same, and VS Code would not get in.
+open_keys() { # <file>
+  grep -E '^(ssh-|ecdsa-|sk-)' -- "$1" 2> /dev/null
+}
+
 home_of() { getent passwd "$1" | cut -d: -f6; }
 
 # A server that has just started is often still installing updates, so both steps wait for their turn. Only the second one
@@ -121,15 +127,15 @@ make_account() {
   say
   ask_for_name
   # Of whoever is signed in now. Also for an account that is there already, because this may have been cut off before.
-  keys=$(home_of "${SUDO_USER:-root}")/.ssh/authorized_keys
+  keys=$(open_keys "$(home_of "${SUDO_USER:-root}")/.ssh/authorized_keys") || true
 
   say
   if getent passwd "$name" > /dev/null; then
     say "The account $name is there already, so SidePiper will use it."
-    if [ -s "$keys" ] && ! as_account "$name" 'test -s .ssh/authorized_keys'; then gets_keys=yes; fi
+    if [ -n "$keys" ] && ! as_account "$name" 'test -s .ssh/authorized_keys'; then gets_keys=yes; fi
   else
     say "This makes the account $name."
-    if [ -s "$keys" ]; then gets_keys=yes; fi
+    if [ -n "$keys" ]; then gets_keys=yes; fi
   fi
   say "With its password, $name can get administrator rights through sudo."
   command -v sudo > /dev/null || say 'The program sudo is missing, so it is installed from the packages of your system.'
@@ -138,7 +144,10 @@ make_account() {
 
   getent passwd "$name" > /dev/null || useradd --create-home --shell /bin/bash -- "$name" ||
     fail "Could not make the account $name. The reason is above. To try another name: bash setup.sh"
-  if [ $gets_keys = yes ]; then as_account "$name" 'umask 077 && mkdir -p .ssh && cat > .ssh/authorized_keys' < "$keys"; fi
+  # Permissions too, because the folder can be there already: some systems give one to every new account.
+  if [ $gets_keys = yes ]; then
+    as_account "$name" 'umask 077 && mkdir -p .ssh && chmod 700 .ssh && cat > .ssh/authorized_keys && chmod 600 .ssh/authorized_keys' <<< "$keys"
+  fi
   command -v sudo > /dev/null || install_packages sudo
   if ! id -nG "$name" | tr ' ' '\n' | grep -qx sudo; then usermod -aG sudo "$name"; fi
   if ! has_password "$name"; then
@@ -325,7 +334,7 @@ say_address() {
     say
     say "In VS Code, enter $(id -un)@$address$port in SidePiper. If you reach this server under another name or address, use that one instead of $address."
   fi
-  if [ -s ~/.ssh/authorized_keys ]; then
+  if open_keys ~/.ssh/authorized_keys > /dev/null; then
     say 'This account has an SSH key already. With that key on the computer with VS Code, there is nothing else to set up.'
   else
     say "This account has no SSH key yet. What to do on the computer with VS Code: $GUIDE#5-sign-in-with-an-ssh-key"

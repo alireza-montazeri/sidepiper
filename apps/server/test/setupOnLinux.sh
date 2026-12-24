@@ -4,7 +4,7 @@
 #   bash apps/server/test/setupOnLinux.sh apps/server/sidepiper-server-<version>.tar.gz
 #
 # It needs systemd and sudo without a password. It removes Node.js and the SSH server of this system, makes the account
-# "casey", and leaves all of that behind. Node.js and the system's packages come from the internet, as they do for a user.
+# "casey", replaces root's SSH keys, and leaves all of that behind. Node.js and the system's packages come from the internet, as they do for a user.
 # The release of SidePiper, Claude Code and its installer are stand-ins.
 set -uo pipefail
 
@@ -23,7 +23,6 @@ refuse() {
 [ -f /etc/sidepiper-throwaway ] || refuse 'this system is not marked as one that may be thrown away. If it really is one: sudo touch /etc/sidepiper-throwaway'
 [ "$(id -u)" != 0 ] && sudo -n true 2> /dev/null || refuse 'run this without sudo, from an account that can use sudo without a password.'
 for place in /opt/sidepiper /etc/systemd/system/sidepiper.service "/home/$NAME"; do [ ! -e "$place" ] || refuse "$place is there already."; done
-! sudo test -s /root/.ssh/authorized_keys || refuse 'root has SSH keys here.'
 
 # --- Helpers ---
 
@@ -104,6 +103,8 @@ cp "$SETUP" "$WORK/setup.sh"
 : > "$WORK/fetched" && chmod 666 "$WORK/fetched"
 cat > "$WORK/claude" << 'CLAUDE'
 #!/bin/sh
+# SidePiper's server leaves out the settings of whoever is signed in.
+[ "$1" != --setting-sources ] || shift 2
 case "$*" in
   --version) echo '2.1.351 (Claude Code)' ;;
   'auth status')
@@ -133,9 +134,12 @@ sudo rm -rf /usr/local/bin/{node,npm,npx,corepack} /usr/local/lib/node_modules /
 # One by one, because a name that the system doesn't know stops the whole command.
 for package in openssh-server nodejs; do sudo env DEBIAN_FRONTEND=noninteractive apt-get purge -y "$package" > /dev/null 2>&1; done
 check 'this server has no Node.js, Claude Code or SSH server' not env PATH=$SERVER_PATH sh -c 'command -v node || command -v claude || command -v sshd'
-# The key that whoever rented the server signs in with.
-ssh-keygen -q -t ed25519 -N '' -f "$WORK/key"
-sudo install -d -m 700 /root/.ssh && sudo install -m 600 "$WORK/key.pub" /root/.ssh/authorized_keys
+# The key that whoever rented the server signs in with, after one that many rented servers give root, which opens nothing.
+for key in key sent-away; do ssh-keygen -q -t ed25519 -N '' -f "$WORK/$key"; done
+{ printf 'no-port-forwarding,command="echo Please sign in as another user" ' && cat "$WORK/sent-away.pub" "$WORK/key.pub"; } > "$WORK/keys"
+# Some systems give every new account a folder for keys, which others can look into.
+sudo install -d -m 755 /etc/skel/.ssh
+sudo install -d -m 700 /root/.ssh && sudo install -m 600 "$WORK/keys" /root/.ssh/authorized_keys
 
 # --- Where it refuses, and what a "no" does ---
 
@@ -195,7 +199,9 @@ check '... but not without its password' not as_casey sudo -k -n true
 check '... and has Node.js 24' sh -c "sudo --login --user=$NAME -- node --version | grep '^v24\.'"
 check '... which belongs to root' [ "$(stat -c %U /usr/local/bin/node)" = root ]
 check '... and Claude Code, which nobody else has' [ "$(sudo stat -c %U /home/$NAME/.local/bin/claude) $(sudo ls -d /root/.local/bin/claude 2> /dev/null)" = "$NAME " ]
-check 'only that account can open its SSH folder' [ "$(sudo stat -c '%U %a' /home/$NAME/.ssh /home/$NAME/.ssh/authorized_keys | xargs)" = "$NAME 700 $NAME 600" ]
+printf '%s\n' "$NAME 700 .ssh" "$NAME 600 .ssh/authorized_keys" > "$WORK/private"
+check 'only that account can open its SSH folder' sudo sh -c "cd /home/$NAME && stat -c '%U %a %n' .ssh .ssh/authorized_keys | diff $WORK/private -"
+check '... and only the key that opens root without limits is in it' [ "$(sudo cat /home/$NAME/.ssh/authorized_keys)" = "$(cat "$WORK/key.pub")" ]
 with_ssh() { ssh -i "$WORK/key" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $NAME@127.0.0.1 "$@"; }
 [ "$(with_ssh cat .sidepiper/access-key 2> "$WORK/output" | tr -d '\n' | wc -c)" = 43 ]
 result $? 'with the key from before, SSH leads to the new account and its access key, as VS Code needs it'
