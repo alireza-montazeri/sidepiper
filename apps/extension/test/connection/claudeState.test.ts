@@ -6,7 +6,7 @@ import { controlClock, settle, until } from '../../../../test/support/clock';
 import { createFakeClaude } from '../../../../test/fake-claude/createFakeClaude';
 import { startTestServer, temporaryFolder } from '../../../server/test/support/testServer';
 import { connectTo } from './support/connectTo';
-import { HEALTHY, sayHello, startOddServer, withEvents } from './support/oddServer';
+import { HEALTHY, HELLO, sayHello, startOddServer, withEvents } from './support/oddServer';
 
 const SECOND = 1000;
 const HOUR = 60 * 60 * SECOND;
@@ -14,10 +14,13 @@ const HOUR = 60 * 60 * SECOND;
 /** Less than the 40 seconds of silence after which the connection counts as lost. */
 const STEP = 35 * SECOND;
 
+/** Every step can hold back what the server sent in it, so two of them have to stay under those 40 seconds. */
+const SHORT_STEP = 15 * SECOND;
+
 /** Moves the clock on in steps, so that the server's keep-alives arrive in between, as they would. */
 async function wait(ms: number): Promise<void> {
-  for (let left = ms; left > 0; left -= STEP) {
-    await vi.advanceTimersByTimeAsync(Math.min(left, STEP));
+  for (let left = ms; left > 0; left -= SHORT_STEP) {
+    await vi.advanceTimersByTimeAsync(Math.min(left, SHORT_STEP));
     await settle();
   }
 }
@@ -38,8 +41,8 @@ test('a sign-in that changes while connected shows by the hourly check, and the 
 
   expect(claudes.at(-1)).toEqual({ state: 'signedIn', version: '2.1.351', billing: 'subscription' });
   expect(states).toEqual([{ status: 'connecting' }, { status: 'connected' }]);
-  // An hour in steps takes a few seconds of real time.
-}, 30_000);
+  // An hour in steps takes a while in real time.
+}, 90_000);
 
 test('a reply that fails because Claude is signed out makes the connection ask again at once', async () => {
   controlClock();
@@ -102,17 +105,17 @@ async function startHeldServer() {
   const drop = () => {
     for (const stream of streams.splice(0)) stream.destroy();
   };
-  /** Keeps the open streams alive while the clock moves. */
+  /** Keeps the open streams alive while the clock moves. With an event, so that a test can tell when it has arrived. */
   const keepAlive = () => {
-    for (const stream of streams) stream.write(': keep-alive\n\n');
+    for (const stream of streams) stream.write(`: keep-alive\n\n${HELLO}`);
   };
   return { server, held, state, checks, drop, keepAlive };
 }
 
 /** Moves the clock on in steps, with keep-alives in between, as the server would send them. */
-async function waitWith(keepAlive: () => void, ms: number): Promise<void> {
+async function waitWith(keepAlive: () => void | Promise<void>, ms: number): Promise<void> {
   for (let left = ms; left > 0; left -= STEP) {
-    keepAlive();
+    await keepAlive();
     await vi.advanceTimersByTimeAsync(Math.min(left, STEP));
     await settle();
   }
@@ -163,26 +166,36 @@ test('an answer to a check that began before the connection dropped never replac
 test('a failed check is tried again after a minute, not hourly, and the hourly checks follow once it works', async () => {
   controlClock();
   const { server, state, checks, keepAlive } = await startHeldServer();
-  const { connection, claudes, reached } = connectTo({ address: server.url });
+  const { connection, claudes, events, heard, states, reached } = connectTo({ address: server.url });
+  /** The clock never moves before the keep-alive is there, or a slow computer would lose the connection. */
+  const stay = (ms: number) =>
+    waitWith(async () => {
+      const { length } = events;
+      keepAlive();
+      await heard(length + 1);
+    }, ms);
   await reached('connected');
   state.claude = { state: 'somethingNew' };
   await connection.checkClaude();
   expect(claudes.at(-1)).toEqual({ state: 'unchecked' });
   const before = checks();
 
-  await waitWith(keepAlive, 55 * SECOND);
+  await stay(55 * SECOND);
   expect(checks(), 'not before about a minute').toBe(before);
-  await waitWith(keepAlive, 10 * SECOND);
-  await until(() => checks() === before + 1);
-  await waitWith(keepAlive, 65 * SECOND);
-  await until(() => checks() === before + 2);
+  // Each time only a little over a minute, and then the answer, so that no check runs into its own time limit.
+  await stay(7 * SECOND);
+  await until(() => claudes.length === 3);
+  await stay(62 * SECOND);
+  await until(() => claudes.length === 4);
+  expect(checks()).toBe(before + 2);
   state.claude = HEALTHY.claude;
-  await waitWith(keepAlive, 65 * SECOND);
+  await stay(62 * SECOND);
   await until(() => claudes.at(-1)?.state === 'signedIn');
 
   const working = checks();
-  await waitWith(keepAlive, 5 * 60 * SECOND);
+  await stay(5 * 60 * SECOND);
   expect(checks(), 'then only every hour').toBe(working);
+  expect(states).toEqual([{ status: 'connecting' }, { status: 'connected' }]);
 }, 30_000);
 
 test.each(['the connection is lost for good', 'the extension closes'])('a failed check is not tried again once %s', async (how) => {

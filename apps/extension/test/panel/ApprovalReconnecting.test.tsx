@@ -46,7 +46,10 @@ test('while SidePiper reconnects, the card stays but can\'t be answered, not eve
   expect(await timesRun(folder)).toBe(0);
   expect(card()?.textContent).toContain('You can answer once SidePiper is connected again.');
 
-  while (server.streams === 0) await vi.advanceTimersByTimeAsync(500);
+  while (server.streams === 0) {
+    await vi.advanceTimersByTimeAsync(500);
+    await settle();
+  }
   await until(() => allow().getAttribute('aria-disabled') === 'false');
   fireEvent.click(allow(), { detail: 1 });
   const result = await server.next('POST', '/v1/tool-results');

@@ -46,7 +46,10 @@ test.each(['noFolder', 'notLocal', 'restricted'] as const)('with the folder "%s"
   render(<Conversation mode="chat" />);
   await until(() => messageBox() !== null);
 
-  await user.keyboard('Hello{Enter}');
+  await user.keyboard('Hello');
+  // Once it is connected.
+  await until(() => screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled') === 'false');
+  await user.keyboard('{Enter}');
 
   const started = await server.next('POST', '/v1/sessions');
   expect(started.body).toEqual({ project: 'project-one', mode: 'chat', model: 'haiku' });

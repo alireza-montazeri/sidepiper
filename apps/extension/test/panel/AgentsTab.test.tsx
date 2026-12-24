@@ -198,10 +198,11 @@ test('a question in a task whose first message is still on its way shows at once
   server.dropStreams();
   await until(() => server.streams === 0);
   await until(() => server.streams === 1);
+  // With the new list, because this server has not said when.
+  await until(() => screen.getAllByRole('article')[0]?.querySelector('time') === null);
   await settle();
 
   expect(cards()[0]).toEqual({ title: 'Untitled conversation', state: 'Needs approval' });
-  expect(screen.getAllByRole('article')[0]?.querySelector('time'), 'the server has not said when').toBeNull();
   expect(summary()).toBe('1 task needs you. 2 are working.');
   expect(running.waiting).toBe(1);
 });

@@ -194,10 +194,10 @@ test('the list shows each file, what became of it, and how many lines, and opens
     "photo.pngDeleted, isn't text",
   ]);
 
-  await user.click(button(/^index\.html/));
-  await user.click(button(/^new\/page\.html/));
-  await user.click(button(/^photo\.png/));
-  await until(() => running.views.length === 3);
+  for (const [index, file] of [/^index\.html/, /^new\/page\.html/, /^photo\.png/].entries()) {
+    await user.click(button(file));
+    await until(() => running.views.length === index + 1);
+  }
   expect(running.views).toEqual([
     { path: 'index.html', before: Buffer.from('a\nb\nc\n'), after: { root: folder }, isText: true },
     { path: 'new/page.html', before: null, after: { root: folder }, isText: true },

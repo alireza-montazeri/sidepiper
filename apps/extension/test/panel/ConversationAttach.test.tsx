@@ -128,7 +128,8 @@ test('a file that usually holds passwords is attached with a warning, which stay
   await until(() => attached().length === 3);
   expect(warning(), 'also when the panel is drawn again').toMatch(/^\.env and id_rsa/);
   await user.type(messageBox(), 'What is wrong here?');
-  expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled'), 'the user may mean it').toBe('false');
+  // The user may mean it.
+  await until(() => screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled') === 'false');
 
   await user.click(screen.getByRole('button', { name: 'Remove .env' }));
   await user.click(screen.getByRole('button', { name: 'Remove id_rsa' }));

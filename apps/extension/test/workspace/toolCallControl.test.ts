@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import type { ServerEvent, ToolCallEvent, ToolResult } from '@sidepiper/protocol';
-import { expect, test, vi } from 'vitest';
-import { controlClock, settle, until } from '../../../../test/support/clock';
+import { expect, test } from 'vitest';
+import { controlClock, passTime, settle, until } from '../../../../test/support/clock';
 import { memoryInUse } from '../../../../test/support/memory';
 import type { ProjectFolder } from '../../src/workspace/toolCallControl';
 import type { HeldRequest } from '../panel/support/scriptedServer';
@@ -247,11 +247,11 @@ async function sendResult() {
     server,
     result,
     ofThisCall: { sessionId: conversation, callId: call.callId },
-    /** Longer than the longest wait before another try, and shorter than the silence that ends a connection. */
+    /** Longer than the longest wait before another try, and shorter than the silence that ends a connection. Over once there is one. */
     waitLong: async () => {
+      const { length } = server.asked;
       await settle();
-      await vi.advanceTimersByTimeAsync(35_000);
-      await settle();
+      await passTime(35_000, () => server.asked.length > length);
     },
   };
 }

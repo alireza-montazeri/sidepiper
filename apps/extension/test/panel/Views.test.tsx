@@ -92,7 +92,8 @@ test('the connection view says when a task waits for an answer, until it has one
   const task = server.conversation([{ kind: 'user', text: 'Tidy up' }], { mode: 'code', status: 'working' });
   const running = await openSidePiper(server, { folder: { status: 'ready', path: folder }, asked: [task.id] });
   render(<ConnectionPanel />);
-  await until(() => button('Open chat') !== null);
+  // The buttons are there sooner, and what this server sends before that is lost.
+  await until(() => screen.queryByText('Connected') !== null);
   expect(screen.queryByText(/needs you/)).toBeNull();
 
   const call = remove(task.id, 'old.txt');
