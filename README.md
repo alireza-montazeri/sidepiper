@@ -1,39 +1,84 @@
 # SidePiper
 
-A VS Code side panel for chatting with Claude and letting it work on your project, through your own server. Unofficial: not made or endorsed by Anthropic.
+Chat with Claude in VS Code and let it work on your project, through a server of your own.
 
-**In progress.** So far the side panel connects to your server with SSH, remembers its address, and reconnects by itself. In the Chat tab you can talk with Claude: replies appear as they are written, drawn as Markdown, and you can stop one or start a new conversation. Earlier conversations of the folder can be opened again or deleted, and the model and how hard Claude thinks are chosen for each message. You can attach pictures and text files with the Attach button, by pasting, or by dropping them while holding Shift. The last conversation opens again when VS Code starts.
+**Unofficial.** SidePiper is not made, endorsed or supported by Anthropic.
 
-In the Code tab, Claude can also work on the folder open in VS Code: list its files, read them, search them, and create, change and delete them. You see a line for each step. Changes apply at once, and a list shows every file Claude changed, with VS Code's before-and-after view, Keep all and Undo all. SidePiper asks before Claude deletes a file or changes one that can make something run, and with Manual accept, beside the message box, before every change. Files that usually hold passwords or keys are off limits. Claude can also run commands and start apps, such as a web server, in that folder. Each one asks first and shows exactly what will run. In Auto mode, also beside the message box, nothing asks: Claude Code's own safety check looks at each step instead and stops what looks risky, though it can miss something. You turn it on for one conversation at a time, and it goes off when VS Code closes. An app keeps running, with its address and an Open button, until you stop it, delete its conversation or close VS Code. Undo doesn't cover what a command did. The folder has to be on your computer, and VS Code has to trust it.
+![SidePiper on the right side of VS Code: Claude changed a file and asks before it starts an app](_docs/images/code-tab.png)
 
-The Agents tab shows every Code conversation of the folder as a task, with its state: Needs approval, Working, Completed, Stopped or Failed. A number on the SidePiper icon counts the tasks that wait for you. You can start a task from the tab and go on with something else while Claude works, stop one, or open it in the Code tab. A question is answered there, through Review, where the whole of it shows. When two tasks changed the same file, Undo names the other one and says whether its changes are lost or stay.
+Claude Code runs on your server, with your own sign-in. The extension connects to it with SSH and does the work on your computer: Claude asks to read or change a file, or to run a command, and SidePiper does it in the folder that is open in VS Code. Your project is never copied to the server as files.
 
-A dropped connection, a computer waking from sleep, a restart of VS Code or of the server never makes a change or a command happen twice. SidePiper notes each one on your computer before it happens. A command that a restart cut off is not run again, and Claude is told that its result is unknown. A question can't be answered while SidePiper reconnects, and goes if Claude no longer waits for it. A reply that a server restart cut off says so, and you send your message again.
+## What it does
 
-When something goes wrong, SidePiper says in plain words what happened, who has to act (you, whoever set up the server, or nobody because it passes by itself) and what to do next. That covers a failed reply, such as a usage limit with the time it resets, and Claude Code's own words are under Details. A notice says when Claude on the server isn't installed or signed in, a week before its sign-in ends, and once when it is billed through an API key. While Claude tries to reach Anthropic again, the conversation says which try it is. A command that needs Node.js or Python, which your computer doesn't have, says which to install. Every problem has **Copy details for support**, also a command, which copies a short report without your key, the server's address, your folder or anything that was said.
+- **Chat:** talk with Claude. Attach pictures and text files.
+- **Code:** Claude lists, reads, searches, creates, changes and deletes files in your folder, runs commands and starts apps. Every changed file is listed, with VS Code's before-and-after view, Keep and Undo.
+- **Agents:** run several tasks at once, and see which one waits for you.
+- **You decide what asks first.** Commands ask first and show exactly what will run. Changes to files apply at once and can be undone, or ask each time with Manual accept. In Auto mode nothing asks: Claude Code's own safety check stops what looks risky. It can miss something, and you turn it on for one conversation at a time.
+- **Models and effort** are chosen for each message.
+- **Interruptions are safe.** A dropped connection or a restart never makes a change or a command happen twice.
 
-## Build it
+Files that usually hold passwords or keys are off limits, except to a command that you allow. Undo doesn't cover what a command did.
 
-You need Node.js 24 and VS Code 1.106 or newer.
+## Before you start
+
+You need:
+
+- **VS Code 1.106 or newer** on your computer, and SSH, which Windows, macOS and Linux already have
+- **A Linux server of your own** with a 64-bit system, systemd and 4 GB of memory. A small computer at home will do, and on Windows also WSL
+- **Your own Claude account or API key,** signed in to Claude Code on that server
+
+**About Claude plans:** SidePiper starts the official Claude Code, unchanged, and never sees your sign-in. Anthropic's [terms](https://code.claude.com/docs/en/legal-and-compliance) let you sign in to Claude Code with your own plan. They also tell developers of products built on Claude to use API keys, and don't say which of the two counts for a free panel like this one. Anthropic hasn't confirmed that a plan is fine here, so an API key is the safe choice. Never share a sign-in: everyone needs their own.
+
+## Install it
+
+Both files are on the [Releases page](https://github.com/alireza-montazeri/sidepiper/releases/latest).
+
+1. **The server:** follow the [guide to the server](apps/server/install/GUIDE.md). It goes from a fresh Linux to a working connection, step by step, and takes `sidepiper-server-0.1.0.tar.gz`.
+2. **The extension:** download `sidepiper-0.1.0.vsix`. In VS Code, open Extensions, then the `...` menu, then **Install from VSIX**, and choose the file.
+3. **Connect:** open SidePiper in the bar on the left and enter the same as after `ssh`, such as `alex@203.0.113.10`. Chat, Code and Agents are on the right, in a tab named SidePiper. If you don't see it, press **Open chat**.
+
+SidePiper isn't in the Marketplace, so VS Code doesn't update it by itself. For a new version, download both files again.
+
+### Check what you downloaded
+
+`SHA256SUMS`, beside the files, finds a damaged download. To see also that GitHub built a file from the code in this repository, use the [GitHub command line](https://cli.github.com):
+
+```
+gh attestation verify sidepiper-0.1.0.vsix --repo alireza-montazeri/sidepiper
+```
+
+## How well is it tested?
+
+This is a first version. It was used and tested by hand on Windows 11, with a server on Ubuntu 26.04 in WSL. The automatic tests also run on macOS and Linux, but nobody has used the extension there yet, or with a server far away. [What has been tested](_docs/DESIGN.md#11-what-has-been-tested) says it in detail.
+
+Something doesn't work? In SidePiper, press **Copy details for support** and put the text in a [new issue](https://github.com/alireza-montazeri/sidepiper/issues). It holds no key, address, folder or conversation.
+
+## Privacy and security
+
+SidePiper collects nothing, and its extension talks to your server only. What Claude reads goes from your server to Anthropic. [Privacy](PRIVACY.md) says what is kept and where. Found a security problem? Please [report it privately](SECURITY.md).
+
+## Build it yourself
+
+You need Node.js 24.
 
 | Command | Does |
 |---|---|
 | `npm ci` | Installs the exact packages in the lockfile |
 | `npm run check` | Type check and lint |
-| `npm test` | All tests |
+| `npm test` | All tests. No network and no Claude needed |
 | `npm run build` | Builds the server and the extension |
-| `npm run package` | Builds both, then makes the installable `.vsix` and the package for the server |
+| `npm run package` | Builds both, then makes `apps/extension/sidepiper-<version>.vsix` and `apps/server/sidepiper-server-<version>.tar.gz` |
 
-`npm run package` leaves two files:
-
-- **Extension:** `apps/extension/sidepiper-<version>.vsix`. In VS Code, open Extensions, then the `...` menu, then **Install from VSIX**.
-- **Server:** `apps/server/sidepiper-server-<version>.tar.gz`, with an installer for Linux. The [owner's guide](apps/server/install/GUIDE.md) goes from a fresh server to a connection from VS Code, step by step.
-
-To try both on one computer, run `node apps/server/dist/sidepiper-server.mjs`. This one file needs no others. `--show-key` prints the access key, and `--help` lists the options. Then open SidePiper in VS Code's activity bar, on the left, and enter `localhost:8765` and the access key. A server elsewhere needs neither: enter the same as after `ssh`, such as `alex@203.0.113.10`. Chat, Code and Agents are on the right, as a tab named SidePiper beside other chats. If you don't see it, press **Open chat** on the left.
+To try both on one computer, with Claude Code installed and signed in there, run `node apps/server/dist/sidepiper-server.mjs`. `--show-key` prints the access key, and `--help` lists the options. Then enter `localhost:8765` and the access key in SidePiper.
 
 ## Documents
 
-- [The owner's guide to the server](apps/server/install/GUIDE.md)
+- [Guide to the server](apps/server/install/GUIDE.md)
+- [What changed in each version](CHANGELOG.md)
 - [Design and decisions](_docs/DESIGN.md)
 - [Tasks for version 0.1](_docs/v0.1/TASKS.md)
 - [Rules for changing the code](CLAUDE.md)
+
+## Licence
+
+[MIT](LICENSE), © 2026 Alireza Montazeri. Claude and Claude Code are trademarks of Anthropic, PBC.
