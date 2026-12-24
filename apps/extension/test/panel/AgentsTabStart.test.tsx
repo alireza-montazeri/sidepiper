@@ -108,6 +108,7 @@ test('Auto mode counts for one new task: its checked commands run without a ques
   await user.selectOptions(accept(), 'autoMode');
   await until(() => accept().value === 'autoMode');
   expect(running.asked).toHaveLength(1);
+  expect(running.asked[0]?.detail).toMatch(/for the next task only.*open it and choose something else/s);
   await user.click(messageBox());
 
   await start('Tidy up');
