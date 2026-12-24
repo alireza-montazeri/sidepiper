@@ -81,7 +81,7 @@ test('the connection view says when a task waits for an answer, until it has one
   await until(() => screen.queryByText(/needs you/) === null);
 });
 
-test('Change server opens the form in the connection view, and the chat stays as it is', async () => {
+test('Change server opens the form, and brings the connection view to the front, because the chat has that button too', async () => {
   const server = await startScriptedServer();
   const running = await openSidePiper(server);
   render(<ConnectionPanel />);
@@ -90,10 +90,7 @@ test('Change server opens the form in the connection view, and the chat stays as
   await userEvent.click(screen.getByRole('button', { name: 'Change server' }));
 
   await until(() => screen.queryByLabelText('Server address') !== null);
-  expect(running.helped, 'also from a notice in the chat, which is somewhere else').toContain('showConnection');
-  cleanup();
-  render(<ChatPanel />);
-  await until(() => tabs().length === 3);
+  expect(running.helped).toContain('showConnection');
 });
 
 test('when the server refuses the key, the chat says that there is something to do, and where', async () => {

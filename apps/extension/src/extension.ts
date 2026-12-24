@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeView } from './changeView';
+import type { ExtensionMessage } from './panel/messages';
 import { PanelView } from './panel/panelView';
 import { openProject } from './project';
 import { askBeforeEveryChange, hasUnsavedChanges, onProjectFolderChange, projectFolder } from './projectFolder';
@@ -13,7 +14,7 @@ import { Changes } from './workspace/changes';
 import { HandledCalls } from './workspace/handledCalls';
 
 /** What the connection view is told of the conversations, which it doesn't show. */
-const NO_CHANGES = { chat: { entries: null, draft: null }, code: { entries: null, draft: null }, agents: { draft: null } };
+const NO_CHANGES = { chat: { entries: null, draft: null }, code: { entries: null, draft: null }, agents: { draft: null } } satisfies Extract<ExtensionMessage, { type: 'state' }>['changes'];
 
 /** VS Code makes a command that shows it for every view. */
 const SHOW_CHAT = 'sidepiper.panel.focus';

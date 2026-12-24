@@ -6,6 +6,7 @@ import { FolderNeeded } from '../code/FolderNeeded';
 import { tell, usePanel } from '../host';
 import { DoneIcon, ErrorIcon, RunningIcon, StoppedIcon, WarningIcon } from '../shared/icons';
 import { ProblemText } from '../shared/ProblemText';
+import { waitingTasks } from '../shared/waitingTasks';
 import { splitFirstSentence } from '../../src/text/sentences';
 import { visible } from '../../src/text/visible';
 
@@ -151,10 +152,6 @@ function newsOf(before: readonly TaskView[], now: readonly TaskView[]): News[] {
 /** The server's words, so a character that shows as nothing, or turns the text around, shows and is read as a code. */
 function nameOf(title: string): string {
   return title === '' ? UNTITLED : visible(title);
-}
-
-export function waitingTasks(needsYou: number): string {
-  return needsYou === 1 ? '1 task needs you.' : `${String(needsYou)} tasks need you.`;
 }
 
 function summaryOf(needsYou: number, working: number): string {
