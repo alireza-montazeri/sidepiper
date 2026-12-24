@@ -50,6 +50,8 @@ export interface ScriptedServer {
   readonly asked: HeldRequest[];
   /** What health says of Claude from now on. */
   claude: unknown;
+  /** Whether health offers Auto mode from now on. Undefined is a server from before Task 22. */
+  autoMode: boolean | undefined;
   /** How many times health was asked so far. */
   readonly healthChecks: number;
   /** Every access key that came with a request so far, each once. */
@@ -61,12 +63,15 @@ export async function startScriptedServer({
   models = HEALTHY.models,
   otherModels,
   efforts,
+  autoMode,
   version = HEALTHY.version,
   key = SOME_KEY,
 }: {
   readonly models?: readonly string[];
   readonly otherModels?: readonly string[];
   readonly efforts?: readonly string[];
+  /** Missing, as from a server from before Task 22. */
+  readonly autoMode?: boolean;
   readonly version?: string;
   readonly key?: string;
 } = {}): Promise<ScriptedServer> {
@@ -87,7 +92,7 @@ export async function startScriptedServer({
     const address = new URL(request.url ?? '/', 'http://server');
     if (address.pathname === '/v1/health') {
       healthChecks += 1;
-      response.writeHead(200).end(JSON.stringify({ ...HEALTHY, version, models, otherModels, efforts, claude: server.claude }));
+      response.writeHead(200).end(JSON.stringify({ ...HEALTHY, version, models, otherModels, efforts, autoMode: server.autoMode, claude: server.claude }));
     } else if (address.pathname === '/v1/events') {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       streams.add(response);
@@ -108,6 +113,7 @@ export async function startScriptedServer({
       return new Set(requests.flatMap(({ headers }) => (headers.authorization === undefined ? [] : [headers.authorization.replace(/^Bearer /, '')])));
     },
     claude: HEALTHY.claude satisfies ClaudeStatus,
+    autoMode,
     get healthChecks() {
       return healthChecks;
     },
@@ -172,7 +178,7 @@ async function hold(request: IncomingMessage, response: ServerResponse, address:
 
 /** A conversation as the server keeps it. Each change goes out as an event with the next revision number. */
 export class ScriptedConversation {
-  readonly id = randomUUID();
+  readonly id: string;
   summary: SessionSummary;
   history: HistoryItem[];
   partial = '';
@@ -182,6 +188,7 @@ export class ScriptedConversation {
 
   constructor(server: ScriptedServer, history: readonly HistoryItem[], details: Partial<SessionSummary>) {
     this.#server = server;
+    this.id = details.id ?? randomUUID();
     this.history = [...history];
     const title = history.find((item) => item.kind === 'user')?.text ?? '';
     const lastRequest = history.length > 0 ? 'completed' : 'none';

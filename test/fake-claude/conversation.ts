@@ -27,6 +27,9 @@ const INTERRUPTED_CALL = '[Request interrupted by user for tool use]';
 const CUT_OFF_CALL =
   "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]";
 
+/** The start of what Claude Code told Claude on 24 December 2026 about a call that its check stopped. */
+const STOPPED_BY_CHECK = 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: [No rule named] No rule or reason came with this block.';
+
 /** How many times Claude Code 2.1.351 tried again before it gave up, and how long it waited before the first. */
 const MAX_RETRIES = 10;
 const FIRST_RETRY_DELAY_MS = 500;
@@ -214,7 +217,7 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
     const tools = scenario.tools ?? [...builtIn, ...(await toolServers).flatMap((server) => server.tools)];
     isReady = true;
     const apiKeySource = scenario.keySourceIsNull === true ? null : KEY_SOURCES[scenario.signIn];
-    print({ type: 'system', subtype: 'init', session_id: id, apiKeySource, tools, mcp_servers: [], model: valueOf('--model'), slash_commands: [], skills: [] });
+    print({ type: 'system', subtype: 'init', session_id: id, apiKeySource, tools, mcp_servers: [], model: valueOf('--model'), permissionMode: modeOf(scenario), slash_commands: [], skills: [] });
     print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
     // With a picture, the real program took "/clear" for a command again. Which part it looks at isn't known, so here any does.
     const commands = (hasPicture ? texts : texts.slice(-1)).map((text) => /^\/(clear|compact|cost|init|model)\b/.exec(text)?.[0]);
@@ -396,7 +399,7 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
     const results: ToolResult[] = [];
     for (let next = 0; next < uses.length; next = results.length) {
       const end = uses.findIndex((use, index) => index > next && !(onlyReads(use) && onlyReads(uses[index - 1] ?? use)));
-      results.push(...(await Promise.all(uses.slice(next, end === -1 ? undefined : end).map((use) => callTool(servers, use)))));
+      results.push(...(await Promise.all(uses.slice(next, end === -1 ? undefined : end).map((use) => callTool(servers, use, use.useId)))));
     }
     for (const [index, { tool, args, useId }] of uses.entries()) {
       const result = results[index] ?? { text: '', isError: true };
@@ -414,13 +417,19 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
   }
 
   /** What Claude Code 2.1.351 says for a tool it doesn't have, or one it may not use without asking. */
-  async function callTool(servers: readonly ToolServer[], { tool, args }: ToolCall): Promise<ToolResult> {
+  async function callTool(servers: readonly ToolServer[], { tool, args }: ToolCall, useId: string): Promise<ToolResult> {
     const server = serverOf(servers, tool);
     const name = `mcp__${server?.name ?? 'sidepiper'}__${tool}`;
     if (!server) return { text: `Error: No such tool available: ${name}`, isError: true };
     const allowed = valueOf('--allowedTools')?.split(',') ?? [];
     if (!allowed.includes(name) && !allowed.includes(`mcp__${server.name}`)) {
-      return { text: `Claude requested permissions to use ${name}, but you haven't granted it yet.`, isError: true };
+      const scenario = readScenario(folder);
+      const isAutoMode = modeOf(scenario) === 'auto' && scenario.noAutoMode === undefined;
+      if (!isAutoMode || (scenario.checkStops !== undefined && JSON.stringify(args).includes(scenario.checkStops))) {
+        const text = isAutoMode ? STOPPED_BY_CHECK : `Claude requested permissions to use ${name}, but you haven't granted it yet.`;
+        print({ type: 'system', subtype: 'permission_denied', tool_name: name, tool_use_id: useId, ...(isAutoMode && { decision_reason_type: 'classifier' }), message: text, session_id: id });
+        return { text, isError: true };
+      }
     }
     const open: OpenCall = { server, controller: new AbortController() };
     openCalls.add(open);
@@ -435,6 +444,10 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
     } finally {
       openCalls.delete(open);
     }
+  }
+
+  function modeOf({ noAutoMode }: Scenario): string {
+    return valueOf('--permission-mode') === 'auto' && noAutoMode !== 'says' ? 'auto' : 'default';
   }
 
   function cancel({ server, controller, requestId }: OpenCall): void {

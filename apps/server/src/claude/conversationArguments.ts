@@ -1,4 +1,4 @@
-import { TOOL_NAMES, TOOL_SERVER, type ComputerSystem, type ProjectEnvironment, type SessionMode } from '@sidepiper/protocol';
+import { TOOL_NAMES, TOOL_SERVER, TOOLS, type ComputerSystem, type ProjectEnvironment, type SessionMode, type ToolName } from '@sidepiper/protocol';
 import { WITHOUT_SETTINGS } from './claudeProgram';
 import { DEFAULT_EFFORT, type Choice } from './models';
 
@@ -12,6 +12,11 @@ const CHAT_TOOLS = ['WebSearch'];
 
 /** SidePiper's own tools, which Claude gets in Code mode too. */
 const PROJECT_TOOLS = TOOL_NAMES.map((name) => ({ name, reportedAs: `mcp__${TOOL_SERVER}__${name}` }));
+
+/** SidePiper's own name of a tool that Claude Code reports. Undefined for any other tool. */
+export function projectTool(reported: string): ToolName | undefined {
+  return PROJECT_TOOLS.find(({ reportedAs }) => reportedAs === reported)?.name;
+}
 
 /**
  * How the tools that Claude Code reports differ from the ones it should have. Web search may be missing, because not
@@ -41,18 +46,33 @@ const SHELLS: Record<ComputerSystem, string> = {
   other: 'Commands run in /bin/sh. A program in the project folder only runs by its path, such as ./build.sh.',
 };
 
+/** Who looks at what Claude wants to do, and what Claude has to do about it. */
+const WHO_DECIDES = {
+  user: {
+    commands: 'The user sees each command exactly as you write it and decides whether it runs, so before you ask, say in plain words what it does and why.',
+    refusals: "Some changes and every command ask the user first. If the user says no, that is final: don't try it again or another way. Ask what they would prefer.",
+  },
+  check: {
+    commands:
+      'The user turned on Auto mode, so your changes and commands go ahead without anybody seeing them first. Do only what the user asked for, stay in the project folder, and prefer steps that can be undone. Before a command, say in plain words what it does and why.',
+    refusals:
+      "A safety check looks at each change and command, and can stop it. Then don't try it again or another way. Tell the user what was stopped and why, and that they can choose Auto accept below the message box to decide about it themselves. SidePiper may still ask the user about something. If they say no, that is final too.",
+  },
+} as const;
+
 /** Claude Code tells Claude that its own folder on the server is the user's work, and describes the server. Both are wrong here. */
-function codeInstructions({ system }: ProjectEnvironment): string {
+function codeInstructions({ system }: ProjectEnvironment, isAutoMode: boolean): string {
+  const { commands, refusals } = WHO_DECIDES[isAutoMode ? 'check' : 'user'];
   return `You are the assistant inside SidePiper, a side panel in the user's VS Code. This is the Code tab, about the project that is open there.
 You run on a server, but the project is on the user's own computer, which runs ${SYSTEM_NAMES[system]}. The working folder and the system you are told about belong to the server. That folder is not the project.
 You can only reach the project with the tools ${TOOL_NAMES.join(', ')}. Paths are relative to the project folder, with "/" between folders.
 You can read, create, change and delete files. For a small change use edit_file, not write_file. The user sees every change and can undo it.
 You can run commands in the project folder with run_command, and start something that keeps running, such as a web server, with start_app. ${SHELLS[system]}
-The user sees each command exactly as you write it and decides whether it runs, so before you ask, say in plain words what it does and why. A command has to be one line: join steps with &&, or write a script file and run that.
+${commands} A command has to be one line: join steps with &&, or write a script file and run that.
 Nobody can answer a command that asks a question, so use options that don't ask, such as --yes. Let apps listen on this computer only, on localhost or 127.0.0.1, not on the whole network.
 check_url loads a page of an app you started and gives you its text, without pictures, styles or scripts. Undo doesn't cover what a command did, so be careful with commands that delete or change files.
 If a program such as node, npm or python isn't installed, don't try to install it yourself. Tell the user what to install and where to get it, and that VS Code has to be closed completely and opened again afterwards.
-Some changes and every command ask the user first. If the user says no, that is final: don't try it again or another way. Ask what they would prefer.
+${refusals}
 If the project has a CLAUDE.md file at the top, read it first: it says how the project wants to be worked on.
 Files that usually hold passwords or keys are off limits. Don't try to get around that.
 The user may not be a programmer, so explain things in plain language.`;
@@ -80,7 +100,17 @@ export function toolServerConfig(url: string, token: string): object {
  * the owner's files, the Claude sign-in included. This rule and the first setting below each stop that alone, in case an
  * update breaks the other. The rule has to be one: "--disallowedTools Read" doesn't cover files named in a message.
  */
-const NO_FILES = JSON.stringify({ permissions: { deny: ['Read'] } });
+const NO_FILES = { permissions: { deny: ['Read'] } };
+
+/** For Claude Code's check, which otherwise takes its own folder on the server for the project. Its own rules stay as they are. */
+const AUTO_MODE = {
+  autoMode: {
+    environment: [
+      '$defaults',
+      `The tools whose names start with mcp__${TOOL_SERVER}__ don't work on this server. They work on the user's own computer, in the project folder that is open in their VS Code. Paths are relative to that folder. run_command and start_app run there with all the rights of the user, outside any sandbox, and next to their personal files.`,
+    ],
+  },
+};
 
 export const CONVERSATION_ENVIRONMENT = {
   CLAUDE_CODE_DISABLE_ATTACHMENTS: '1',
@@ -107,7 +137,13 @@ export interface ConversationStart extends Choice {
   /** Whether Claude Code has a conversation with this ID. Saying it wrong either way makes it refuse to start. */
   readonly isKnown: boolean;
   /** Only in Code mode: the file that names the tool server, and what Claude is told about the user's computer. */
-  readonly code?: { readonly configFile: string; readonly env: ProjectEnvironment };
+  readonly code?: { readonly configFile: string; readonly env: ProjectEnvironment; /** Claude Code's own check decides, instead of the user. */ readonly isAutoMode: boolean };
+}
+
+/** Claude Code's check doesn't look at a tool that a rule allows. In Auto mode that is right only for those that change nothing. */
+function allowedBeforehand(isAutoMode: boolean): string[] {
+  if (!isAutoMode) return [`mcp__${TOOL_SERVER}`];
+  return PROJECT_TOOLS.filter(({ name }) => TOOLS[name].onlyReads).map(({ reportedAs }) => reportedAs);
 }
 
 /** How to start Claude for one conversation. It stays open, takes one message per line, and reports what it does as JSON. */
@@ -123,15 +159,16 @@ export function conversationArguments({ id, model, effort, isKnown, code }: Conv
     ...['--tools', CHAT_TOOLS.join(',')],
     // Asking first is not possible here, so without this every search would be refused. Tools of the user's computer ask
     // there, next to what they do.
-    ...['--allowedTools', [...CHAT_TOOLS, ...(code ? [`mcp__${TOOL_SERVER}`] : [])].join(',')],
+    ...['--allowedTools', [...CHAT_TOOLS, ...(code ? allowedBeforehand(code.isAutoMode) : [])].join(',')],
+    ...(code?.isAutoMode ? ['--permission-mode', 'auto'] : []),
     '--strict-mcp-config',
     ...(code ? ['--mcp-config', code.configFile] : []),
-    ...['--settings', NO_FILES],
+    ...['--settings', JSON.stringify(code?.isAutoMode ? { ...NO_FILES, ...AUTO_MODE } : NO_FILES)],
     // The second lock on commands. Alone it isn't enough: Claude would never see a message that looks like one.
     '--disable-slash-commands',
     ...['--model', model],
     ...(effort === DEFAULT_EFFORT ? [] : ['--effort', effort]),
-    ...['--append-system-prompt', code ? codeInstructions(code.env) : CHAT_INSTRUCTIONS],
+    ...['--append-system-prompt', code ? codeInstructions(code.env, code.isAutoMode) : CHAT_INSTRUCTIONS],
     ...[isKnown ? '--resume' : '--session-id', id],
   ];
 }

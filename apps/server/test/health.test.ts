@@ -28,6 +28,7 @@ test('health names the server, its versions, the models, the efforts and the sta
     models: ['sonnet', 'opus', 'haiku'],
     otherModels: ['fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5', 'claude-sonnet-5', 'claude-opus-4-8'],
     efforts: ['default', 'low', 'medium', 'high', 'xhigh', 'max'],
+    autoMode: true,
     claude: { state: 'signedIn', version: '2.1.351', billing: 'subscription' },
   });
 });

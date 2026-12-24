@@ -24,11 +24,16 @@ const LABELS = { send: 'Send', sending: 'Sending…', stop: 'Stop', stopping: 'S
 /** What a message box needs to know of its conversation. The Agents tab's box always starts a new one. */
 export type ComposerChat = Pick<ChatView, 'conversation' | 'send' | 'isStopping' | 'choice'>;
 
+interface AcceptChoice {
+  readonly chosen: Accept;
+  readonly offersAutoMode: boolean;
+}
+
 interface ComposerProps {
   readonly mode: Box;
   readonly chat: ComposerChat;
   /** Null where Claude can't change files. */
-  readonly accept: Accept | null;
+  readonly accept: AcceptChoice | null;
   /** Of the open conversation. Give the Composer its key, so that another conversation gets a Composer of its own. */
   readonly draft: DraftView;
   readonly isConnected: boolean;
@@ -178,7 +183,7 @@ export function Composer({ mode, chat, accept, draft, isConnected, onSend }: Com
         <div className="composer-choices">
           <ModelPicker mode={mode} choice={chat.choice} draftKey={draft.key} isSending={isSending} />
           <EffortPicker mode={mode} choice={chat.choice} draftKey={draft.key} isSending={isSending} />
-          {accept !== null && <AcceptPicker accept={accept} />}
+          {accept !== null && mode !== 'chat' && <AcceptPicker mode={mode} draftKey={draft.key} accept={accept} />}
         </div>
         <label className="attach-button" aria-disabled={isSending || isPreparing}>
           <input
@@ -299,21 +304,33 @@ function ModelPicker({ mode, choice: { models, otherModels, takesNames, model },
 const ACCEPTS: Record<Accept, string> = {
   manual: 'Manual accept: every change and command asks first',
   auto: 'Auto accept: changes apply at once, risky ones and commands ask first',
+  autoMode: 'Auto mode: nothing asks, Claude checks each step for risks',
 };
 
-/** Applies at once, in every conversation, so also while a message is on its way. */
-function AcceptPicker({ accept }: { readonly accept: Accept }) {
+interface AcceptPickerProps {
+  readonly mode: Exclude<Box, 'chat'>;
+  readonly draftKey: string;
+  readonly accept: AcceptChoice;
+}
+
+/** Can be used at any time, also while a message is on its way, because the next step may be one the user wants to see. */
+function AcceptPicker({ mode, draftKey, accept: { chosen, offersAutoMode } }: AcceptPickerProps) {
+  const offered: readonly Accept[] = offersAutoMode ? ['manual', 'auto', 'autoMode'] : ['manual', 'auto'];
   return (
     <select
       aria-label="Accept changes"
-      value={accept}
+      value={chosen}
       onChange={(event) => {
-        // The list goes back to what counts until VS Code has saved the choice.
-        tell({ type: 'chooseAccept', accept: event.target.value === 'manual' ? 'manual' : 'auto' });
+        const accept = offered.find((one) => one === event.target.value);
+        // The list goes back to what counts until VS Code has saved the choice, or the user has said yes to Auto mode.
+        if (accept) tell({ type: 'chooseAccept', mode, key: draftKey, accept });
       }}
     >
-      <option value="manual">{ACCEPTS.manual}</option>
-      <option value="auto">{ACCEPTS.auto}</option>
+      {offered.map((one) => (
+        <option key={one} value={one}>
+          {ACCEPTS[one]}
+        </option>
+      ))}
     </select>
   );
 }

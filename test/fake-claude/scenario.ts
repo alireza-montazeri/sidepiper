@@ -33,6 +33,13 @@ export interface Scenario {
   readonly refusesPictures?: boolean;
   /** Models that Anthropic refuses for this account. Claude Code then says so as an error, and knows the message. */
   readonly refusedModels?: readonly string[];
+  /** In Auto mode, its check stops every call whose arguments hold this text. The check of the real program is a model. */
+  readonly checkStops?: string;
+  /**
+   * Asked for Auto mode, it doesn't have it. says: it starts in another mode, as its documentation has it. hides: it says that
+   * the mode is on and then refuses each call, as Claude Code 2.1.351 did with Haiku 4.5 on 24 December 2026.
+   */
+  readonly noAutoMode?: 'says' | 'hides';
   /** One of the two things that keep Claude from reading a file named in a message, switched off. */
   readonly brokenFileBlock?: 'setting' | 'rule';
   /**

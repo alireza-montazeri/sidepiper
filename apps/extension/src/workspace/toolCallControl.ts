@@ -5,6 +5,7 @@ import { Commands } from '../commands/commands';
 import { RefusedError, StrangerError } from '../connection/answers';
 import type { Request } from '../connection/connection';
 import { Approvals } from './approvals';
+import { AutoMode } from './autoMode';
 import type { Changes } from './changes';
 import type { HandledCall, HandledCalls } from './handledCalls';
 import { OpenRequests, type SavedRequests } from './openRequests';
@@ -189,6 +190,8 @@ export class ToolCallControl {
   readonly requests: OpenRequests;
   /** What the user has to decide. */
   readonly approvals: Approvals;
+  /** Where the user lets Claude Code's own check decide instead. */
+  readonly autoMode = new AutoMode();
   readonly #options: ToolCallControlOptions;
 
   /** What runs in this window, and what the user allowed. */
@@ -259,6 +262,7 @@ export class ToolCallControl {
         this.#forget(event.callId, true);
         break;
       case 'session_deleted':
+        this.autoMode.turn(event.sessionId, false);
         // Stopping is always safe, so whoever deleted it, its apps end.
         void this.#commands.endConversation(event.sessionId);
         break;
@@ -275,12 +279,14 @@ export class ToolCallControl {
 
   /** Stops whatever is being done, every command and app included, and forgets what the user allowed. Settles once all has ended. */
   close(): Promise<void> {
+    this.autoMode.clear();
     for (const id of [...this.#undelivered.keys(), ...this.#delivered]) this.#forget(id);
     return this.#commands.stopAll();
   }
 
   /** The same, as VS Code closes. Nothing starts afterwards. */
   dispose(): Promise<void> {
+    this.autoMode.clear();
     for (const id of [...this.#undelivered.keys(), ...this.#delivered]) this.#forget(id);
     return this.#commands.close();
   }
@@ -379,7 +385,7 @@ export class ToolCallControl {
       changes,
       seen: this.#seen,
       commands: this.#commands,
-      approve: (question, stop) => this.#withoutPlace(() => this.approvals.ask(question, stop)),
+      approve: (question, stop) => (this.#isChecked(call) ? Promise.resolve(true) : this.#withoutPlace(() => this.approvals.ask(question, stop))),
       onAct: () => this.#options.handledCalls.begin({ id: call.callId, server, conversation: call.sessionId, tool: call.tool }),
       onMade: (outcome) => this.#options.handledCalls.end(server, call.callId, outcome),
       whyNot: () => {
@@ -392,6 +398,15 @@ export class ToolCallControl {
     const outcome = await tools.run(call, signal);
     if (outcome.outcome) onChange();
     return outcome;
+  }
+
+  /**
+   * Whether Claude Code's own check stands in for the user's yes. The server alone can't decide that, because it may have
+   * been taken over, and the user's choice alone doesn't mean that the check was on when Claude started. Asked for each
+   * question, so that turning it off counts at once.
+   */
+  #isChecked({ sessionId, checked }: ToolCallEvent): boolean {
+    return checked === true && this.autoMode.isOn(sessionId);
   }
 
   /**

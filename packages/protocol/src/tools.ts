@@ -161,19 +161,19 @@ export const TOOLS: Readonly<Record<ToolName, Tool>> = {
     onlyReads: false,
   },
   delete_file: {
-    description: "Delete one file from the user's project. The user is always asked first.",
+    description: "Delete one file from the user's project. The user is asked first, unless they turned on Auto mode.",
     args: DeleteFileSchema,
     onlyReads: false,
   },
   run_command: {
     description:
-      "Run a command in the project folder on the user's computer, and wait until it has finished. The user sees the exact command and is asked first. Returns how it ended and the end of what it printed. Nobody can answer a question it asks, so use options that don't ask. For something that keeps running, such as a web server, use start_app instead.",
+      "Run a command in the project folder on the user's computer, and wait until it has finished. The user sees the exact command and is asked first, unless they turned on Auto mode. Returns how it ended and the end of what it printed. Nobody can answer a question it asks, so use options that don't ask. For something that keeps running, such as a web server, use start_app instead.",
     args: RunCommandSchema,
     onlyReads: false,
   },
   start_app: {
     description:
-      "Start something that keeps running in the project folder on the user's computer, such as a web server for the project. The user sees the exact command and is asked first. Returns the app's ID, its address once it listens, and what it printed so far. It keeps running after your answer, until you or the user stop it.",
+      "Start something that keeps running in the project folder on the user's computer, such as a web server for the project. The user sees the exact command and is asked first, unless they turned on Auto mode. Returns the app's ID, its address once it listens, and what it printed so far. It keeps running after your answer, until you or the user stop it.",
     args: StartAppSchema,
     onlyReads: false,
   },

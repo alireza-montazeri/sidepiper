@@ -165,7 +165,7 @@ function Shown({ mode, state: { [mode]: chat, connection, work, accept }, entrie
         {/* Focusable, so that the keyboard can scroll it. */}
         <div className="entries" role="region" aria-label="Conversation" tabIndex={0} ref={scroller} onScroll={onScroll}>
           {!conversation ? (
-            <Welcome mode={mode} accept={accept} />
+            <Welcome mode={mode} accept={accept.code} />
           ) : items ? (
             <>
               {from > 0 && (
@@ -231,7 +231,7 @@ function Shown({ mode, state: { [mode]: chat, connection, work, accept }, entrie
           mode={mode}
           chat={chat}
           // In Chat, Claude has no files to change.
-          accept={mode === 'code' ? accept : null}
+          accept={mode === 'code' ? { chosen: accept.code, offersAutoMode: accept.offersAutoMode } : null}
           draft={draft ?? NO_DRAFT}
           isConnected={connection.status === 'connected'}
           onSend={follow}
@@ -339,6 +339,8 @@ const WELCOMES: Record<SessionMode, { readonly title: string; readonly text: str
 const ACCEPT_MEANS: Record<Accept, string> = {
   manual: 'SidePiper asks before every change and every command. You can look at changes and undo them.',
   auto: 'Changes apply at once, and you can look at them and undo them. SidePiper asks before anything risky.',
+  autoMode:
+    'In Auto mode, Claude changes files and runs commands without asking you. Its own safety check stops what looks risky, but it can miss something. You can look at changes and undo them, but not what a command did.',
 };
 
 function Welcome({ mode, accept }: { readonly mode: SessionMode; readonly accept: Accept }) {
