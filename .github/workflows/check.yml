@@ -28,7 +28,8 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm run check
-      - run: npm test
+      # Two files at a time, because many tests start programs, and these machines have only 3 or 4 processors.
+      - run: npm test -- --maxWorkers=2
       - run: npm run package
       - name: Run the server file alone in an empty folder
         shell: bash

@@ -79,13 +79,17 @@ export async function openHostile() {
   /** How the server answers results from now on: it takes them, or it drops the connection as if it never got them. */
   let delivery: 'accept' | 'drop' = 'accept';
   const answered = new Set<HeldRequest>();
+  const dropped: ToolResult[] = [];
   const results = () => server.asked.filter(({ method, path }) => method === 'POST' && path === '/v1/tool-results');
   const answering = setInterval(() => {
     for (const result of results()) {
       if (answered.has(result)) continue;
       answered.add(result);
       if (delivery === 'accept') result.answer(200, {});
-      else result.drop();
+      else {
+        result.drop();
+        dropped.push(result.body as ToolResult);
+      }
     }
   }, 5);
   onTestFinished(() => {
@@ -128,6 +132,8 @@ export async function openHostile() {
     },
     /** Every result the server got for this call, oldest first. */
     resultsOf,
+    /** How many results for this call the server has dropped so far. A result can have arrived a moment before. */
+    droppedOf: (callId: string) => dropped.filter((result) => result.callId === callId).length,
     /** Marked texts that reached the server in any request: its path, its query or its body. */
     leaks(): string[] {
       const sent = JSON.stringify(server.asked.map(({ method, path, query, body }) => ({ method, path, query: query.toString(), body })));

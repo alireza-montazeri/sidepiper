@@ -85,8 +85,10 @@ test(
     for (const declared of [true, false]) {
       const how = declared ? 'with its size declared' : 'without its size';
       const first = await large(declared);
-      // Two, because what one that doesn't say its size takes before it is refused still fits once.
-      for (let count = 0; count < 2; count++) expect(await largeOne(declared), `another one ${how}, while the first is there`).toBe(429);
+      // The network can hold the first one before the server has read and counted it.
+      await until(async () => (await largeOne(declared)) === 429);
+      // Once more, because what one that doesn't say its size takes before it is refused still fits once.
+      expect(await largeOne(declared), `another one ${how}, while the first is there`).toBe(429);
       expect((await first.finish()).status, `the first one ${how}`).toBe(400);
       expect(await largeOne(), `after an answer to one ${how}`).toBe(400);
       (await large(declared)).breakOff();
