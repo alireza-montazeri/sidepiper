@@ -103,6 +103,8 @@ cp "$SETUP" "$WORK/setup.sh"
 : > "$WORK/fetched" && chmod 666 "$WORK/fetched"
 cat > "$WORK/claude" << 'CLAUDE'
 #!/bin/sh
+# SidePiper's server leaves out the settings of whoever is signed in.
+[ "$1" != --setting-sources ] || shift 2
 case "$*" in
   --version) echo '2.1.351 (Claude Code)' ;;
   'auth status')
@@ -135,6 +137,8 @@ check 'this server has no Node.js, Claude Code or SSH server' not env PATH=$SERV
 # The key that whoever rented the server signs in with, after one that many rented servers give root, which opens nothing.
 for key in key sent-away; do ssh-keygen -q -t ed25519 -N '' -f "$WORK/$key"; done
 { printf 'no-port-forwarding,command="echo Please sign in as another user" ' && cat "$WORK/sent-away.pub" "$WORK/key.pub"; } > "$WORK/keys"
+# Some systems give every new account a folder for keys, which others can look into.
+sudo install -d -m 755 /etc/skel/.ssh
 sudo install -d -m 700 /root/.ssh && sudo install -m 600 "$WORK/keys" /root/.ssh/authorized_keys
 
 # --- Where it refuses, and what a "no" does ---
@@ -195,7 +199,8 @@ check '... but not without its password' not as_casey sudo -k -n true
 check '... and has Node.js 24' sh -c "sudo --login --user=$NAME -- node --version | grep '^v24\.'"
 check '... which belongs to root' [ "$(stat -c %U /usr/local/bin/node)" = root ]
 check '... and Claude Code, which nobody else has' [ "$(sudo stat -c %U /home/$NAME/.local/bin/claude) $(sudo ls -d /root/.local/bin/claude 2> /dev/null)" = "$NAME " ]
-check 'only that account can open its SSH folder' [ "$(sudo stat -c '%U %a' /home/$NAME/.ssh /home/$NAME/.ssh/authorized_keys | xargs)" = "$NAME 700 $NAME 600" ]
+printf '%s\n' "$NAME 700 .ssh" "$NAME 600 .ssh/authorized_keys" > "$WORK/private"
+check 'only that account can open its SSH folder' sudo sh -c "cd /home/$NAME && stat -c '%U %a %n' .ssh .ssh/authorized_keys | diff $WORK/private -"
 check '... and only the key that opens root without limits is in it' [ "$(sudo cat /home/$NAME/.ssh/authorized_keys)" = "$(cat "$WORK/key.pub")" ]
 with_ssh() { ssh -i "$WORK/key" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $NAME@127.0.0.1 "$@"; }
 [ "$(with_ssh cat .sidepiper/access-key 2> "$WORK/output" | tr -d '\n' | wc -c)" = 43 ]
