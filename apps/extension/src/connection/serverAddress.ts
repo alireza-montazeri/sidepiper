@@ -33,7 +33,7 @@ const SSH_ADDRESS = /^(?<user>[a-z\d_][\w.+-]*@)?(?<host>[a-z\d_][\w.-]*|\[[\da-
 export function readServerAddress(typed: string): ServerAddress {
   const text = tidy(typed);
   if (text === '') throw new ProblemError(addressMissing());
-  if (/^([a-z][a-z\d+.-]*:\/\/)?[^@/]*:[^/]*@/i.test(text)) throw new ProblemError(addressWithPassword());
+  if (withoutPassword(text) !== text) throw new ProblemError(addressWithPassword());
   const direct = onThisComputer(text);
   if (direct) return { address: direct.origin, name: direct.host, ssh: null };
   if (/^https?:/i.test(text)) throw new ProblemError(addressOfWebsite());
@@ -47,6 +47,11 @@ export function readServerAddress(typed: string): ServerAddress {
 /** Whether a server at this address has to be given its access key, because there is no SSH that could fetch it. */
 export function needsAccessKey(typed: string): boolean {
   return onThisComputer(tidy(typed)) !== null;
+}
+
+/** "alex:secret@my-server.com" is a way to write one, but SidePiper takes and keeps no passwords. */
+export function withoutPassword(typed: string): string {
+  return typed.replace(/^((?:[a-z][a-z\d+.-]*:\/\/)?[^/@:]*):(?!\/\/).*@/i, '$1@');
 }
 
 /** People paste what they type in a terminal. */

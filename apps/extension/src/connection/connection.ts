@@ -7,7 +7,7 @@ import { checkClaude, checkHealth } from './checkHealth';
 import { EventReader } from './eventReader';
 import { explainFailure } from './explainFailure';
 import { readEntered, type Entered, type Login } from './login';
-import { connectionLost, noAnswer, noLiveEvents, ProblemError, serverFault, type Problem } from './problems';
+import { connectionLost, noAnswer, noLiveEvents, ProblemError, serverFault, sshFailed, type Problem } from './problems';
 import type { ServerAddress } from './serverAddress';
 import { openTunnel, systemSsh, USUAL_SERVER_PORT, type SshProgram, type Tunnel } from './sshTunnel';
 import { TimeLimit } from './timeLimit';
@@ -225,7 +225,9 @@ export class Connection {
       return contents.data;
     } catch (error) {
       if (error instanceof ProblemError) throw error;
-      const problem = limit.expired ? noAnswer(login.server) : explainFailure(error, login.server);
+      const { server } = login;
+      // With SSH the way to the server has just closed, which says nothing about the server or its address.
+      const problem = limit.expired ? noAnswer(server) : server.ssh ? connectionLost(server) : explainFailure(error, server);
       throw hasAnswer ? new ProblemError(problem) : new UnansweredError(problem);
     } finally {
       limit.stop();
@@ -273,8 +275,16 @@ export class Connection {
     let tunnel: Tunnel | null = null;
     try {
       if (server.ssh) {
-        limit.restart(SSH_LIMIT_MS);
-        tunnel = await openTunnel({ server, target: server.ssh, serverPort: this.#serverPort, program: this.#options.ssh ?? systemSsh(), signal });
+        tunnel = await openTunnel({
+          server,
+          target: server.ssh,
+          serverPort: this.#serverPort,
+          program: this.#options.ssh ?? systemSsh(),
+          onStart: () => {
+            limit.restart(SSH_LIMIT_MS);
+          },
+          signal,
+        });
         this.#serverPort = tunnel.serverPort;
         this.#login = tunnel.login;
       }
@@ -308,7 +318,8 @@ export class Connection {
       if (isConnected) return null;
       if (error instanceof ProblemError) return error.problem;
       if (limit.expired) return tooSlow;
-      return tunnel ? await tunnel.explain(error) : explainFailure(error, server);
+      if (tunnel) return await tunnel.explain(error);
+      return server.ssh ? sshFailed(server) : explainFailure(error, server);
     } finally {
       limit.stop();
       if (tunnel) {

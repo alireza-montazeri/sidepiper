@@ -134,14 +134,19 @@ test('what was typed survives hiding the panel, except the key, which is never s
   expect(keyField().value).toBe('');
 });
 
-test('a password typed as part of the address is never saved', async () => {
+test.each([
+  ['a password typed as part of the address is never saved', 'alex:sec@ret@my-server.com', 'alex@my-server.com'],
+  ['nor is one with a slash, in the long form', 'ssh://alex:sec/ret@my-server.com', 'ssh://alex@my-server.com'],
+  ['the long form without a password is saved as it is', 'ssh://alex@my-server.com', 'ssh://alex@my-server.com'],
+])('%s', async (_name, typed, saved) => {
   const user = userEvent.setup();
   render(<ConnectScreen form={EMPTY_FORM} />);
+  await user.type(addressField(), typed);
 
-  await user.type(addressField(), 'alex:sec@ret@my-server.com');
-
+  cleanup();
   expect(JSON.stringify(fakeVsCode.saved)).not.toMatch(/sec|ret/);
-  expect(JSON.stringify(fakeVsCode.saved)).toContain(ADDRESS);
+  render(<ConnectScreen form={EMPTY_FORM} />);
+  expect(addressField().value).toBe(saved);
 });
 
 test('an address left over from another server gives way to the one used last', async () => {

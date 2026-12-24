@@ -55,7 +55,7 @@ interface Link {
   readonly connection: Connection;
   state: ConnectionState;
   /** False if the key will be gone when VS Code closes. */
-  isKeySaved: boolean;
+  isSaved: boolean;
 }
 
 /** Decides which server this window works with, and tells the panel about it. Only this holds the access key. */
@@ -119,7 +119,7 @@ export class ConnectionControl {
       this.#entered?.connection.close();
       this.#entered = null;
       this.#form = null;
-      this.#workWith(saved, { isKeySaved: true });
+      this.#workWith(saved, { isSaved: true });
     } else if (this.#current !== null || this.#form === null) {
       this.#leave();
     }
@@ -128,7 +128,7 @@ export class ConnectionControl {
   connect(credentials: Credentials): void {
     if (this.#entered) return;
     this.#form = { address: credentials.address, problem: null };
-    this.#entered = this.#link(credentials, { keepTrying: false, isKeySaved: true });
+    this.#entered = this.#link(credentials, { keepTrying: false, isSaved: true });
     this.#entered.connection.open();
   }
 
@@ -199,13 +199,13 @@ export class ConnectionControl {
   }
 
   /** A server that worked before may be off for a while, so this keeps trying. */
-  #workWith(credentials: Credentials, { isKeySaved }: Pick<Link, 'isKeySaved'>): void {
+  #workWith(credentials: Credentials, { isSaved }: Pick<Link, 'isSaved'>): void {
     this.#current?.connection.close();
-    this.#current = this.#link(credentials, { keepTrying: true, isKeySaved });
+    this.#current = this.#link(credentials, { keepTrying: true, isSaved });
     this.#current.connection.open();
   }
 
-  #link(typed: Credentials, { keepTrying, isKeySaved }: { readonly keepTrying: boolean; readonly isKeySaved: boolean }): Link {
+  #link(typed: Credentials, { keepTrying, isSaved }: { readonly keepTrying: boolean; readonly isSaved: boolean }): Link {
     const connection = new Connection({
       ...typed,
       ssh: this.#options.ssh,
@@ -226,7 +226,7 @@ export class ConnectionControl {
     });
     const { server } = connection;
     const credentials = { address: server?.address ?? typed.address, key: server?.ssh ? null : (typed.key?.trim() ?? null) };
-    const link: Link = { credentials, connection, isKeySaved, state: { status: 'connecting' } };
+    const link: Link = { credentials, connection, isSaved, state: { status: 'connecting' } };
     return link;
   }
 
@@ -249,8 +249,8 @@ export class ConnectionControl {
     const { store, onChange } = this.#options;
     await store.save(link.credentials).catch(() => undefined);
     const saved = await store.load();
-    link.isKeySaved = saved !== null && isSame(saved, link.credentials);
-    if (!link.isKeySaved) onChange();
+    link.isSaved = saved !== null && isSame(saved, link.credentials);
+    if (!link.isSaved) onChange();
   }
 
   /**
@@ -268,12 +268,12 @@ function isSame(one: Credentials, other: Credentials | undefined): boolean {
   return one.address === other?.address && one.key === other.key;
 }
 
-function describe({ connection, state, isKeySaved, credentials }: Link, seen: SeenBilling | null): ConnectionView {
+function describe({ connection, state, isSaved, credentials }: Link, seen: SeenBilling | null): ConnectionView {
   if (!connection.server) return { status: 'notConnected' };
   const server = { name: connection.server.name };
   switch (state.status) {
     case 'connected':
-      return { status: 'connected', server, isKeySaved, claude: claudeView(connection.claude, seen?.server === credentials.address ? seen.billing : null) };
+      return { status: 'connected', server, isSaved, claude: claudeView(connection.claude, seen?.server === credentials.address ? seen.billing : null) };
     case 'failed':
       return { status: 'stopped', server, problem: state.problem };
     default:

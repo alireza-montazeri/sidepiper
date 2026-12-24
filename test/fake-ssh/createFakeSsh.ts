@@ -18,8 +18,8 @@ export interface SshScenario {
   readonly takenPorts?: number;
   /** The server's settings for SSH don't allow what SidePiper needs. */
   readonly forbidsForwarding?: boolean;
-  /** It never connects, and says nothing. */
-  readonly hangs?: boolean;
+  /** From this start on, it doesn't get through and says nothing, until the scenario is changed. The first is 1. */
+  readonly hangsFrom?: number;
 }
 
 export interface SshCall {

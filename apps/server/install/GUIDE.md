@@ -10,7 +10,7 @@ SidePiper is unofficial. It is not made or endorsed by Anthropic. It runs Claude
 
 - **A server** with a 64-bit Linux that uses systemd, and at least 4 GB of memory. It can be a rented one, or a small computer at home. Tested with Ubuntu 26.04 on an Intel or AMD processor. Debian 13 and Raspberry Pi OS should work too, but nobody has tried them yet. Use a server that holds nothing else that matters to you. [Part 1](#1-your-own-account-on-the-server) says why.
 - **Your own Claude account**, and a browser that can open claude.ai. The browser can be on another computer.
-- **SSH.** You sign in to the server with it, and so does SidePiper. Windows, macOS and Linux have it already. No domain name and no certificate is needed.
+- **SSH.** You sign in to the server with it, and so does SidePiper. macOS and Linux have it already, and so do most Windows computers. If yours says that it doesn't know `ssh`, open Settings, search for "Optional features", and add "OpenSSH Client". No domain name and no certificate is needed.
 - **Two files:** `sidepiper-server-0.1.0.tar.gz` for the server, and `sidepiper-0.1.0.vsix` for VS Code.
 
 **About the commands:** put your own in place of `alex`, your account on the server, and `203.0.113.10`, the IP address of the server. Copy one block at a time. The server may ask for your password in between. If it then skipped the rest of a block, copy the block again: that is safe.
@@ -139,13 +139,21 @@ It should say that SidePiper is running and that Claude Code is signed in. You c
 
 SidePiper reaches your server with SSH, as you do in a terminal. It can't type a password for you, so it needs an SSH key. SidePiper's own port stays closed to the outside: only SSH has to be reachable, and nothing else has to be opened, bought or set up.
 
-Do this part on the computer with VS Code, in a terminal. See first whether a key works already:
+Do this part on the computer with VS Code, in a terminal. On Windows, use PowerShell and not Git Bash, which has an `ssh` of its own. See first whether a key works already:
 
 ```bash
 ssh alex@203.0.113.10 echo It works
 ```
 
-The first time, it asks whether you trust the server. Answer `yes` if this is your server. SidePiper connects only to servers that you have said yes to.
+If SSH has a port of its own on your server, add it to every `ssh` command here, such as `ssh -p 2222 alex@203.0.113.10`.
+
+The first time, it shows the fingerprint of the server and asks whether you trust it. Somebody in between would show another one. To compare, run this on the server, for example in the console on your provider's website:
+
+```bash
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+If they are the same, answer `yes`. SidePiper never answers this for you, and doesn't connect before you have. Only if your own SSH settings switch the question off, with `StrictHostKeyChecking`, does nobody ask.
 
 - **It says "It works" without asking for a password:** go on with part 6.
 - **It asks for a password:** make a key.
@@ -318,7 +326,7 @@ sidepiper status
 | VS Code: the server didn't answer, or SSH couldn't connect | In a terminal, run `ssh` with the same address. It says more, and SidePiper can only connect where that works |
 | VS Code: SidePiper isn't running on the server | `sidepiper status` says why |
 | VS Code: SidePiper isn't set up in this account | You signed in with another account than the one that installed SidePiper. Use that one in the address |
-| VS Code: SSH on the server doesn't let SidePiper through | SSH's own forwarding is switched off there. Allow it with the line `AllowTcpForwarding local` in `/etc/ssh/sshd_config`, then `sudo systemctl restart ssh` |
+| VS Code: SSH on the server doesn't let SidePiper through | SSH's own forwarding is switched off there. Allow it for your account with two lines at the end of `/etc/ssh/sshd_config`, `Match User alex` and `AllowTcpForwarding local`, then `sudo systemctl restart ssh` |
 | VS Code: something else answers | Another program has SidePiper's port. See the line above about the port |
 | Replies stop in the middle, and the server is slow | It may have too little memory. Look at it with `free -h` |
 | VS Code: the server's disk is almost full | Make room as in [Conversations and disk space](#conversations-and-disk-space). The next message then goes |

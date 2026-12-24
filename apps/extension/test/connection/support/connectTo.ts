@@ -9,7 +9,7 @@ import type { SshProgram } from '../../../src/connection/sshTunnel';
 export const SOME_KEY = 'k'.repeat(43);
 
 /** So that a test which forgets the stand-in never reaches out with the real one. */
-const NO_SSH: SshProgram = { command: '/no/ssh/in/this/test', args: [] };
+export const NO_SSH: SshProgram = { command: '/no/ssh/in/this/test', args: [] };
 
 export interface Typed {
   readonly address: string;

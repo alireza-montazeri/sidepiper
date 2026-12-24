@@ -30,7 +30,7 @@ export const HELP = `Usage: node sidepiper-server.mjs [options]
   --claude <path>    The claude program to run. Default: claude, found the way your shell finds it
   --show-key         Print the access key and exit. Enter it in the side panel, and keep it secret
   --new-key          Replace the access key, print the new one and exit. Then restart the server: from that moment the old
-                     key no longer works, and every computer has to enter the new one
+                     key no longer works. VS Code reads the new one through SSH, or asks for it
   -v, --version      Print the version and exit
   -h, --help         Print this help and exit
 

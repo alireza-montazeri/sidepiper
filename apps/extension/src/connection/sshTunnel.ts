@@ -32,6 +32,8 @@ export interface TunnelOptions {
   /** Where SidePiper was found last on this server. */
   readonly serverPort: number;
   readonly program: SshProgram;
+  /** Runs before each start of ssh, of which one connection may need several. */
+  readonly onStart: () => void;
   /** Ends it, whether it is open already or not. */
   readonly signal: AbortSignal;
 }
@@ -79,9 +81,9 @@ const MAX_STARTS = 6;
 const MAX_OUTPUT_LENGTH = 64 * 1024;
 
 /** The one that comes with the system, by its whole path, so that nothing in the open project can take its place. */
-export function systemSsh(system: NodeJS.Platform = process.platform, environment: NodeJS.ProcessEnv = process.env): SshProgram {
-  const command = system === 'win32' ? `${environment.SystemRoot ?? 'C:\\Windows'}\\System32\\OpenSSH\\ssh.exe` : '/usr/bin/ssh';
-  return { command, args: [] };
+export function systemSsh(): SshProgram {
+  const isWindows = process.platform === 'win32';
+  return { command: isWindows ? `${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\OpenSSH\\ssh.exe` : '/usr/bin/ssh', args: [] };
 }
 
 /**
@@ -91,6 +93,7 @@ export function systemSsh(system: NodeJS.Platform = process.platform, environmen
 export async function openTunnel(options: TunnelOptions): Promise<Tunnel> {
   let { serverPort } = options;
   for (let start = 1; start <= MAX_STARTS; start++) {
+    options.onStart();
     const opened = await startSsh({ ...options, serverPort });
     if (opened === 'portTaken') continue;
     if (opened.tunnel.serverPort === serverPort) return opened.tunnel;

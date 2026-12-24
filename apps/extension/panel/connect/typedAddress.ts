@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { withoutPassword } from '../../src/connection/serverAddress';
 import { loadDraft, saveDraft } from '../host';
 
 /**
@@ -7,12 +8,9 @@ import { loadDraft, saveDraft } from '../host';
  */
 const TypedAddressSchema = z.object({ startedWith: z.string(), typed: z.string() });
 
-/** A password in the address, as in "alex:secret@my-server.com". It isn't accepted anyway. */
-const PASSWORD = /^((?:[a-z][a-z\d+.-]*:\/\/)?[^/@:]*):.*@/i;
-
 export function saveTypedAddress(startedWith: string, typed: string): void {
   // This ends up in a file, where a password has no place.
-  saveDraft('address', { startedWith, typed: typed.replace(PASSWORD, '$1@') } satisfies z.infer<typeof TypedAddressSchema>);
+  saveDraft('address', { startedWith, typed: withoutPassword(typed) } satisfies z.infer<typeof TypedAddressSchema>);
 }
 
 export function loadTypedAddress(startedWith: string): string | undefined {

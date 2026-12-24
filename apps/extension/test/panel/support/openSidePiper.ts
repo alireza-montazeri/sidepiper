@@ -13,6 +13,7 @@ import { HandledCalls } from '../../../src/workspace/handledCalls';
 import type { SavedRequests } from '../../../src/workspace/openRequests';
 import type { PanelState } from '../../../src/panel/messages';
 import type { ProjectFolder } from '../../../src/workspace/toolCallControl';
+import { NO_SSH } from '../../connection/support/connectTo';
 import { temporaryFolder } from '../../workspace/support/project';
 import { fakeVsCode } from './fakeVsCode';
 
@@ -178,8 +179,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
   const listeners = new Set<() => void>();
   const shown: PanelState[] = [];
   const sidePiper = new SidePiper({
-    // Never the real one.
-    ssh: ssh ?? { command: '/no/ssh/in/this/test', args: [] },
+    ssh: ssh ?? NO_SSH,
     project: { id: 'project-one', name: null },
     folder: () => folder,
     hasUnsavedChanges: (file) => running.unsaved.includes(file),

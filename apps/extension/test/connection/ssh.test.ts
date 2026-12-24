@@ -107,6 +107,18 @@ test.each<[string, string, RegExp, RegExp, 'address' | null]>([
   expect(JSON.stringify(problem), "nothing of ssh's own words, which name files and keys").not.toMatch(/hots|198\.51|publickey/);
 });
 
+test.each([
+  ['every port it tries on this computer is taken', { takenPorts: 99 }, 6],
+  ['the server prints without end', { greeting: 'x'.repeat(200_000) }, 1],
+])('when %s, SidePiper gives up instead of going on for ever', async (_name, change, starts) => {
+  const { ssh } = await behindSsh(change);
+
+  const problem = await connectTo({ address: ADDRESS, key: null, ssh: ssh.program }).failure();
+
+  expect(problem.kind).toBe('sshFailed');
+  expect(await ssh.calls()).toHaveLength(starts);
+});
+
 test('a refused sign-in without a name in the address says to add one', async () => {
   const { ssh } = await behindSsh({ complaint: 'alex@my-server.example: Permission denied (publickey).' });
 
@@ -120,6 +132,14 @@ test('a computer without ssh says what to install', async () => {
 
   expect(problem.summary).toMatch(/no SSH program/);
   expect(problem.nextStep).toMatch(/OpenSSH Client/);
+});
+
+test('an ssh that is there but can\'t be started says to try it in a terminal', async () => {
+  const notAProgram = import.meta.filename;
+
+  const problem = await connectTo({ address: ADDRESS, key: null, ssh: { command: notAProgram, args: [] } }).failure();
+
+  expect(problem.kind).toBe('sshFailed');
 });
 
 test('an account without SidePiper is told apart from a SidePiper that is stopped', async () => {
@@ -155,7 +175,7 @@ test('a server that refuses the key of this account points at the account', asyn
 
 test('an ssh that never gets through is given up after 30 seconds, and ended', async () => {
   controlClock();
-  const { ssh } = await behindSsh({ hangs: true });
+  const { ssh } = await behindSsh({ hangsFrom: 1 });
   const { states, failure } = connectTo({ address: ADDRESS, key: null, ssh: ssh.program });
   await until(async () => (await ssh.calls()).length === 1);
 
@@ -165,6 +185,33 @@ test('an ssh that never gets through is given up after 30 seconds, and ended', a
 
   expect((await failure()).summary).toMatch(/didn't answer/);
   await until(async () => !(await ssh.isRunning()));
+});
+
+test('each start of ssh has the 30 seconds for itself, so that a slow server with a port of its own is reached', async () => {
+  controlClock();
+  const server = await startOddServer(withEvents(sayHello));
+  const scenario = serverBehind({ url: server.url, key: SOME_KEY }, '9000');
+  const ssh = await createFakeSsh({ ...scenario, hangsFrom: 1 });
+  const { reached } = connectTo({ address: ADDRESS, key: null, ssh: ssh.program });
+  await until(async () => (await ssh.calls()).length === 1);
+  await vi.advanceTimersByTimeAsync(29_000);
+  await ssh.imitate({ ...scenario, hangsFrom: 2 });
+  await until(async () => (await ssh.calls()).length === 2);
+  await vi.advanceTimersByTimeAsync(29_000);
+
+  await ssh.imitate(scenario);
+
+  await reached('connected');
+});
+
+test('a request that is on its way when ssh ends says that SidePiper connects again by itself', async () => {
+  const { ssh } = await behindSsh();
+  const { connection, reached } = connectTo({ address: ADDRESS, key: null, ssh: ssh.program });
+  await reached('connected');
+
+  await ssh.cut();
+
+  await expect(connection.request(HEALTH)).rejects.toMatchObject({ problem: { kind: 'connectionLost' } });
 });
 
 test('when ssh ends, SidePiper connects again by itself, and a request meanwhile says so instead of going nowhere', async () => {

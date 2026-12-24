@@ -48,7 +48,7 @@ const ServerSchema = z.object({
 const ConnectionViewSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('notConnected') }),
   z.object({ status: z.literal('connecting'), server: ServerSchema }),
-  z.object({ status: z.literal('connected'), server: ServerSchema, isKeySaved: z.boolean(), claude: ClaudeViewSchema }),
+  z.object({ status: z.literal('connected'), server: ServerSchema, isSaved: z.boolean(), claude: ClaudeViewSchema }),
   /** The problem stays null at first, because most interruptions end by themselves. */
   z.object({ status: z.literal('reconnecting'), server: ServerSchema, problem: ProblemSchema.nullable() }),
   /** SidePiper has stopped trying, because somebody has to change something first. */

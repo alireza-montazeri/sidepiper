@@ -5,12 +5,12 @@ import { CopyDetails } from '../shared/CopyDetails';
 import { ProblemText } from '../shared/ProblemText';
 import { Warning } from '../shared/Warning';
 
-const KEY_NOT_SAVED: Problem = {
+const SERVER_NOT_SAVED: Problem = {
   summary: "VS Code couldn't save your server.",
   nextStep: 'SidePiper works until you close VS Code. Next time, you will have to connect again.',
   field: null,
   actor: 'user',
-  kind: 'keyNotSaved',
+  kind: 'serverNotSaved',
 };
 
 /** Sending still works, because the state can be out of date, and the reply would say the same if it isn't. */
@@ -105,7 +105,7 @@ function Notice({ connection, offersServer }: { readonly connection: ConnectionV
     case 'connecting':
       return null;
     case 'connected': {
-      const { claude, isKeySaved } = connection;
+      const { claude, isSaved } = connection;
       if (claude.state !== 'signedIn') {
         return (
           <div className="notice">
@@ -148,10 +148,10 @@ function Notice({ connection, offersServer }: { readonly connection: ConnectionV
           </div>
         );
       }
-      return isKeySaved ? null : (
+      return isSaved ? null : (
         <div className="notice">
           <Warning>
-            <ProblemText problem={KEY_NOT_SAVED} />
+            <ProblemText problem={SERVER_NOT_SAVED} />
           </Warning>
         </div>
       );

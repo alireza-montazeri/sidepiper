@@ -177,7 +177,7 @@ export const sshSignInRefused = (server: ServerAddress): Problem => ({
 
 export const sshForbidsForwarding = ({ name }: ServerAddress): Problem => ({
   summary: `SSH on ${name} doesn't let SidePiper through.`,
-  nextStep: 'Allow it in the settings of SSH on the server, /etc/ssh/sshd_config, with the line "AllowTcpForwarding local". Then restart SSH there.',
+  nextStep: 'Allow it in the settings of SSH on the server, with "AllowTcpForwarding local". The server guide says how, under "When something is wrong".',
   field: null,
   actor: 'owner',
   kind: 'sshForbidsForwarding',
@@ -191,7 +191,7 @@ export const sshFailed = (server: ServerAddress): Problem => ({
   kind: 'sshFailed',
 });
 
-/** For a request while SSH isn't connected. Nothing was sent. */
+/** For a request while SSH isn't connected, or that was on its way when it ended. */
 export const connectionLost = ({ name }: ServerAddress): Problem => ({
   summary: `SidePiper isn't connected to ${name} right now.`,
   nextStep: 'It connects again by itself. Wait until it says Connected, then try again.',

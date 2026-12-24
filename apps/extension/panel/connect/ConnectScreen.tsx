@@ -43,7 +43,6 @@ export function ConnectScreen({ form }: { readonly form: ConnectForm }) {
         readOnly={isConnecting}
         hasProblem={problem?.field === 'address'}
         placeholder="alex@203.0.113.10"
-        inputMode="url"
         // Only "Change server" leads here with a way back, and that button is gone now. The focus has to go somewhere.
         autoFocus={form.canCancel}
       />

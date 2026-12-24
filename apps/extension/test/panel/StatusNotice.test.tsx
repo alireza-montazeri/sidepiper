@@ -21,7 +21,7 @@ type ClaudeView = Extract<ConnectionView, { status: 'connected' }>['claude'];
 /** Signed in to a Claude plan, with nothing to warn of. */
 const SIGNED_IN = { state: 'signedIn', billing: 'subscription', signInEnds: null, isBillingSeen: false } as const satisfies ClaudeView;
 
-const connected = (claude: ClaudeView, isKeySaved = true): ConnectionView => ({ status: 'connected', server: SERVER, isKeySaved, claude });
+const connected = (claude: ClaudeView, isSaved = true): ConnectionView => ({ status: 'connected', server: SERVER, isSaved, claude });
 
 const WHO = /^(You can fix this yourself|Only whoever set up the server can fix this|Nobody has to do anything\. It passes by itself)\.$/;
 
@@ -51,7 +51,7 @@ test.each<[string, ClaudeView, RegExp, RegExp]>([
   ['not signed in', { state: 'signedOut' }, /isn't signed in on the server/, /Only whoever set up the server/],
   ['unknown', { state: 'unknown' }, /couldn't check Claude Code on the server/, /Only whoever set up the server/],
 ])('Claude Code that is %s on the server says so, who acts and what to do next', (_case, claude, summary, who) => {
-  render(<StatusNotice connection={{ status: 'connected', server: SERVER, isKeySaved: true, claude }} />);
+  render(<StatusNotice connection={{ status: 'connected', server: SERVER, isSaved: true, claude }} />);
 
   const [shown, whoActs, next] = noticeLines();
   expect(shown).toMatch(summary);
@@ -79,13 +79,13 @@ test('only the most important problem shows: the connection, then Claude, then t
   const { rerender } = render(<StatusNotice connection={{ status: 'reconnecting', server: SERVER, problem: problems.noAnswer(ADDRESS) }} />);
   expect(noticeLines()[0]).toMatch(/didn't answer/);
 
-  rerender(<StatusNotice connection={{ status: 'connected', server: SERVER, isKeySaved: false, claude: signedOut }} />);
+  rerender(<StatusNotice connection={{ status: 'connected', server: SERVER, isSaved: false, claude: signedOut }} />);
   expect(noticeLines()[0]).toMatch(/isn't signed in/);
 
-  rerender(<StatusNotice connection={{ status: 'connected', server: SERVER, isKeySaved: false, claude: SIGNED_IN }} />);
+  rerender(<StatusNotice connection={{ status: 'connected', server: SERVER, isSaved: false, claude: SIGNED_IN }} />);
   expect(noticeLines()[0]).toMatch(/couldn't save your server/);
 
-  rerender(<StatusNotice connection={{ status: 'connected', server: SERVER, isKeySaved: true, claude: SIGNED_IN }} />);
+  rerender(<StatusNotice connection={{ status: 'connected', server: SERVER, isSaved: true, claude: SIGNED_IN }} />);
   expect(noticeLines()).toEqual([]);
 });
 
