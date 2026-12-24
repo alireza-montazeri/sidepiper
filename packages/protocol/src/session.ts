@@ -44,6 +44,8 @@ export const SessionSummarySchema = z.object({
   mode: SessionModeSchema,
   /** A model's name, such as "claude-haiku-4-5". */
   model: shortText(200),
+  /** How hard Claude thinks, such as "high". Missing from a server from before Task 20. */
+  effort: shortText(100).optional(),
   status: z.enum(['idle', 'working']),
   lastRequest: LastRequestSchema,
   /** SidePiper's words for how the last request failed, if it did. Missing from a server from before Task 13. */
@@ -151,8 +153,9 @@ export const HistoryItemSchema = z.discriminatedUnion('kind', [
 
 const startsAs = {
   project: ProjectIdSchema,
-  /** The server's default if it is missing. */
+  /** The server's default if it is missing. The same goes for the effort. */
   model: z.string().optional(),
+  effort: z.string().optional(),
 };
 
 /** Strict, so that something this server can't do is refused instead of quietly left out. The same goes for a message. */
@@ -178,8 +181,9 @@ export const SendMessageSchema = z
     text: z.string(),
     /** Claude gets them before the text, in this order. */
     attachments: z.array(AttachmentSchema).optional(),
-    /** Counts from this message on. The conversation keeps its model if this is missing. */
+    /** Counts from this message on. The conversation keeps its model if this is missing. The same goes for the effort. */
     model: z.string().optional(),
+    effort: z.string().optional(),
   })
   .refine(({ text, attachments = [] }) => text.trim() !== '' || attachments.length > 0, { error: 'The message is empty. Write something, then send it.' });
 

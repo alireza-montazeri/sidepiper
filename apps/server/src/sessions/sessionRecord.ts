@@ -1,7 +1,7 @@
 import type { Attached, HistoryItem, LastRequest, Retry, ServerEvent, SessionHistory, SessionSummary } from '@sidepiper/protocol';
+import { DEFAULT_EFFORT, type Choice } from '../claude/models';
 import type { StepEnd } from '../tools/toolCalls';
 import { deleteSession, reasonOf, saveSession, type SavedSession } from './sessionFile';
-
 
 type KnownToClaude = SavedSession['knownToClaude'];
 
@@ -54,6 +54,11 @@ export class SessionRecord {
     return this.#saved.session;
   }
 
+  get choice(): Choice {
+    const { model, effort = DEFAULT_EFFORT } = this.summary;
+    return { model, effort };
+  }
+
   /** Read in one go, so it fits the events that were sent before and after it. */
   get contents(): SessionHistory {
     const { session, history, partial, rev } = this.#saved;
@@ -82,10 +87,10 @@ export class SessionRecord {
   }
 
   /** A message of only files takes its title from the first one. */
-  beginRequest(text: string, attachments: readonly Attached[], model: string): void {
+  beginRequest(text: string, attachments: readonly Attached[], choice: Choice): void {
     const title = this.summary.title || titleOf(text.trim() === '' ? (attachments[0]?.name ?? '') : text);
     const item: HistoryItem = attachments.length > 0 ? { kind: 'user', text, attachments: [...attachments] } : { kind: 'user', text };
-    this.#commit(this.#add(item), this.#change({ status: 'working', model, title }));
+    this.#commit(this.#add(item), this.#change({ status: 'working', ...choice, title }));
   }
 
   /** Undefined if no message of this conversation had a picture with this ID. */

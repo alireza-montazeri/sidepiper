@@ -106,7 +106,7 @@ test('the tool server answers only the Claude that runs for that conversation no
   const firstFile = await toolFileOf(claude, first);
   await claude.goOn();
   await client.ended(first);
-  await client.say(first, 'Hello again', 'opus');
+  await client.say(first, 'Hello again', { model: 'opus' });
   await claude.holding();
   await until(() => !existsSync(firstFile));
   expect(await ask(firstAccess.path, firstAccess.token)).toBe(401);

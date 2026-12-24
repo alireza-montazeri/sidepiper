@@ -35,6 +35,10 @@ export const HealthSchema = z.object({
   // Plain text, so a server with a newer model still works with an older extension. An honest server offers three, each
   // with a short name, so more are cut rather than drawn.
   models: shortList(shortText(200), 100),
+  /** To choose from below those. A server that lists any takes every model's full name too. Missing from a server from before Task 20. */
+  otherModels: shortList(shortText(200), 100).optional(),
+  /** How hard Claude can think, the first being the default. Missing from a server from before Task 20, which refuses any. */
+  efforts: shortList(shortText(100), 100).optional(),
   claude: ClaudeStatusSchema,
 });
 

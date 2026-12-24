@@ -17,7 +17,7 @@ async function health(server: TestServer): Promise<Health> {
   return body;
 }
 
-test('health names the server, its versions, the models and the state of Claude', async () => {
+test('health names the server, its versions, the models, the efforts and the state of Claude', async () => {
   const claude = await createFakeClaude(await temporaryFolder(), { signIn: 'subscription' });
   const server = await startTestServer({ claude: claude.program });
 
@@ -26,6 +26,8 @@ test('health names the server, its versions, the models and the state of Claude'
     version: extensionManifest.version,
     protocol: PROTOCOL_VERSION,
     models: ['sonnet', 'opus', 'haiku'],
+    otherModels: ['fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5', 'claude-sonnet-5', 'claude-opus-4-8'],
+    efforts: ['default', 'low', 'medium', 'high', 'xhigh', 'max'],
     claude: { state: 'signedIn', version: '2.1.351', billing: 'subscription' },
   });
 });

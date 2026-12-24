@@ -1,5 +1,6 @@
 import { TOOL_NAMES, TOOL_SERVER, type ComputerSystem, type ProjectEnvironment, type SessionMode } from '@sidepiper/protocol';
 import { WITHOUT_SETTINGS } from './claudeProgram';
+import { DEFAULT_EFFORT, type Choice } from './models';
 
 const CHAT_INSTRUCTIONS = `You are the assistant inside SidePiper, a side panel in the user's VS Code. This is a general chat.
 You run on a server. The working folder and the system you are told about belong to that server, not to the user.
@@ -96,9 +97,13 @@ export const CONVERSATION_ENVIRONMENT = {
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
 };
 
-export interface ConversationStart {
+/** An effort in the environment of the server would win over the one the user chose. */
+export function effortEnvironment({ effort }: Choice): NodeJS.ProcessEnv {
+  return effort === DEFAULT_EFFORT ? {} : { CLAUDE_CODE_EFFORT_LEVEL: undefined };
+}
+
+export interface ConversationStart extends Choice {
   readonly id: string;
-  readonly model: string;
   /** Whether Claude Code has a conversation with this ID. Saying it wrong either way makes it refuse to start. */
   readonly isKnown: boolean;
   /** Only in Code mode: the file that names the tool server, and what Claude is told about the user's computer. */
@@ -106,7 +111,7 @@ export interface ConversationStart {
 }
 
 /** How to start Claude for one conversation. It stays open, takes one message per line, and reports what it does as JSON. */
-export function conversationArguments({ id, model, isKnown, code }: ConversationStart): string[] {
+export function conversationArguments({ id, model, effort, isKnown, code }: ConversationStart): string[] {
   return [
     ...WITHOUT_SETTINGS,
     '-p',
@@ -125,6 +130,7 @@ export function conversationArguments({ id, model, isKnown, code }: Conversation
     // The second lock on commands. Alone it isn't enough: Claude would never see a message that looks like one.
     '--disable-slash-commands',
     ...['--model', model],
+    ...(effort === DEFAULT_EFFORT ? [] : ['--effort', effort]),
     ...['--append-system-prompt', code ? codeInstructions(code.env) : CHAT_INSTRUCTIONS],
     ...[isKnown ? '--resume' : '--session-id', id],
   ];

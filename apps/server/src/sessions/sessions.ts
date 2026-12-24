@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { ProjectEnvironment, ProjectId, ServerEvent, SessionMode, SessionSummary, ToolCallEvent } from '@sidepiper/protocol';
 import type { ClaudeProgram } from '../claude/claudeProgram';
+import type { Choice } from '../claude/models';
 import { IdleClaudes } from './idleClaudes';
 import { PictureSpace } from './pictureSpace';
 import { Session } from './session';
@@ -69,10 +70,10 @@ export class Sessions {
   }
 
   /** Code mode needs to know about the user's computer. */
-  start(project: ProjectId, mode: SessionMode, model: string, env?: ProjectEnvironment): Session {
+  start(project: ProjectId, mode: SessionMode, choice: Choice, env?: ProjectEnvironment): Session {
     const id = randomUUID();
     const now = Date.now();
-    const summary: SessionSummary = { id, title: '', mode, model, status: 'idle', lastRequest: 'none', created: now, updated: now };
+    const summary: SessionSummary = { id, title: '', mode, ...choice, status: 'idle', lastRequest: 'none', created: now, updated: now };
     const session = this.#add({ project, session: summary, history: [], partial: '', rev: 0, knownToClaude: 'no', lostText: '', ...(env && { env }) });
     session.record.announce();
     return session;
