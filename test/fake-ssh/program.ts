@@ -61,7 +61,8 @@ const forward = /^127\.0\.0\.1:(\d+):127\.0\.0\.1:(\d+)$/.exec(given[given.index
 if (!forward) fail('Bad local forwarding specification');
 const [, localPort, remotePort = ''] = forward;
 if (calls <= (scenario.takenPorts ?? 0)) {
-  complain(`bind [127.0.0.1]:${localPort ?? ''}: Address already in use`);
+  // Windows' words. Others say "Address already in use".
+  complain(`bind [127.0.0.1]:${localPort ?? ''}: Permission denied`);
   complain(`channel_setup_fwd_listener_tcpip: cannot listen to port: ${localPort ?? ''}`);
   fail('Could not request local forwarding.');
 }
