@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { ToolCallEvent } from '@sidepiper/protocol';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { settle, until } from '../../../../test/support/clock';
 import { requestTo, type Relay } from '../../../../test/support/relay';
@@ -368,6 +369,43 @@ test('neither the files nor what a command printed reach a log', async () => {
   expect(await readFile(join(folder, 'notes.txt'), 'utf8')).toBe('pelican');
   expect((await chat.claude.received()).map(({ text }) => text).join()).toContain('cormorant');
   for (const word of ['albatross', 'pelican', 'cormorant']) expect(printed()).not.toContain(word);
+}, 20_000);
+
+test.runIf(process.platform === 'win32')('on Windows, a command and an edit are carried out also if a virus scanner holds the records of them for a moment', async () => {
+  const { server, control, around, folder } = await openCalls({ 'mark.cjs': MARK, 'notes.txt': 'old' });
+  const conversation = server.conversation([], { mode: 'code', status: 'working', updated: 100 });
+  control.requests.begin(conversation.id);
+  const answerTo = async (call: Pick<ToolCallEvent, 'tool' | 'args'>) => {
+    server.push({ type: 'tool_call', sessionId: conversation.id, callId: randomUUID(), ...call });
+    if (call.tool === 'run_command') {
+      await until(() => control.approvals.of(conversation.id) !== null);
+      control.approvals.answer(control.approvals.of(conversation.id)?.id ?? '', true);
+    }
+    const result = await server.next('POST', '/v1/tool-results');
+    result.answer(200, {});
+    return result.body;
+  };
+  const command = { tool: 'run_command', args: { command: nodeRuns('mark.cjs') } } as const;
+  const write = (text: string) => ({ tool: 'write_file', args: { path: 'notes.txt', content: text } }) as const;
+  await answerTo({ tool: 'read_file', args: { path: 'notes.txt' } });
+  await answerTo(command);
+  await answerTo(write('new'));
+  const records = (await readdir(around, { recursive: true })).filter((name) => /(handled-calls|record)\.json$/.test(name));
+  expect(records).toHaveLength(2);
+
+  /** Reading a file is enough: Windows doesn't let another one take its place meanwhile. */
+  const whileHeld = async (record: string, call: Pick<ToolCallEvent, 'tool' | 'args'>) => {
+    const held = await open(join(around, records.find((name) => name.endsWith(record)) ?? never()));
+    const answer = answerTo(call);
+    await settle();
+    await settle();
+    await held.close();
+    return answer;
+  };
+  expect(await whileHeld('handled-calls.json', command)).toMatchObject({ isError: false });
+  expect(await whileHeld('record.json', write('newer'))).toMatchObject({ isError: false });
+  expect(await timesRun(folder)).toBe(2);
+  expect(await readFile(join(folder, 'notes.txt'), 'utf8')).toBe('newer');
 }, 20_000);
 
 test('a call that a server offers again is not carried out a second time for 30 days, and is forgotten after that', async () => {

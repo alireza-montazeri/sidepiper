@@ -99,8 +99,8 @@ export async function removeFile(file: string, check: () => Promise<void>): Prom
   });
 }
 
-/** Virus scanners, search and sync tools on Windows hold a file for a moment after it changes. */
-async function whenFree(work: () => Promise<void>): Promise<void> {
+/** Virus scanners, search and sync tools on Windows hold a file for a moment after it changes, and nothing can take its place then. */
+export async function whenFree(work: () => Promise<void>): Promise<void> {
   for (const pause of process.platform === 'win32' ? [20, 50, 100, 200, 400] : []) {
     try {
       await work();
