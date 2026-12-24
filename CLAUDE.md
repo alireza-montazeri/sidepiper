@@ -1,6 +1,6 @@
 # SidePiper: rules for anyone changing the code
 
-SidePiper is a VS Code side panel for chatting with Claude, which runs on the owner's own server. Read [_docs/DESIGN.md](_docs/DESIGN.md) for the design and decisions, and [_docs/v0.1/TASKS.md](_docs/v0.1/TASKS.md) for the work. An old JavaScript draft can still be read in commit `5d0de2d`, under `draft/`: use it as a reference for behaviour only ([DESIGN section 13](_docs/DESIGN.md#13-the-draft-code)).
+SidePiper is a VS Code side panel for chatting with Claude, which runs on the owner's own server. Read `_docs/DESIGN.md` for the design and decisions, and `_docs/v0.1/TASKS.md` for the work. The folder `_docs` is only on the owner's computer: never add it to Git. Comments in the code that name DESIGN mean that file. An old JavaScript draft can still be read in commit `73ddd28`, under `draft/`: use it as a reference for behaviour only (DESIGN section 13).
 
 ## Commands
 
@@ -48,4 +48,4 @@ SidePiper is a VS Code side panel for chatting with Claude, which runs on the ow
 - Local only. Never add a remote, push or open a pull request unless the owner asks.
 - One branch per task: `feat/v0.1-task-NN-short-name`. One commit per sensible chunk, with a conventional message such as `feat(server): check the access key`.
 - A task merges into `main` with `--no-ff` once its review has no Criticals left.
-- A change of plan goes into DESIGN.md as a new or updated decision, in the same branch.
+- A change of plan goes into DESIGN.md as a new or updated decision.

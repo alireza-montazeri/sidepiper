@@ -4,7 +4,7 @@ Chat with Claude in VS Code and let it work on your project, through a server of
 
 **Unofficial.** SidePiper is not made, endorsed or supported by Anthropic.
 
-![SidePiper on the right side of VS Code: Claude changed a file and asks before it starts an app](https://raw.githubusercontent.com/alireza-montazeri/sidepiper/main/_docs/images/code-tab.png)
+![SidePiper on the right side of VS Code: Claude changed a file and asks before it starts an app](https://raw.githubusercontent.com/alireza-montazeri/sidepiper/main/images/code-tab.png)
 
 **The extension needs its server.** Claude Code runs there, with your own sign-in. The [guide to the server](https://github.com/alireza-montazeri/sidepiper/blob/main/apps/server/install/GUIDE.md) goes from a fresh Linux to a working connection.
 

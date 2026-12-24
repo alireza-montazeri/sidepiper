@@ -4,7 +4,7 @@
 #   bash apps/server/test/installOnLinux.sh apps/server/sidepiper-server-0.1.0.tar.gz
 #
 # It needs systemd, sudo without a password, Node.js 24, and this repository with its packages installed. Claude is played
-# by test/fake-claude. _docs/v0.1/task-07/PRACTICE.md says how to make a system for it.
+# by test/fake-claude.
 set -uo pipefail
 
 PACKAGE=$(readlink -f "${1:?Name the package}")

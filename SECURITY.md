@@ -19,5 +19,3 @@ Only the latest [release](https://github.com/alireza-montazeri/sidepiper/release
 - Whoever can sign in to your server's account, or has its access key, can use Claude there. Use a server that holds nothing else that matters.
 - A command that you allow can do everything that you can do on your computer. So can Claude in Auto mode, except for what Claude Code's own check stops.
 - The server you connect to asks for the changes and commands. Connect only to a server that you trust.
-
-The [design](_docs/DESIGN.md#7-security) lists the threats, what stands against each, and what remains.

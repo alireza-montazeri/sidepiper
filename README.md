@@ -4,7 +4,7 @@ Chat with Claude in VS Code and let it work on your project, through a server of
 
 **Unofficial.** SidePiper is not made, endorsed or supported by Anthropic.
 
-![SidePiper on the right side of VS Code: Claude changed a file and asks before it starts an app](_docs/images/code-tab.png)
+![SidePiper on the right side of VS Code: Claude changed a file and asks before it starts an app](images/code-tab.png)
 
 Claude Code runs on your server, with your own sign-in. The extension connects to it with SSH and does the work on your computer: Claude asks to read or change a file, or to run a command, and SidePiper does it in the folder that is open in VS Code. Your project is never copied to the server as files.
 
@@ -49,7 +49,7 @@ gh attestation verify sidepiper-0.1.0.vsix --repo alireza-montazeri/sidepiper
 
 ## How well is it tested?
 
-This is a first version. It was used and tested by hand on Windows 11, with a server on Ubuntu 26.04 in WSL. The automatic tests also run on macOS and Linux, but nobody has used the extension there yet, or with a server far away. [What has been tested](_docs/DESIGN.md#11-what-has-been-tested) says it in detail.
+This is a first version. It was used and tested by hand on Windows 11, with a server on Ubuntu 26.04 in WSL. The automatic tests also run on macOS and Linux, but nobody has used the extension there yet, or with a server far away.
 
 Something doesn't work? In SidePiper, press **Copy details for support** and put the text in a [new issue](https://github.com/alireza-montazeri/sidepiper/issues). It holds no key, address, folder or conversation.
 
@@ -75,8 +75,6 @@ To try both on one computer, with Claude Code installed and signed in there, run
 
 - [Guide to the server](apps/server/install/GUIDE.md)
 - [What changed in each version](CHANGELOG.md)
-- [Design and decisions](_docs/DESIGN.md)
-- [Tasks for version 0.1](_docs/v0.1/TASKS.md)
 - [Rules for changing the code](CLAUDE.md)
 
 ## Licence
