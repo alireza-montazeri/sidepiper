@@ -131,8 +131,7 @@ test('the effort chosen starts the conversation, counts from the next message wh
   render(<Conversation />);
   await until(isReady);
   expect([...effort().options].map(({ textContent }) => textContent)).toEqual([
-    'Default effort',
-    ...['Low', 'Medium', 'High', 'Extra high', 'Max'].map((name) => expect.stringMatching(new RegExp(`^${name} effort: \\w`)) as string),
+    ...['Auto', 'Low', 'Medium', 'High', 'Extra high', 'Max'].map((name) => expect.stringMatching(new RegExp(`^${name} effort: \\w`)) as string),
   ]);
   expect(effort().value, 'the first one, when nothing was chosen before').toBe('default');
 

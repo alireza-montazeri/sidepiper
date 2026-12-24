@@ -35,7 +35,8 @@ export function nameModel(model: string): string {
 
 /** As Claude Code calls them, from least to most. A server may offer one that SidePiper doesn't know. */
 const EFFORTS = new Map([
-  ['default', 'Default effort'],
+  // As in Claude Code's own "/effort auto": no fixed level.
+  ['default', 'Auto effort: what suits the model'],
   ['low', 'Low effort: quick, uses less of your plan'],
   ['medium', 'Medium effort: for everyday work'],
   ['high', 'High effort: careful, for tricky work'],
