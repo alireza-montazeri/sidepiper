@@ -73,8 +73,15 @@ jobs:
       - run: sudo mv /home/linuxbrew /srv/linuxbrew
       - name: Install, update, go back and remove
         shell: bash
-        run: bash apps/server/test/installOnLinux.sh apps/server/sidepiper-server-*.tar.gz 2>&1 | tee "$RUNNER_TEMP/install.log"
+        # Straight into a file, not by way of "tee": the script compares the home folder with before, and leaves out the
+        # file that its own output goes to.
+        run: |
+          trap 'cat "$RUNNER_TEMP/install.log"' EXIT
+          bash apps/server/test/installOnLinux.sh apps/server/sidepiper-server-*.tar.gz > "$RUNNER_TEMP/install.log" 2>&1
       # On the page of the run, so that nobody has to search the log.
       - name: Name what failed
         if: failure()
-        run: grep -E '^(FAILED|Refused)' "$RUNNER_TEMP/install.log" | sed 's/^/::error::/'
+        run: |
+          awk '/^(FAILED|Refused)/ { if (text) print text; text = "::error::" $0; lines = 0; next }
+            text && /^ +\|/ && lines++ < 8 { text = text "%0A" $0 }
+            END { if (text) print text }' "$RUNNER_TEMP/install.log"

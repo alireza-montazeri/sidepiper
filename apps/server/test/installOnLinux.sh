@@ -90,10 +90,11 @@ also() { # <what is expected> <text that the last command said>
 not() { ! "$@"; }
 
 # Every file that the installer could touch: its name, kind, permissions, owner, size and time. Without the file that the
-# output of this script goes to, if there is one, and the certificates, which the system's own updates change at any time.
+# output of this script goes to, if there is one, the certificates, which the system's own updates change at any time, and
+# the log of the program that runs this on GitHub.
 OUTPUT=$(readlink /proc/$$/fd/1)
 snapshot() {
-  sudo find /etc /opt /usr/local "$HOME" \( -path "$WORK" -o -path "$OUTPUT" -o -path /etc/ssl/certs \) -prune -o -printf '%p %y %m %u %s %T@ %l\n' | sort > "$WORK/$1"
+  sudo find /etc /opt /usr/local "$HOME" \( -path "$WORK" -o -path "$OUTPUT" -o -path /etc/ssl/certs -o -name _diag \) -prune -o -printf '%p %y %m %u %s %T@ %l\n' | sort > "$WORK/$1"
 }
 
 wait_for() { # <seconds> <command>
