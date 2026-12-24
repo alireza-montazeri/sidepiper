@@ -11,7 +11,7 @@ SidePiper is unofficial. It is not made or endorsed by Anthropic. It runs Claude
 - **A server** with a 64-bit Linux that uses systemd, and at least 4 GB of memory. It can be a rented one, or a small computer at home. Tested with Ubuntu 26.04 on an Intel or AMD processor. Debian 13 and Raspberry Pi OS should work too, but nobody has tried them yet. Use a server that holds nothing else that matters to you. [Part 1](#1-your-own-account-on-the-server) says why.
 - **Your own Claude account**, and a browser that can open claude.ai. The browser can be on another computer.
 - **SSH.** You sign in to the server with it, and so does SidePiper. macOS and Linux have it already, and so do most Windows computers. If yours says that it doesn't know `ssh`, open Settings, search for "Optional features", and add "OpenSSH Client". No domain name and no certificate is needed.
-- **Two files** from the [Releases page](https://github.com/alireza-montazeri/sidepiper/releases/latest): `sidepiper-server-0.2.0.tar.gz` for the server, which [the quick way](#the-quick-way) or [part 4](#4-install-sidepiper) gets, and `sidepiper-0.2.0.vsix` for VS Code. Take both from the same release.
+- **Two files** from the [Releases page](https://github.com/alireza-montazeri/sidepiper/releases/latest): `sidepiper-server-0.3.0.tar.gz` for the server, which [the quick way](#the-quick-way) or [part 4](#4-install-sidepiper) gets, and `sidepiper-0.3.0.vsix` for VS Code. Take both from the same release.
 
 **About the commands:** put your own in place of `alex`, your account on the server, and `203.0.113.10`, the IP address of the server. Copy one block at a time. The server may ask for your password in between. If it then skipped the rest of a block, copy the block again: that is safe.
 
@@ -126,23 +126,23 @@ claude auth status
 On the server, get the package and check that it arrived whole:
 
 ```bash
-curl -fsSLO https://github.com/alireza-montazeri/sidepiper/releases/download/v0.2.0/sidepiper-server-0.2.0.tar.gz
-curl -fsSL https://github.com/alireza-montazeri/sidepiper/releases/download/v0.2.0/SHA256SUMS | sha256sum --check --ignore-missing
+curl -fsSLO https://github.com/alireza-montazeri/sidepiper/releases/download/v0.3.0/sidepiper-server-0.3.0.tar.gz
+curl -fsSL https://github.com/alireza-montazeri/sidepiper/releases/download/v0.3.0/SHA256SUMS | sha256sum --check --ignore-missing
 ```
 
-It has to say `sidepiper-server-0.2.0.tar.gz: OK`. If you have the package on your own computer instead, copy it to the server from there with `scp sidepiper-server-0.2.0.tar.gz alex@203.0.113.10:`.
+It has to say `sidepiper-server-0.3.0.tar.gz: OK`. If you have the package on your own computer instead, copy it to the server from there with `scp sidepiper-server-0.3.0.tar.gz alex@203.0.113.10:`.
 
 The checksum finds damage. To see also that GitHub built the package from the public code, run this wherever you have the [GitHub command line](https://cli.github.com) and the package:
 
 ```bash
-gh attestation verify sidepiper-server-0.2.0.tar.gz --repo alireza-montazeri/sidepiper
+gh attestation verify sidepiper-server-0.3.0.tar.gz --repo alireza-montazeri/sidepiper
 ```
 
 Then install it:
 
 ```bash
-tar -xzf sidepiper-server-0.2.0.tar.gz
-bash sidepiper-server-0.2.0/install.sh
+tar -xzf sidepiper-server-0.3.0.tar.gz
+bash sidepiper-server-0.3.0/install.sh
 ```
 
 The installer first checks the server. If something is missing, it lists everything at once with the commands that help, and changes nothing. Do what it says and start it again. You can run it as often as you like.
@@ -214,7 +214,7 @@ Then try the first command of this part again. It should say "It works" at once.
 
 ## 6. Connect VS Code
 
-1. In VS Code, open Extensions, then the `...` menu, then **Install from VSIX**, and choose `sidepiper-0.2.0.vsix`.
+1. In VS Code, open Extensions, then the `...` menu, then **Install from VSIX**, and choose `sidepiper-0.3.0.vsix`.
 2. Open SidePiper on the left. Enter the same as after `ssh`, such as `alex@203.0.113.10`, and press Connect. If SSH has a port of its own on your server, add it: `alex@203.0.113.10:2222`. A name from your own SSH settings works too.
 
 It says "Connected". Chat, Code and Agents are on the right, as a tab named SidePiper. Send a short message in the Chat tab to try it.
@@ -254,7 +254,7 @@ They work the same with and without `sudo` in front.
 
 ### Update SidePiper
 
-Get the new package from the [Releases page](https://github.com/alireza-montazeri/sidepiper/releases) as in [part 4](#4-install-sidepiper), with the new version in place of `0.2.0`. Then:
+Get the new package from the [Releases page](https://github.com/alireza-montazeri/sidepiper/releases) as in [part 4](#4-install-sidepiper), with the new version in place of `0.3.0`. Then:
 
 ```bash
 sidepiper update sidepiper-server-0.3.0.tar.gz
@@ -396,7 +396,7 @@ sidepiper status
 | VS Code: the server is receiving too much at once | Many large messages arrive at the same time. Wait a minute. If it keeps happening and nobody you know sends them, change the access key |
 | Nothing here helps | `sidepiper log` shows the last messages |
 
-To use another port than 8765, unpack the package and run `bash sidepiper-server-0.2.0/install.sh --port 8766`. SidePiper in VS Code finds it by itself.
+To use another port than 8765, unpack the package and run `bash sidepiper-server-0.3.0/install.sh --port 8766`. SidePiper in VS Code finds it by itself.
 
 ## Removing it
 

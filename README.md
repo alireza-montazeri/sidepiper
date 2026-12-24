@@ -42,7 +42,7 @@ Everything is on the [Releases page](https://github.com/alireza-montazeri/sidepi
    ```
 
    The [guide to the server](apps/server/install/GUIDE.md) says what it does, how to do the same by hand or on another Linux, and how to set up the SSH key.
-2. **The extension:** download `sidepiper-0.2.0.vsix`. In VS Code, open Extensions, then the `...` menu, then **Install from VSIX**, and choose the file.
+2. **The extension:** download `sidepiper-0.3.0.vsix`. In VS Code, open Extensions, then the `...` menu, then **Install from VSIX**, and choose the file.
 3. **Connect:** open SidePiper in the bar on the left and enter the same as after `ssh`, such as `alex@203.0.113.10`. Chat, Code and Agents are on the right, in a tab named SidePiper. If you don't see it, press **Open chat**.
 
 SidePiper isn't in the Marketplace, so VS Code doesn't update it by itself. For a new version, run a new `setup.sh` on the server and install the new `.vsix`.
@@ -52,7 +52,7 @@ SidePiper isn't in the Marketplace, so VS Code doesn't update it by itself. For 
 `SHA256SUMS`, beside the files, finds a damaged download. To see also that GitHub built a file from the code in this repository, use the [GitHub command line](https://cli.github.com). It works the same for `setup.sh`, which then checks the package that it downloads by itself:
 
 ```
-gh attestation verify sidepiper-0.2.0.vsix --repo alireza-montazeri/sidepiper
+gh attestation verify sidepiper-0.3.0.vsix --repo alireza-montazeri/sidepiper
 ```
 
 ## How well is it tested?
