@@ -79,9 +79,10 @@ jobs:
           trap 'cat "$RUNNER_TEMP/install.log"' EXIT
           bash apps/server/test/installOnLinux.sh apps/server/sidepiper-server-*.tar.gz > "$RUNNER_TEMP/install.log" 2>&1
       # On the page of the run, so that nobody has to search the log.
-      - name: Name what failed
-        if: failure()
+      - name: Name what failed, and what was tried again
+        if: always()
         run: |
-          awk '/^(FAILED|Refused)/ { if (text) print text; text = "::error::" $0; lines = 0; next }
+          [ -f "$RUNNER_TEMP/install.log" ] || exit 0
+          awk '/^(FAILED|Refused|NOTED)/ { if (text) print text; text = (/^NOTED/ ? "::warning::" : "::error::") $0; lines = 0; next }
             text && /^ +\|/ && lines++ < 8 { text = text "%0A" $0 }
             END { if (text) print text }' "$RUNNER_TEMP/install.log"
