@@ -20,7 +20,7 @@ const WANTS: Record<Approval['kind'], string> = {
 const REASONS: Record<FileApproval['why'], string> = {
   delete: 'SidePiper always asks before it deletes a file. You can undo it afterwards.',
   runs: 'This file can make your editor, Git or another program run something by itself. Look at the change before you allow it.',
-  setting: 'You chose to be asked before every change, in the settings of VS Code.',
+  setting: 'You chose Manual accept, so every change asks first.',
 };
 
 /** For a screen reader, when the question appears. The path or command as the card shows it, so that it can't sound like another. */

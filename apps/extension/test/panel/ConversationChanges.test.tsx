@@ -426,6 +426,7 @@ test('Manual accept asks before the next change while Claude works, and Auto acc
   expect(running.asksAlways).toBe(true);
   call('write_file', { path: 'b.txt', content: 'two' });
   await until(() => card() !== null);
+  expect(card()?.textContent, 'it names the choice as the message box does').toContain('You chose Manual accept');
   expect(await readdir(folder)).toEqual(['a.txt']);
 
   await user.selectOptions(accept(), 'auto');

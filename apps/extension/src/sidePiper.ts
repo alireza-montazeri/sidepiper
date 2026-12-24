@@ -32,7 +32,7 @@ export interface SidePiperOptions {
   readonly folder: ToolCallControlOptions['folder'];
   readonly hasUnsavedChanges: ToolCallControlOptions['hasUnsavedChanges'];
   readonly askBeforeEveryChange: ToolCallControlOptions['askBeforeEveryChange'];
-  /** Saves the user's choice. Call settingChanged once it counts, or tell the user why it can't be saved. */
+  /** Saves the user's choice. Call acceptChanged once it counts, or tell the user why it can't be saved. */
   readonly setAskBeforeEveryChange: (asks: boolean) => void;
   /** What Claude changed in the project, and the originals. */
   readonly changes: ProjectChanges;
@@ -519,8 +519,8 @@ export class SidePiper {
     this.#showState();
   }
 
-  /** Call when the user's choice to be asked before every change may be another one. */
-  settingChanged(): void {
+  /** Call when the user may have changed between Manual accept and Auto accept. */
+  acceptChanged(): void {
     this.#showState();
   }
 

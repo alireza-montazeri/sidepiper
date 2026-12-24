@@ -298,7 +298,7 @@ function ModelPicker({ mode, choice: { models, otherModels, takesNames, model },
 
 const ACCEPTS: Record<Accept, string> = {
   manual: 'Manual accept: every change and command asks first',
-  auto: 'Auto accept: changes apply at once, commands ask first',
+  auto: 'Auto accept: changes apply at once, risky ones and commands ask first',
 };
 
 /** Applies at once, in every conversation, so also while a message is on its way. */

@@ -199,7 +199,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
           return;
         }
         asksAlways = asks;
-        sidePiper.settingChanged();
+        sidePiper.acceptChanged();
       });
     },
     changes: await Changes.open(kept.storage),
@@ -339,7 +339,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     },
     set asksAlways(asks) {
       asksAlways = asks;
-      sidePiper.settingChanged();
+      sidePiper.acceptChanged();
     },
     savesSettings: true,
     get waiting() {

@@ -29,7 +29,7 @@ const button = (name: string) => within(card()).getByRole('button', { name });
 test.each<[string, Partial<FileApproval>, RegExp[]]>([
   ['a file to delete', {}, [/^Claude wants to delete a file/, /12 lines/, /always asks before.*delete.*can undo/is]],
   ['a new file that can make something run', { kind: 'create', why: 'runs', path: '.vscode/tasks.json', lines: { added: 3, removed: 0 } }, [/^Claude wants to create a file/, /3 lines/, /can make.*run something.*by itself.*look at the change/is]],
-  ['a change while the setting is on', { kind: 'change', why: 'setting', lines: { added: 1, removed: 2 } }, [/^Claude wants to change a file/, /1 line added, 2 lines removed/, /chose to be asked before every change/i]],
+  ['a change while the setting is on', { kind: 'change', why: 'setting', lines: { added: 1, removed: 2 } }, [/^Claude wants to change a file/, /1 line added, 2 lines removed/, /You chose Manual accept, so every change asks first/]],
   ['a picture', { lines: 'notText' }, [/isn't text/i]],
   ['other line endings', { kind: 'change', why: 'setting', lines: 'endings' }, [/only.*line endings/i]],
 ])('says in plain words what Claude wants, and why SidePiper asks: %s', (_, details, said) => {

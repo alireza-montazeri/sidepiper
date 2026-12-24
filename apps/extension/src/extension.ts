@@ -81,7 +81,7 @@ async function start(context: vscode.ExtensionContext, panel: PanelView, connect
     setAskBeforeEveryChange: (asks) => {
       setAskBeforeEveryChange(asks).catch(() => {
         void vscode.window
-          .showErrorMessage("VS Code couldn't save your choice, so nothing changed. Its settings file may have a mistake in it. Correct that, then choose again.", 'Open settings file')
+          .showErrorMessage("VS Code couldn't save your choice, so nothing changed. Its settings file may have a mistake in it, or be write-protected. Correct that, then choose again.", 'Open settings file')
           .then((choice) => choice && vscode.commands.executeCommand('workbench.action.openSettingsJson'));
       });
     },
@@ -175,7 +175,7 @@ async function start(context: vscode.ExtensionContext, panel: PanelView, connect
       sidePiper.folderChanged();
     }),
     onAskBeforeEveryChange(() => {
-      sidePiper.settingChanged();
+      sidePiper.acceptChanged();
     }),
   );
   await sidePiper.start();
