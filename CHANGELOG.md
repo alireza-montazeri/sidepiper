@@ -2,6 +2,10 @@
 
 The extension and the server share one version number. Install both from the same release.
 
+## Unreleased
+
+- **Skills:** type `/` in Code or Agents to choose one of Claude Code's own skills, or one that you installed on your server. Claude can also choose one by itself, and the conversation says so. The list shows once both the server and the extension are updated.
+
 ## 0.1.0 (24 December 2026)
 
 The first release.

@@ -266,6 +266,35 @@ sidepiper restart
 
 If you also use Claude Code yourself on this server, it may update itself while you do.
 
+### Add skills
+
+A skill is a set of instructions for one kind of work. In Code and Agents, typing `/` shows the ones that Claude Code has on this server. Some come with it. You can add more here, in two ways:
+
+**From a plugin.** This adds Anthropic's own collection, and then one plugin from it, for the design of web pages:
+
+```bash
+claude plugin marketplace add anthropics/claude-plugins-official
+claude plugin install frontend-design@claude-plugins-official
+```
+
+`claude plugin list` shows what is installed, and `claude plugin uninstall <name>` removes it.
+
+**One of your own.** Make a folder with its name in `~/.claude/skills`, and in it a file named `SKILL.md`:
+
+```
+---
+name: release-notes
+description: Writes release notes from the latest changes
+---
+Look at what changed since the last version, and write it down for people who don't program.
+```
+
+New skills show after VS Code connects again: run **Developer: Reload Window** there. SidePiper doesn't need a restart.
+
+Only add skills from people you trust. Claude follows them like your own words, for everyone who uses this server.
+
+**What doesn't work here:** a skill's scripts and hooks, because nothing of a skill runs on the server. The same goes for a plugin's own agents and tool servers, for skills that need a terminal, and for `/code-review ultra`, a review in the cloud that costs extra.
+
 ### Update everything else
 
 ```bash

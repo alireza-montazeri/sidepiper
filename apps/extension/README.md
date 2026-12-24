@@ -14,6 +14,8 @@ Then open SidePiper in the bar on the left and enter the same as after `ssh`, su
 - **Code:** Claude works in the folder that is open in VS Code. Every changed file is listed, with Keep and Undo, and commands ask first.
 - **Agents:** run several tasks at once, and see which one waits for you.
 
+In Code and Agents, type `/` to choose one of the skills that Claude Code has on your server.
+
 When something goes wrong, press **Copy details for support** and put the text in a [new issue](https://github.com/alireza-montazeri/sidepiper/issues). It holds no key, address, folder or conversation.
 
 [Everything else about SidePiper](https://github.com/alireza-montazeri/sidepiper#readme) · [Privacy](https://github.com/alireza-montazeri/sidepiper/blob/main/PRIVACY.md) · [Report a security problem](https://github.com/alireza-montazeri/sidepiper/blob/main/SECURITY.md)

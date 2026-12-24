@@ -14,6 +14,7 @@ Claude Code runs on your server, with your own sign-in. The extension connects t
 - **Code:** Claude lists, reads, searches, creates, changes and deletes files in your folder, runs commands and starts apps. Every changed file is listed, with VS Code's before-and-after view, Keep and Undo.
 - **Agents:** run several tasks at once, and see which one waits for you.
 - **You decide what asks first.** Commands ask first and show exactly what will run. Changes to files apply at once and can be undone, or ask each time with Manual accept. In Auto mode nothing asks: Claude Code's own safety check stops what looks risky. It can miss something, and you turn it on for one conversation at a time.
+- **Skills:** type `/` in Code or Agents and choose one of Claude Code's own skills, such as `/simplify` or `/code-review`, or one that you [installed on your server](apps/server/install/GUIDE.md#add-skills).
 - **Models and effort** are chosen for each message.
 - **Interruptions are safe.** A dropped connection or a restart never makes a change or a command happen twice.
 
