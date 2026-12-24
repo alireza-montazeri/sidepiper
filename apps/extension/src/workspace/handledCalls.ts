@@ -5,7 +5,7 @@ import { MAX_TOOL_RESULT_LENGTH, StepOutcomeSchema } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { parseJson } from '../connection/parseJson';
 import { notKept } from './notKept';
-import { isMissing } from './projectFiles';
+import { isMissing, whenFree } from './projectFiles';
 import type { ToolOutcome } from './workspaceTools';
 
 /** Far longer than Claude Code waits for a call, so that a call offered again is never carried out a second time. */
@@ -128,7 +128,7 @@ export class HandledCalls {
       await mkdir(dirname(this.#file), { recursive: true, mode: 0o700 });
       const record: z.infer<typeof RecordSchema> = { version: 1, calls: [...this.#calls.values()] };
       await writeFile(`${this.#file}.new`, JSON.stringify(record), { mode: 0o600, flush: true });
-      await rename(`${this.#file}.new`, this.#file);
+      await whenFree(() => rename(`${this.#file}.new`, this.#file));
     };
     const written = this.#last.then(write);
     this.#last = written.catch(() => undefined);

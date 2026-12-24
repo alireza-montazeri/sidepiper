@@ -5,7 +5,7 @@ import { StepOutcomeSchema, type StepOutcome } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { parseJson } from '../connection/parseJson';
 import { countLines, type LineCounts } from './countLines';
-import { codeOf, fileKey, hashOf, hashOfFile, isMissing, isWithoutLinks, mayWrite, placeOf, removeFile, removeIfEmpty, replaceFile, temporaryFor, type FileVersion } from './projectFiles';
+import { codeOf, fileKey, hashOf, hashOfFile, isMissing, isWithoutLinks, mayWrite, placeOf, removeFile, removeIfEmpty, replaceFile, temporaryFor, whenFree, type FileVersion } from './projectFiles';
 import { notKept } from './notKept';
 import { Refusal } from './projectPath';
 
@@ -433,7 +433,7 @@ export class Changes {
       known.isInTheWay = false;
     }
     await writeFile(`${file}.new`, JSON.stringify(record), { mode: 0o600, flush: true });
-    await rename(`${file}.new`, file);
+    await whenFree(() => rename(`${file}.new`, file));
   }
 
   /**
