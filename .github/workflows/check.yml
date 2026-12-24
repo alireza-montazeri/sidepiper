@@ -55,8 +55,13 @@ jobs:
       - run: npm ci
       - run: npm run audit:dependencies
 
-  # The server's installer, for real. This machine is thrown away afterwards, which the script wants to be told.
+  # The server's installer, and the script that sets up a server from the start, for real. Each has a machine of its own,
+  # which is thrown away afterwards. The tests want to be told that.
   install-on-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [installOnLinux, setupOnLinux]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -71,13 +76,13 @@ jobs:
       - run: sudo touch /etc/sidepiper-throwaway
       # GitHub's machine has Homebrew in the folder that the script makes for itself, and the script refuses to touch it.
       - run: sudo mv /home/linuxbrew /srv/linuxbrew
-      - name: Install, update, go back and remove
+      - name: Install on this machine
         shell: bash
         # Straight into a file, not by way of "tee": the script compares the home folder with before, and leaves out the
         # file that its own output goes to.
         run: |
           trap 'cat "$RUNNER_TEMP/install.log"' EXIT
-          bash apps/server/test/installOnLinux.sh apps/server/sidepiper-server-*.tar.gz > "$RUNNER_TEMP/install.log" 2>&1
+          bash "apps/server/test/${{ matrix.test }}.sh" apps/server/sidepiper-server-*.tar.gz > "$RUNNER_TEMP/install.log" 2>&1
       # On the page of the run, so that nobody has to search the log.
       - name: Name what failed, and what was tried again
         if: always()
