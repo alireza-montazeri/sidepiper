@@ -1,11 +1,11 @@
 import { ErrorAnswerSchema } from '@sidepiper/protocol';
 import { expect, test } from 'vitest';
-import { until } from '../../../test/support/clock';
+import { settle, until } from '../../../test/support/clock';
 import { memoryInUse } from '../../../test/support/memory';
 import { bearer } from './support/send';
 import { startChat } from './support/startChat';
 import { callDirectly, toolAccessOf } from './support/toolServer';
-import { startUpload } from './support/upload';
+import { startUpload, type Upload } from './support/upload';
 
 const MB = 1024 * 1024;
 const TOO_MUCH = 'The SidePiper server is receiving too much at once right now. Wait a minute, then send this again.';
@@ -81,17 +81,24 @@ test(
     const large = (declared: boolean) => upload(`/v1/sessions/${id}/messages`, 4 * MB, declared);
     /** The spaces are no message, so 400 means that the server took it in and read it. */
     const largeOne = async (declared = true) => (await (await large(declared)).finish()).status;
+    /** One that the server counts. If another is read before it, that one takes the room and this one is refused, so both start again. */
+    const oneThatIsCounted = async (declared: boolean): Promise<Upload> => {
+      for (;;) {
+        const first = await large(declared);
+        await settle();
+        if ((await largeOne(declared)) === 429) return first;
+        await first.finish();
+      }
+    };
 
     for (const declared of [true, false]) {
       const how = declared ? 'with its size declared' : 'without its size';
-      const first = await large(declared);
-      // The network can hold the first one before the server has read and counted it.
-      await until(async () => (await largeOne(declared)) === 429);
+      const first = await oneThatIsCounted(declared);
       // Once more, because what one that doesn't say its size takes before it is refused still fits once.
       expect(await largeOne(declared), `another one ${how}, while the first is there`).toBe(429);
       expect((await first.finish()).status, `the first one ${how}`).toBe(400);
       expect(await largeOne(), `after an answer to one ${how}`).toBe(400);
-      (await large(declared)).breakOff();
+      (await oneThatIsCounted(declared)).breakOff();
       await until(async () => (await largeOne()) === 400);
     }
     // Each takes room up to the 280 KB of a tool result, and then turns out to be larger. Kept, that would be 5.5 MB.
