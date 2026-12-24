@@ -229,8 +229,8 @@ start_build() { # <build>, with the settings as they are now. Succeeds once it a
     fi &&
     unit_for "$1" > "$UNIT.new" &&
     put_in_place "$UNIT" &&
-    # The socket after it. With another port, a power cut between the two leaves SidePiper at the port that the proxy
-    # knows, and the installer, which goes by the service file, can go on.
+    # The socket after it. With another port, a power cut between the two leaves SidePiper at the port that is in use,
+    # and the installer, which goes by the service file, can go on.
     if [ -f "$PROGRAM_DIR/$1/sidepiper.socket" ]; then
       socket_for "$1" > "$SOCKET.new" && put_in_place "$SOCKET"
     fi &&

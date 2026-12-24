@@ -2,7 +2,7 @@
 #
 # The system opens it as it starts, before anyone can sign in, and keeps it open while SidePiper restarts, is updated,
 # crashes or waits for a problem to be fixed. So no other account on this server can take the port and catch the access key
-# that the proxy passes on. Connections that arrive in between wait until SidePiper takes them.
+# that arrives through SSH. Connections that arrive in between wait until SidePiper takes them.
 
 [Unit]
 Description=Port of the SidePiper server

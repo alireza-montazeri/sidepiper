@@ -259,8 +259,6 @@ GUIDE.md
 SHA256SUMS
 VERSION
 common.sh
-https/Caddyfile
-https/cloudflare-tunnel.yml
 install.sh
 sidepiper
 sidepiper-server.mjs
@@ -332,7 +330,7 @@ cp "$WORK/before" "$WORK/before-installing"
 
 says 'the installer installs and starts SidePiper' 0 'is installed and running' bash install.sh
 also 'and says that Claude is signed in' 'signed in with a subscription'
-also 'and what is left to do' 'an https:// address'
+also 'and what is left to do' 'Now connect from VS Code'
 not grep -q -F -f "$KEY_FILE" "$WORK/output"
 result $? '... without showing the access key'
 check 'the access key opens it' is_up
@@ -442,7 +440,7 @@ sudo rm -r /run/systemd/system.control/sidepiper.service.d && sudo systemctl dae
 cp "$KEY_FILE" "$WORK/key" && echo damaged > "$KEY_FILE"
 sudo systemctl restart sidepiper
 started=$(service NRestarts)
-# Like a proxy that passes on each request of a window that tries again and again.
+# Like VS Code, which passes on each request of a window that tries again and again.
 (
   end=$((SECONDS + 60))
   while [ $SECONDS -lt $end ]; do
@@ -671,7 +669,7 @@ cut_installer "$WORK/c/sidepiper-server-0.1.0" 8766 > /dev/null 2>&1
 named() { grep -ohE '(SIDEPIPER_PORT=|ListenStream=127.0.0.1:)[0-9]+' /etc/systemd/system/sidepiper.{service,socket} | grep -oE '[0-9]+$' | sort -u | wc -l; }
 check 'a change of port is cut off with one of the two files at each port' [ "$(named)" = 2 ]
 sudo systemctl stop sidepiper sidepiper.socket && sudo systemctl daemon-reload && sudo systemctl start sidepiper.socket sidepiper
-check 'a change of port that is cut off leaves SidePiper where the proxy looks for it' wait_for 15 is_up
+check 'a change of port that is cut off leaves SidePiper where it was' wait_for 15 is_up
 check '... and the system holds that port' system_holds 8765
 says '... and the installer can go on with it' 0 'is installed and running' bash "$WORK/c/sidepiper-server-0.1.0/install.sh" --port 8766
 sudo systemctl stop sidepiper sidepiper.socket

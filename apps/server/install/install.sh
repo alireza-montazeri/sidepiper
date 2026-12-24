@@ -66,7 +66,7 @@ If you only have the account "root", make one of your own first. Part 1 of GUIDE
 }
 
 # What comes after <name> in the service file of the SidePiper that is installed. Empty if there is none. Not from the
-# settings: if they are damaged, repairing them must not change the account, or the port that the proxy knows.
+# settings: if they are damaged, repairing them must not change the account, or the port that VS Code finds.
 installed() { sed -n "s/^$1\([^ ]*\).*/\1/p" "$UNIT" 2> /dev/null || true; }
 
 # Looks where the owner's own shell looks. The service gets full paths, because it doesn't look there.
@@ -226,8 +226,8 @@ install_build() {
   say
   describe_claude
   if [ "$is_first" = no ]; then return; fi
-  say "What is left is an https:// address. Part 5 of the guide says how: less $PROGRAM_DIR/current/GUIDE.md"
-  say 'VS Code asks for that address and the access key. To see the key: sidepiper key'
+  say "Now connect from VS Code. It asks for the same address as ssh does: $OWNER@ and the address of this server."
+  say "It needs an SSH key to sign in with. Part 5 of the guide says how: less $PROGRAM_DIR/current/GUIDE.md"
 }
 
 # Named after its content too, because two builds of the same version can differ while nothing is published.
