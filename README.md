@@ -49,7 +49,7 @@ SidePiper isn't in the Marketplace, so VS Code doesn't update it by itself. For 
 
 ### Check what you downloaded
 
-`SHA256SUMS`, beside the files, finds a damaged download. To see also that GitHub built a file from the code in this repository, use the [GitHub command line](https://cli.github.com):
+`SHA256SUMS`, beside the files, finds a damaged download. To see also that GitHub built a file from the code in this repository, use the [GitHub command line](https://cli.github.com). It works the same for `setup.sh`, which then checks the package that it downloads by itself:
 
 ```
 gh attestation verify sidepiper-0.2.0.vsix --repo alireza-montazeri/sidepiper

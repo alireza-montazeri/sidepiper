@@ -11,7 +11,7 @@ SidePiper is unofficial. It is not made or endorsed by Anthropic. It runs Claude
 - **A server** with a 64-bit Linux that uses systemd, and at least 4 GB of memory. It can be a rented one, or a small computer at home. Tested with Ubuntu 26.04 on an Intel or AMD processor. Debian 13 and Raspberry Pi OS should work too, but nobody has tried them yet. Use a server that holds nothing else that matters to you. [Part 1](#1-your-own-account-on-the-server) says why.
 - **Your own Claude account**, and a browser that can open claude.ai. The browser can be on another computer.
 - **SSH.** You sign in to the server with it, and so does SidePiper. macOS and Linux have it already, and so do most Windows computers. If yours says that it doesn't know `ssh`, open Settings, search for "Optional features", and add "OpenSSH Client". No domain name and no certificate is needed.
-- **Two files** from the [Releases page](https://github.com/alireza-montazeri/sidepiper/releases/latest): `sidepiper-server-0.2.0.tar.gz` for the server, which [part 4](#4-install-sidepiper) gets, and `sidepiper-0.2.0.vsix` for VS Code. Take both from the same release.
+- **Two files** from the [Releases page](https://github.com/alireza-montazeri/sidepiper/releases/latest): `sidepiper-server-0.2.0.tar.gz` for the server, which [the quick way](#the-quick-way) or [part 4](#4-install-sidepiper) gets, and `sidepiper-0.2.0.vsix` for VS Code. Take both from the same release.
 
 **About the commands:** put your own in place of `alex`, your account on the server, and `203.0.113.10`, the IP address of the server. Copy one block at a time. The server may ask for your password in between. If it then skipped the rest of a block, copy the block again: that is safe.
 
@@ -28,11 +28,11 @@ If the server doesn't know `curl`, run `apt update && apt install -y curl` first
 
 The script looks at the server, says what it is going to do, and asks before it does it. What it needs from you:
 
-- **A name and a password for a new account,** if you have only `root`, or an account whose `sudo` asks for no password. The SSH keys of the account you use now open the new one too.
+- **A name and a password for a new account,** if you have only `root`, or an account whose `sudo` asks for no password. The SSH keys of the account you use now open the new one too. You can also name an account that is there already.
 - **Your password on the server,** when `sudo` asks for it.
 - **Your sign-in to Claude.** It shows a link, which you open in a browser on any computer. The script never sees this sign-in.
 
-What is there already stays as it is. If something goes wrong, the script says what to do, and you can run it again as often as you like. Besides the places in the table of [part 4](#4-install-sidepiper), it changes only what is missing: the account, Node.js in `/usr/local`, Claude Code in your home folder, and `curl`, `ca-certificates`, `iproute2` and `openssh-server` from the packages of the system. With `openssh-server`, others on the same network can reach the server's SSH.
+What is there already stays as it is. If something goes wrong, the script says what to do, and you can run it again as often as you like. Besides the places in the table of [part 4](#4-install-sidepiper), it changes only what is missing: the account, Node.js in `/usr/local`, Claude Code in your home folder, and `sudo`, `curl`, `ca-certificates`, `iproute2` and `openssh-server` from the packages of the system. With `openssh-server`, others on the same network can reach the server's SSH.
 
 At the end it shows what to enter in VS Code. Go on with [part 5](#5-sign-in-with-an-ssh-key), or with [part 6](#6-connect-vs-code) if it says that the account has an SSH key.
 
