@@ -429,17 +429,34 @@ check '... and no Claude is left' works_on 0
 check '... and nobody else can take its port while it is stopped' not can_take_port 8765
 says 'restart starts it again' 0 'is running' sidepiper restart
 
-start_chat
-main=$(service MainPID)
 sudo systemctl set-property --runtime sidepiper MemoryMax=400M MemorySwapMax=0
-touch "$FAKE/hungry"
-hungry=$(ask "$KEY_FILE" -d '{"project":"project-one","mode":"chat"}' "$SERVER/v1/sessions" | sed 's/.*"id":"\([^"]*\)".*/\1/')
-ask "$KEY_FILE" -o /dev/null -d '{"text":"Eat"}' "$SERVER/v1/sessions/$hungry/messages?project=project-one"
 has_failed() { ask "$KEY_FILE" "$SERVER/v1/sessions/$hungry?project=project-one" | grep -q '"lastRequest":"failed"'; }
-check 'a Claude that uses up the memory is ended' wait_for 30 has_failed
-check '... by the system' [ "$(awk '$1 == "oom_kill" { print $2 }' /sys/fs/cgroup/system.slice/sidepiper.service/memory.events)" = 1 ]
-check '... and the server and the other Claude go on' [ "$main $(working_claudes)" = "$(service MainPID) 1" ]
-rm "$FAKE/hungry"
+# How many programs of SidePiper the system has ended, because the memory was used up.
+ended_by_system() { awk '$1 == "oom_kill" { print $2 }' /sys/fs/cgroup/system.slice/sidepiper.service/memory.events 2> /dev/null || echo 0; }
+# Has one Claude use up the memory while another works. Says what ended, and fails unless it was that one alone.
+only_the_hungry_one_ends() {
+  local main before happened told=yes
+  works_on 1 || start_chat || { echo 'No other Claude got to work.'; return 1; }
+  main=$(service MainPID) before=$(ended_by_system)
+  touch "$FAKE/hungry"
+  hungry=$(ask "$KEY_FILE" -d '{"project":"project-one","mode":"chat"}' "$SERVER/v1/sessions" | sed 's/.*"id":"\([^"]*\)".*/\1/')
+  ask "$KEY_FILE" -o /dev/null -d '{"text":"Eat"}' "$SERVER/v1/sessions/$hungry/messages?project=project-one"
+  wait_for 30 has_failed || told=no
+  rm "$FAKE/hungry"
+  happened="ended by the system: $(($(ended_by_system) - before)), others at work: $(working_claudes), user told: $told, server: $(service MainPID)"
+  echo "$happened (before: $main)"
+  sudo journalctl -k --since -1min --no-pager -o cat | grep 'Killed process'
+  [ "$happened" = "ended by the system: 1, others at work: 1, user told: yes, server: $main" ]
+}
+# Linux chooses what to end, and once on GitHub something else was gone too. So this may be tried twice, and says what
+# happened. A setting that stops the whole service fails both times.
+if ! only_the_hungry_one_ends > "$WORK/output" 2>&1; then
+  echo 'NOTED   more than the Claude that used up the memory ended, so this is tried again'
+  hide_keys < "$WORK/output" | sed 's/^/        | /'
+  wait_for 30 is_up
+  only_the_hungry_one_ends > "$WORK/output" 2>&1
+fi
+result $? 'a Claude that uses up the memory is ended by the system, and the server and the other Claude go on'
 sudo rm -r /run/systemd/system.control/sidepiper.service.d && sudo systemctl daemon-reload
 
 cp "$KEY_FILE" "$WORK/key" && echo damaged > "$KEY_FILE"
