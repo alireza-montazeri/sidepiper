@@ -14,7 +14,7 @@ export const NEW = 'new';
  */
 export const SavedDraftsSchema = z.record(
   z.string(),
-  z.object({ text: z.string(), model: z.string().optional(), lostFiles: z.array(z.string()).optional() }),
+  z.object({ text: z.string(), model: z.string().optional(), effort: z.string().optional(), lostFiles: z.array(z.string()).optional() }),
 );
 export type SavedDrafts = z.infer<typeof SavedDraftsSchema>;
 
@@ -23,6 +23,12 @@ export interface Kept<Value> {
   load(): Value;
   /** May fail without a word. Losing it only loses what was kept. */
   save(value: Value): void;
+}
+
+/** Only what was chosen. */
+export interface Chosen {
+  readonly model?: string | undefined;
+  readonly effort?: string | undefined;
 }
 
 /** Typing changes a draft with every key, and each save writes all of them. */
@@ -37,15 +43,16 @@ interface Attached {
 
 interface Draft {
   text: string;
-  /** Chosen for the next message of a conversation that has a model of its own. */
+  /** Chosen for the next message, and different from what it would use otherwise. The same goes for the effort. */
   model: string | undefined;
+  effort: string | undefined;
   files: readonly Attached[];
   lostFiles: readonly string[];
   /** Files left out since the panel let them through. Only until the next change of the files, and never saved. */
   refusals: readonly Problem[];
 }
 
-const EMPTY: Draft = { text: '', model: undefined, files: [], lostFiles: [], refusals: [] };
+const EMPTY: Draft = { text: '', model: undefined, effort: undefined, files: [], lostFiles: [], refusals: [] };
 
 /**
  * The unsent message of each conversation, so that text and files never end up in another one. The panel holds what is
@@ -59,8 +66,8 @@ export class Drafts {
 
   constructor(kept: Kept<SavedDrafts>) {
     this.#kept = kept;
-    for (const [key, { text, model, lostFiles = [] }] of Object.entries(SavedDraftsSchema.catch({}).parse(kept.load()))) {
-      this.#drafts.set(key, { text, model, files: [], lostFiles, refusals: [] });
+    for (const [key, { text, model, effort, lostFiles = [] }] of Object.entries(SavedDraftsSchema.catch({}).parse(kept.load()))) {
+      this.#drafts.set(key, { text, model, effort, files: [], lostFiles, refusals: [] });
     }
   }
 
@@ -69,9 +76,9 @@ export class Drafts {
     return { key, text, textRevision: this.#textRevision, files: files.map(viewOf), lostFiles: [...lostFiles], refusals: [...refusals] };
   }
 
-  /** Undefined if none was chosen for it. */
-  modelOf(key: string): string | undefined {
-    return this.#drafts.get(key)?.model;
+  chosenFor(key: string): Chosen {
+    const { model, effort } = this.#drafts.get(key) ?? EMPTY;
+    return { model, effort };
   }
 
   /** In the order they were attached. */
@@ -84,9 +91,9 @@ export class Drafts {
     this.#change(key, { text });
   }
 
-  /** Undefined goes back to the conversation's own model. */
-  choose(key: string, model: string | undefined): void {
-    this.#change(key, { model });
+  /** Undefined goes back to what the conversation would use otherwise. What isn't mentioned stays. */
+  choose(key: string, chosen: Chosen): void {
+    this.#change(key, chosen);
   }
 
   /**
@@ -124,7 +131,7 @@ export class Drafts {
 
   /**
    * Text and files belong to another conversation now, as when the first message started one, or the conversation is
-   * gone. What is already there stays first. A model chosen for the old one doesn't count for the other.
+   * gone. What is already there stays first. A model or an effort chosen for the old one doesn't count for the other.
    */
   move(from: string, to: string): void {
     const moving = this.#drafts.get(from);
@@ -159,7 +166,8 @@ export class Drafts {
 
   #change(key: string, change: Partial<Draft>): void {
     const draft = { ...EMPTY, ...this.#drafts.get(key), ...change };
-    const isEmpty = draft.text === '' && draft.model === undefined && draft.files.length === 0 && draft.lostFiles.length === 0 && draft.refusals.length === 0;
+    const isChosen = draft.model !== undefined || draft.effort !== undefined;
+    const isEmpty = draft.text === '' && !isChosen && draft.files.length === 0 && draft.lostFiles.length === 0 && draft.refusals.length === 0;
     if (isEmpty) this.#drafts.delete(key);
     else this.#drafts.set(key, draft);
     this.#saveSoon();
@@ -175,9 +183,9 @@ export class Drafts {
   #save(): void {
     this.#saveTimer = undefined;
     const saved: SavedDrafts = {};
-    for (const [key, { text, model, files, lostFiles }] of this.#drafts) {
+    for (const [key, { text, model, effort, files, lostFiles }] of this.#drafts) {
       const lost = [...lostFiles, ...files.map(({ attachment }) => attachment.name)];
-      saved[key] = { text, ...(model !== undefined && { model }), ...(lost.length > 0 && { lostFiles: lost }) };
+      saved[key] = { text, ...(model !== undefined && { model }), ...(effort !== undefined && { effort }), ...(lost.length > 0 && { lostFiles: lost }) };
     }
     this.#kept.save(saved);
   }

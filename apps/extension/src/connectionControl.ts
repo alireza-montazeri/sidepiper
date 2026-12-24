@@ -2,6 +2,7 @@ import { BillingSchema, type Billing, type ProjectId, type ServerEvent } from '@
 import * as z from 'zod';
 import type { Kept } from './chat/drafts';
 import { Connection, type ClaudeState, type ConnectionState, type Request } from './connection/connection';
+import { NOTHING_OFFERED, type Offer } from './connection/offer';
 import { notConnected, ProblemError, type Problem } from './connection/problems';
 import { kindOfAddress } from './connection/serverAddress';
 import type { SshProgram } from './connection/sshTunnel';
@@ -93,9 +94,9 @@ export class ConnectionControl {
     return this.#current?.credentials.address ?? null;
   }
 
-  /** Offered by the server this window works with, the first being its default. Empty until it has connected once. */
-  get models(): readonly string[] {
-    return this.#current?.connection.models ?? [];
+  /** What the user can choose with the server this window works with. Nothing until it has connected once. */
+  get offer(): Offer {
+    return this.#current?.connection.offer ?? NOTHING_OFFERED;
   }
 
   get isConnected(): boolean {

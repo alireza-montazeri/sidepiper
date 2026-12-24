@@ -17,11 +17,13 @@ import {
 import * as z from 'zod';
 import { RefusedError } from '../connection/answers';
 import { UnansweredError, type Request } from '../connection/connection';
+import type { Offer } from '../connection/offer';
 import { ProblemError, type Problem } from '../connection/problems';
 import type { ChatView, DraftView, ListedConversation, PictureView, SendView } from '../panel/messages';
 import { visible } from '../text/visible';
 import type { OpenRequests } from '../workspace/openRequests';
-import { Drafts, NEW, type Kept, type SavedDrafts } from './drafts';
+import { Choices, type LastChoice } from './choices';
+import { Drafts, NEW, type Chosen, type Kept, type SavedDrafts } from './drafts';
 
 /** The conversation used last in a folder, and the server that has it. */
 export interface LastConversation {
@@ -45,8 +47,7 @@ export interface ChatControlOptions {
   readonly drafts: Kept<SavedDrafts>;
   /** Told what the user asks for, because that lets Claude use the project. Null in Chat, where Claude never may. */
   readonly openRequests: OpenRequests | null;
-  /** The model chosen last, in any folder. New conversations start with it. */
-  readonly lastModel: Kept<string | null>;
+  readonly lastChoice: LastChoice;
   /** Throws a ProblemError. */
   readonly request: <Answer>(request: Request<Answer>) => Promise<Answer>;
   /** Something that the panel shows is different now. */
@@ -145,11 +146,10 @@ interface Sending {
 export class ChatControl {
   readonly #options: ChatControlOptions;
   readonly #drafts: Drafts;
+  readonly #choices: Choices;
   /** The server whose conversations these are. */
   #server: string | null = null;
   #isConnected = false;
-  /** Offered by the server, the first being its default. */
-  #models: readonly string[] = [];
   /** Every conversation of this project and this tab. Null until the server has said which there are. */
   #listed: Map<string, SessionSummary> | null = null;
   #shown: Shown | null = null;
@@ -164,6 +164,7 @@ export class ChatControl {
   constructor(options: ChatControlOptions) {
     this.#options = options;
     this.#drafts = new Drafts(options.drafts);
+    this.#choices = new Choices(this.#drafts, options.lastChoice);
   }
 
   get view(): ChatView {
@@ -174,31 +175,8 @@ export class ChatControl {
       send: this.#sending && sendView(this.#sending),
       isStopping: this.#isStopping,
       conversations: this.#listed && listed(this.#listed),
-      models: [...this.#models],
-      model: this.#model,
-      unofferedModel: this.#shown ? null : this.#unofferedModel,
+      choice: this.#choices.view(this.#key, this.#listed?.get(this.#key)),
     };
-  }
-
-  /** What the next message in the open conversation uses. Null until the server has said which models it offers. */
-  get #model(): string | null {
-    const shown = this.#shown;
-    if (!shown) return this.#newModel;
-    const chosen = this.#drafts.modelOf(shown.id);
-    if (chosen !== undefined && this.#models.includes(chosen)) return chosen;
-    return this.#listed?.get(shown.id)?.model ?? null;
-  }
-
-  /** The last choice, if the server still offers it. */
-  get #newModel(): string | null {
-    const last = this.#options.lastModel.load();
-    return last !== null && this.#models.includes(last) ? last : (this.#models[0] ?? null);
-  }
-
-  /** The last choice, if the server doesn't offer it any more. */
-  get #unofferedModel(): string | null {
-    const last = this.#options.lastModel.load();
-    return last !== null && this.#models.length > 0 && !this.#models.includes(last) ? last : null;
   }
 
   /** The unsent message of the open conversation. */
@@ -235,9 +213,9 @@ export class ChatControl {
   }
 
   /** Call after every change of the connection. Another server has other conversations. */
-  useServer(address: string | null, isConnected: boolean, models: readonly string[]): void {
+  useServer(address: string | null, isConnected: boolean, offer: Offer): void {
     this.#isConnected = isConnected;
-    this.#models = models;
+    this.#choices.useOffer(offer);
     if (!isConnected) clearTimeout(this.#retry);
     if (address === this.#server) return;
     this.#server = address;
@@ -297,11 +275,12 @@ export class ChatControl {
     if (key === this.#key) this.#options.onDraft();
   }
 
-  /** Counts from the next message of that conversation, and for new conversations from now on. */
-  chooseModel(key: string, model: string): void {
-    if (!this.#models.includes(model)) return;
-    this.#options.lastModel.save(model);
-    if (key !== NEW) this.#drafts.choose(key, model === this.#listed?.get(key)?.model ? undefined : model);
+  /** Counts from the next message of that conversation. */
+  choose(key: string, chosen: Chosen): void {
+    const session = this.#listed?.get(key);
+    // It may have been deleted while the user was asked about the choice.
+    if (key !== NEW && !session) return;
+    this.#choices.choose(key, session, chosen);
     this.#options.onChange();
   }
 
@@ -311,7 +290,7 @@ export class ChatControl {
     if (this.#isSending || key !== this.#key || (text.trim() === '' && files.length === 0)) return;
     const { project, request } = this.#options;
     this.#drafts.type(key, text);
-    const model = this.#model;
+    const chosen = this.#choices.next(key, this.#listed?.get(key));
     let shown = this.#shown;
     const sending: Sending = { id, text, files, after: shown?.entries.length ?? 0, status: 'sending', problem: NOT_SENT };
     this.#sending = sending;
@@ -322,7 +301,7 @@ export class ChatControl {
         const { session } = await request({
           method: 'POST',
           path: '/v1/sessions',
-          body: { project, ...this.#options.kind, ...(model !== null && { model }) },
+          body: { project, ...this.#options.kind, ...chosen },
           answer: SessionAnswerSchema,
         });
         if (sending !== this.#sending) return;
@@ -331,7 +310,7 @@ export class ChatControl {
         this.#drafts.move(NEW, session.id);
         this.#options.onDraft();
       }
-      const changed = model !== null && model !== this.#listed?.get(shown.id)?.model ? { model } : {};
+      const changed = this.#choices.changesTo(this.#listed?.get(shown.id), chosen);
       const asked = this.#options.openRequests?.begin(shown.id);
       const { session } = await request({
         method: 'POST',

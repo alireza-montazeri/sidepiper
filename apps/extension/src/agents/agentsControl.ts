@@ -8,9 +8,11 @@ import {
   type SessionSummary,
 } from '@sidepiper/protocol';
 import type { ConversationKind, ConversationMemory } from '../chat/chatControl';
-import { Drafts, NEW, type Kept, type SavedDrafts } from '../chat/drafts';
+import { Choices, type LastChoice } from '../chat/choices';
+import { Drafts, NEW, type Chosen, type Kept, type SavedDrafts } from '../chat/drafts';
 import { RefusedError } from '../connection/answers';
 import { UnansweredError, type Request } from '../connection/connection';
+import type { Offer } from '../connection/offer';
 import { ProblemError, type Problem } from '../connection/problems';
 import type { DraftView, SendView, TaskBox } from '../panel/messages';
 import type { OpenRequests, SentMessage } from '../workspace/openRequests';
@@ -53,8 +55,7 @@ export interface AgentsControlOptions {
    * that no empty conversation is left behind. Kept between starts of VS Code, as the text is.
    */
   readonly pending: ConversationMemory;
-  /** The model chosen last, in any folder. New conversations start with it. */
-  readonly lastModel: Kept<string | null>;
+  readonly lastChoice: LastChoice;
   /** What the server said last about a Code conversation of this folder. Null if it hasn't listed it. */
   readonly find: (id: string) => SessionSummary | null;
   /** Tells the Code tab of a conversation that started here, so that its card shows at once. */
@@ -72,18 +73,19 @@ export interface AgentsControlOptions {
 export class AgentsControl {
   readonly #options: AgentsControlOptions;
   readonly #drafts: Drafts;
+  readonly #choices: Choices;
   /** Tasks the user has stopped, until the server says they are. */
   readonly #stopping = new Set<string>();
   #problem: Problem | null = null;
   #sending: SendView | null = null;
   #server: string | null = null;
-  #models: readonly string[] = [];
   /** What the box held at the last try, as text and the IDs of its files. Unknown after VS Code starts again. */
   #lastTry: string | null = null;
 
   constructor(options: AgentsControlOptions) {
     this.#options = options;
     this.#drafts = new Drafts(options.drafts);
+    this.#choices = new Choices(this.#drafts, options.lastChoice);
   }
 
   get stopping(): ReadonlySet<string> {
@@ -96,23 +98,11 @@ export class AgentsControl {
   }
 
   get box(): TaskBox {
-    return { send: this.#sending, models: [...this.#models], model: this.#model, unofferedModel: this.#unofferedModel };
+    return { send: this.#sending, choice: this.#choices.view(NEW, undefined) };
   }
 
   get draft(): DraftView {
     return this.#drafts.view(NEW);
-  }
-
-  /** The last choice, if the server still offers it. */
-  get #model(): string | null {
-    const last = this.#options.lastModel.load();
-    return last !== null && this.#models.includes(last) ? last : (this.#models[0] ?? null);
-  }
-
-  /** The last choice, if the server doesn't offer it any more. */
-  get #unofferedModel(): string | null {
-    const last = this.#options.lastModel.load();
-    return last !== null && this.#models.length > 0 && !this.#models.includes(last) ? last : null;
   }
 
   get #isSending(): boolean {
@@ -120,8 +110,8 @@ export class AgentsControl {
   }
 
   /** Call after every change of the connection. */
-  useServer(address: string | null, models: readonly string[]): void {
-    this.#models = models;
+  useServer(address: string | null, offer: Offer): void {
+    this.#choices.useOffer(offer);
     if (address === this.#server) return;
     this.#server = address;
     this.#sending = null;
@@ -156,10 +146,10 @@ export class AgentsControl {
     this.#options.onDraft();
   }
 
-  /** Counts for new conversations from now on, in every tab. */
-  chooseModel(key: string, model: string): void {
-    if (key !== NEW || !this.#models.includes(model)) return;
-    this.#options.lastModel.save(model);
+  /** Counts for the next task. */
+  choose(key: string, chosen: Chosen): void {
+    if (key !== NEW) return;
+    this.#choices.choose(NEW, undefined, chosen);
     this.#options.onChange();
   }
 
@@ -177,7 +167,7 @@ export class AgentsControl {
     const lastTry = this.#lastTry;
     const thisTry = JSON.stringify([text, this.#drafts.view(NEW).files.map(({ id }) => id)]);
     this.#lastTry = thisTry;
-    const model = this.#model;
+    const chosen = this.#choices.next(NEW, undefined);
     const sending: SendView = { id, status: 'sending' };
     this.#sending = sending;
     if (server === null) {
@@ -203,7 +193,7 @@ export class AgentsControl {
         const { session } = await request({
           method: 'POST',
           path: '/v1/sessions',
-          body: { project, ...kind, ...(model !== null && { model }) },
+          body: { project, ...kind, ...chosen },
           answer: SessionAnswerSchema,
         });
         conversation = session.id;
@@ -215,8 +205,8 @@ export class AgentsControl {
       const { session } = await request({
         method: 'POST',
         path: `/v1/sessions/${conversation}/messages?project=${project}`,
-        // The model went with the new conversation. A later choice goes with the message.
-        body: { text, ...(files.length > 0 && { attachments: files }), ...(isAgain && model !== null && { model }) },
+        // The model and the effort went with the new conversation. A later choice goes with the message.
+        body: { text, ...(files.length > 0 && { attachments: files }), ...(isAgain && chosen) },
         answer: SessionAnswerSchema,
       }).catch((error: unknown) => {
         if (error instanceof RefusedError) sent.refused();

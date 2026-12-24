@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { isFullModelName } from '@sidepiper/protocol';
 import * as vscode from 'vscode';
 import { ChangeView } from './changeView';
 import type { ExtensionMessage } from './panel/messages';
@@ -92,7 +93,7 @@ async function start(context: vscode.ExtensionContext, panel: PanelView, connect
       },
     },
     openRequests: savedInWorkspace(context, 'sidepiper.openRequests', null),
-    lastModel: savedGlobally(context, 'sidepiper.lastModel', null),
+    lastChoice: { model: savedGlobally(context, 'sidepiper.lastModel', null), effort: savedGlobally(context, 'sidepiper.lastEffort', null) },
     billingSeen: savedGlobally<unknown>(context, 'sidepiper.billingSeen', null),
     post: (message) => {
       panel.post(message);
@@ -126,6 +127,16 @@ async function start(context: vscode.ExtensionContext, panel: PanelView, connect
       void vscode.commands.executeCommand('setContext', 'sidepiper.hasServer', sidePiper.serverName !== null);
     },
     confirm: async ({ message, detail, action }) => (await vscode.window.showWarningMessage(message, { modal: true, detail }, action)) === action,
+    askModelName: async () => {
+      const typed = await vscode.window.showInputBox({
+        title: 'Another model for Claude',
+        prompt: "The model's full name, as Anthropic writes it. Some models cost extra.",
+        placeHolder: 'claude-opus-4-8',
+        validateInput: (name) => (name.trim() === '' || isFullModelName(name.trim()) ? null : 'A full name starts with "claude-" and has only small letters, numbers and dashes, such as claude-opus-4-8.'),
+      });
+      const name = (typed ?? '').trim();
+      return name === '' ? null : name;
+    },
     choose: async ({ message, detail, actions }) => (await vscode.window.showWarningMessage(message, { modal: true, detail }, ...actions)) ?? null,
     showWaiting: (count) => {
       panel.setWaiting(count);

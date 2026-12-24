@@ -72,6 +72,32 @@ test('a task starts with its first message only, Claude may use the project from
   expect(fakeVsCode.told.filter(({ type }) => type === 'send')).toHaveLength(1);
 });
 
+test('a task has its own model and effort, and what can get expensive does not go on to the next one', async () => {
+  const server = await startScriptedServer({ models: ['sonnet'], otherModels: ['fable'], efforts: ['default', 'high', 'max'] });
+  const { running, start, user } = await openAgentsTab(server);
+  const model = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Model' });
+  const effort = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Effort' });
+  await user.selectOptions(model(), 'fable');
+  await until(() => model().value === 'fable');
+  await user.selectOptions(effort(), 'max');
+  await until(() => effort().value === 'max');
+  expect(running.asked).toHaveLength(1);
+  await user.click(messageBox());
+
+  await start('Tidy up');
+  const created = await server.next('POST', '/v1/sessions');
+  expect(created.body).toMatchObject({ model: 'fable', effort: 'max' });
+  const task = server.conversation([], { mode: 'code', model: 'fable', effort: 'max' });
+  created.answer(200, { session: task.summary });
+  const message = await server.next('POST', `/v1/sessions/${task.id}/messages`);
+  expect(message.body).toEqual({ text: 'Tidy up' });
+  task.begin('Tidy up');
+  message.answer(200, { session: task.summary });
+
+  await until(() => messageBox().value === '');
+  expect([model().value, effort().value]).toEqual(['sonnet', 'default']);
+});
+
 test('each failure keeps the text and says what to do next, and every try after the first goes to the same conversation, also after VS Code starts again', async () => {
   const server = await startScriptedServer();
   const { running, start, user } = await openAgentsTab(server);

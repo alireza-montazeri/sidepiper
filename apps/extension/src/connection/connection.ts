@@ -7,6 +7,7 @@ import { checkClaude, checkHealth } from './checkHealth';
 import { EventReader } from './eventReader';
 import { explainFailure } from './explainFailure';
 import { readEntered, type Entered, type Login } from './login';
+import { NOTHING_OFFERED, type Offer } from './offer';
 import { connectionLost, noAnswer, noLiveEvents, ProblemError, serverFault, sshFailed, type Problem } from './problems';
 import type { ServerAddress } from './serverAddress';
 import { openTunnel, systemSsh, USUAL_SERVER_PORT, type SshProgram, type Tunnel } from './sshTunnel';
@@ -102,7 +103,7 @@ export class Connection {
   #serverPort = USUAL_SERVER_PORT;
   readonly #closing = new AbortController();
   #retry: NodeJS.Timeout | undefined;
-  #models: readonly string[] = [];
+  #offer = NOTHING_OFFERED;
   #serverVersion: string | null = null;
   #claude: ClaudeState | null = null;
   /** Counts what was said of Claude, so that a check knows whether a newer answer came while it waited. */
@@ -134,9 +135,9 @@ export class Connection {
     return 'server' in this.#entered ? this.#entered.server : null;
   }
 
-  /** Offered by the server when it was last connected, the first being its default. Empty until then. */
-  get models(): readonly string[] {
-    return this.#models;
+  /** What the user can choose, as the server said when it was last connected. */
+  get offer(): Offer {
+    return this.#offer;
   }
 
   /** As the server said when it was last connected. Null until then. */
@@ -291,7 +292,7 @@ export class Connection {
       const login = this.#login;
       if (!login) return connectionLost(server);
       limit.restart(ANSWER_LIMIT_MS);
-      const { models, claude, version } = await checkHealth(login, signal);
+      const { models, otherModels, efforts, claude, version } = await checkHealth(login, signal);
 
       tooSlow = noLiveEvents(server);
       limit.restart(ANSWER_LIMIT_MS);
@@ -302,7 +303,7 @@ export class Connection {
         for (const event of reader.read(text)) {
           if (!isConnected) {
             isConnected = true;
-            this.#models = models;
+            this.#offer = { models, otherModels, efforts };
             this.#serverVersion = version;
             this.#connected = { login };
             limit.restart(SILENCE_LIMIT_MS);
