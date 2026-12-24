@@ -424,10 +424,10 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
     const allowed = valueOf('--allowedTools')?.split(',') ?? [];
     if (!allowed.includes(name) && !allowed.includes(`mcp__${server.name}`)) {
       const scenario = readScenario(folder);
-      const isAutoMode = modeOf(scenario) === 'auto';
+      const isAutoMode = modeOf(scenario) === 'auto' && scenario.noAutoMode === undefined;
       if (!isAutoMode || (scenario.checkStops !== undefined && JSON.stringify(args).includes(scenario.checkStops))) {
         const text = isAutoMode ? STOPPED_BY_CHECK : `Claude requested permissions to use ${name}, but you haven't granted it yet.`;
-        print({ type: 'system', subtype: 'permission_denied', tool_name: name, tool_use_id: useId, message: text, session_id: id });
+        print({ type: 'system', subtype: 'permission_denied', tool_name: name, tool_use_id: useId, ...(isAutoMode && { decision_reason_type: 'classifier' }), message: text, session_id: id });
         return { text, isError: true };
       }
     }
@@ -446,8 +446,8 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
     }
   }
 
-  function modeOf({ hasNoAutoMode = false }: Scenario): string {
-    return valueOf('--permission-mode') === 'auto' && !hasNoAutoMode ? 'auto' : 'default';
+  function modeOf({ noAutoMode }: Scenario): string {
+    return valueOf('--permission-mode') === 'auto' && noAutoMode !== 'says' ? 'auto' : 'default';
   }
 
   function cancel({ server, controller, requestId }: OpenCall): void {

@@ -418,10 +418,15 @@ export class Session {
   }
 
   /** The user should see what was stopped, and Claude can't go on for ever with something that is stopped each time. */
-  #onBlocked(request: Request, useId: string): void {
+  #onBlocked(request: Request, { useId, isByCheck }: Extract<ClaudeOutput, { type: 'blocked' }>): void {
     const use = request.uses.get(useId);
     const tool = use && projectTool(use.name);
     if (!tool) return;
+    // Claude Code can say that Auto mode is on, and then refuse every call because this model doesn't have it.
+    if (!isByCheck) {
+      this.#fail(NO_AUTO_MODE);
+      return;
+    }
     request.steps += 1;
     this.record.endStep(this.record.addStep(tool, targetOf(use.args)), { status: 'failed', blocked: true });
     if (request.steps < this.#maxSteps || request.waiting.length > 0) return;
@@ -460,7 +465,7 @@ export class Session {
         if (this.#isAutoMode) for (const use of output.uses) request.uses.set(use.id, use);
         break;
       case 'blocked':
-        this.#onBlocked(request, output.useId);
+        this.#onBlocked(request, output);
         break;
       case 'end':
         if (!request.isReady) {

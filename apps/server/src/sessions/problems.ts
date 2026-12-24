@@ -88,11 +88,11 @@ export function missingTools(tools: readonly string[]): ErrorItem {
   };
 }
 
-/** Claude Code starts without it when it, the model or the account can't do it. Then every change and command would be refused. */
+/** Claude Code, the model or the account can't do it. Then every change and command would be refused. */
 export const NO_AUTO_MODE: ErrorItem = {
   kind: 'error',
   text:
-    "Auto mode isn't available here, so Claude didn't start. The Claude Code on your server may be too old for it, or this model may not have it. " +
+    "Auto mode isn't available here, so Claude was stopped. This model may not have it, or the Claude Code on your server may be too old for it. " +
     'Choose Auto accept or another model below the message box, then send your message again.',
   actor: 'user',
   cause: 'noAutoMode',

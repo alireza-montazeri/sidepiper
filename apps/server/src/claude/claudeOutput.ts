@@ -13,8 +13,8 @@ export type ClaudeOutput =
   | { readonly type: 'text'; readonly text: string }
   /** Claude wants to use these tools. Those of a tool server also arrive there, unless they are stopped before. */
   | { readonly type: 'uses'; readonly uses: readonly ToolUse[] }
-  /** Claude Code didn't let Claude use a tool, because of its rules or its check. */
-  | { readonly type: 'blocked'; readonly useId: string }
+  /** Claude Code didn't let Claude use a tool. In Auto mode its check decides that, unless it has no such mode after all. */
+  | { readonly type: 'blocked'; readonly useId: string; readonly isByCheck: boolean }
   /**
    * Claude is done with the request. Stopping it counts as an error too. What Claude says about it can be missing, and so
    * can Claude Code's name for why it ended, such as "prompt_too_long".
@@ -47,7 +47,7 @@ const ReadySchema = z.object({
 
 const RetrySchema = z.object({ type: z.literal('system'), subtype: z.literal('api_retry'), attempt: z.int().min(1), max_retries: z.int().min(1) });
 
-const BlockedSchema = z.object({ type: z.literal('system'), subtype: z.literal('permission_denied'), tool_use_id: z.string() });
+const BlockedSchema = z.object({ type: z.literal('system'), subtype: z.literal('permission_denied'), tool_use_id: z.string(), decision_reason_type: z.unknown().optional() });
 
 const StreamSchema = z.object({
   type: z.literal('stream_event'),
@@ -104,7 +104,7 @@ export function readClaudeOutput(line: string): ClaudeOutput | null {
   switch (parsed?.type) {
     case 'system': {
       if (parsed.subtype === 'api_retry') return { type: 'retry', attempt: parsed.attempt, of: parsed.max_retries };
-      if (parsed.subtype === 'permission_denied') return { type: 'blocked', useId: parsed.tool_use_id };
+      if (parsed.subtype === 'permission_denied') return { type: 'blocked', useId: parsed.tool_use_id, isByCheck: parsed.decision_reason_type === 'classifier' };
       const { apiKeySource: source, tools, permissionMode } = parsed;
       return { type: 'ready', tools, usesKey: source !== undefined && !SIGN_IN_SOURCES.has(source), isAutoMode: permissionMode === 'auto' };
     }

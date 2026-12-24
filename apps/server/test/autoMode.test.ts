@@ -74,15 +74,17 @@ test('what the check stops never leaves the server, and shows as a step', async 
   expect((await claude.received())[0]?.text).toMatch(/denied by the Claude Code auto mode classifier/);
 });
 
-test('if Claude Code starts without Auto mode, nothing goes on and the user reads what to choose', async () => {
-  const { client } = await startChat({ hasNoAutoMode: true, reply: [run('npm test'), { write: 'Done.' }] });
+test.each(['says', 'hides'] as const)('if Claude Code has no Auto mode and %s so, Claude is stopped and the user reads what to choose', async (noAutoMode) => {
+  const { client } = await startChat({ noAutoMode, reply: [run('npm test'), { write: 'Done.' }] });
   const id = await client.start(CODE);
 
   await client.say(id, 'Run the tests', { autoMode: true });
   await client.ended(id);
 
   expect(client.toolCalls).toEqual([]);
-  expect((await client.load(id)).history.at(-1)).toEqual({ kind: 'error', text: expect.stringMatching(/Auto mode.*Choose Auto accept/is) as string, actor: 'user', cause: 'noAutoMode' });
+  expect((await client.load(id)).history.slice(1)).toEqual([
+    { kind: 'error', text: expect.stringMatching(/Auto mode.*Choose Auto accept/is) as string, actor: 'user', cause: 'noAutoMode' },
+  ]);
 });
 
 test('Auto mode is refused in a chat, where Claude has nothing to change', async () => {
