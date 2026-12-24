@@ -39,6 +39,8 @@ export const HealthSchema = z.object({
   otherModels: shortList(shortText(200), 100).optional(),
   /** How hard Claude can think, the first being the default. Missing from a server from before Task 20, which refuses any. */
   efforts: shortList(shortText(100), 100).optional(),
+  /** Whether a message can turn on Auto mode (D-127). Missing from a server from before Task 22, which refuses it. */
+  autoMode: z.boolean().optional(),
   claude: ClaudeStatusSchema,
 });
 

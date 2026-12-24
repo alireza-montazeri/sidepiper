@@ -10,7 +10,7 @@ import { mayCostExtra, nameModel } from './chat/models';
 import { ChangesControl, type ChangesControlOptions } from './changesControl';
 import { ConnectionControl, type ConnectionControlOptions, type ServerStore } from './connectionControl';
 import type { App } from './commands/app';
-import { PanelMessageSchema, type AgentsView, type Box, type AppView, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
+import { PanelMessageSchema, type Accept, type AgentsView, type Box, type AppView, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
 import type { Changes as ProjectChanges } from './workspace/changes';
 import type { SavedRequests } from './workspace/openRequests';
 import { ProblemLog } from './support/problemLog';
@@ -132,6 +132,7 @@ export class SidePiper {
         for (const { control } of this.#allTabs) control.useServer(serverAddress, isConnected, offer);
         this.#agents.useServer(serverAddress, offer);
         this.#tools.useServer(serverAddress);
+        this.#tools.autoMode.useOffer(offer);
         options.onServerChange();
         this.#showState();
       },
@@ -186,6 +187,7 @@ export class SidePiper {
       project: options.project.id,
       kind: code,
       openRequests: this.#tools.requests,
+      autoMode: this.#tools.autoMode,
       drafts: options.kept.agents.drafts,
       pending: options.kept.agents.conversation,
       lastChoice: options.lastChoice,
@@ -214,6 +216,7 @@ export class SidePiper {
         memory: kept[kind.mode].conversation,
         drafts: kept[kind.mode].drafts,
         openRequests: kind.mode === 'code' ? this.#tools.requests : null,
+        autoMode: kind.mode === 'code' ? this.#tools.autoMode : null,
         lastChoice,
         request: (request) => this.#control.request(request),
         onChange: () => {
@@ -339,7 +342,7 @@ export class SidePiper {
         void this.#askModelName(this.#boxOf(data.mode), data.key);
         break;
       case 'chooseAccept':
-        this.#options.setAskBeforeEveryChange(data.accept === 'manual');
+        void this.#chooseAccept(data.mode, data.key, data.accept);
         break;
       case 'chooseEffort':
         this.#boxOf(data.mode).choose(data.key, { effort: data.effort });
@@ -424,6 +427,26 @@ export class SidePiper {
       if (!isSure) return;
     }
     box.choose(key, { model });
+  }
+
+  /** Nobody sees a command before it runs in Auto mode, so the user is told what that means each time they turn it on (D-127). */
+  async #chooseAccept(mode: 'code' | 'agents', key: string, accept: Accept): Promise<void> {
+    const box = mode === 'agents' ? this.#agents : this.#tabs.code.control;
+    if (accept !== 'autoMode') {
+      box.useAutoMode(key, false);
+      this.#options.setAskBeforeEveryChange(accept === 'manual');
+      return;
+    }
+    const isSure = await this.#options.confirm({
+      message: mode === 'agents' ? 'Turn on Auto mode for the next task?' : 'Turn on Auto mode for this conversation?',
+      detail:
+        'Claude then changes and deletes files and runs commands on this computer without asking you. ' +
+        "Claude's own safety check looks at each step first and stops what looks risky, but it can miss something. " +
+        "A command can do anything that you can do on this computer, and Undo doesn't cover it.\n\n" +
+        'It counts from your next message, for this conversation only, until you choose something else or close VS Code.',
+      action: 'Turn on Auto mode',
+    });
+    if (isSure) box.useAutoMode(key, true);
   }
 
   async #askModelName(box: ChatControl | AgentsControl, key: string): Promise<void> {
@@ -528,6 +551,7 @@ export class SidePiper {
     const { project, folder, changes, askBeforeEveryChange } = this.#options;
     const code = this.#tabs.code.control;
     const { conversation, conversations } = code.view;
+    const accept = askBeforeEveryChange() ? 'manual' : 'auto';
     // Until the server has said which conversations there are, none is missing.
     const gone = conversations === null ? [] : changes.conversations.filter((id) => !code.find(id));
     return {
@@ -538,7 +562,11 @@ export class SidePiper {
       code: code.view,
       work: { ...this.#changes.view(conversation?.id ?? null, gone), apps: conversation ? this.#tools.commands.apps(conversation.id).map(viewOf) : [] },
       agents: { ...this.#tasks, problem: this.#agents.problem, box: this.#agents.box },
-      accept: askBeforeEveryChange() ? 'manual' : 'auto',
+      accept: {
+        code: code.isAutoMode ? 'autoMode' : accept,
+        agents: this.#agents.isAutoMode ? 'autoMode' : accept,
+        offersAutoMode: this.#tools.autoMode.isOffered,
+      },
       reveal: this.#reveal,
     };
   }

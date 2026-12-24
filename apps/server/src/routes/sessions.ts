@@ -129,8 +129,11 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits, folders:
       maxBytes: MAX_REQUEST_BYTES,
       async handle(exchange) {
         requireSession(exchange);
-        const { text, attachments, ...chosen } = parseBody(SendMessageSchema, exchange.body);
+        const { text, attachments, autoMode = false, ...chosen } = parseBody(SendMessageSchema, exchange.body);
         const choice = requireOffered(chosen);
+        if (autoMode && requireSession(exchange).record.summary.mode !== 'code') {
+          throw new HttpError(400, "Auto mode is only for Code. In a chat, Claude has nothing to change or run. Send the message without it.");
+        }
         const message = checkMessage(text, attachments);
         await requireRoomOnDisk();
         // Looked up again after the wait, because it may have been deleted in the meantime.
@@ -138,7 +141,7 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits, folders:
         requireRoomToKeep(session);
         requireRoomForPictures(message);
         requireRoomToWork(session);
-        session.send(message, choice);
+        session.send(message, choice, autoMode);
         answerWith(exchange, session);
       },
     },

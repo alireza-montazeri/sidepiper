@@ -280,10 +280,11 @@ const AgentsViewSchema = z.object({
 });
 
 /**
- * Whether Claude's changes to files ask first. With "auto" they apply at once, apart from the ones that always ask, as
- * every command does.
+ * Who looks at what Claude does. With "manual" every change to a file asks first. With "auto" changes apply at once, apart
+ * from the ones that always ask, as every command does. With "autoMode" nothing asks, because Claude Code's own check looks
+ * at it instead (D-127). That goes for one conversation, and the other two for all of them.
  */
-const AcceptSchema = z.enum(['manual', 'auto']);
+const AcceptSchema = z.enum(['manual', 'auto', 'autoMode']);
 
 /** The folder open in VS Code, and why Claude can't work on it, if it can't. */
 const FolderStatusSchema = z.enum(['ready', 'noFolder', 'notLocal', 'restricted']);
@@ -303,7 +304,13 @@ export const PanelStateSchema = z.object({
   code: ChatViewSchema,
   work: WorkSchema,
   agents: AgentsViewSchema,
-  accept: AcceptSchema,
+  accept: z.object({
+    /** For the open conversation in Code, and for the next task in Agents. */
+    code: AcceptSchema,
+    agents: AcceptSchema,
+    /** The server knows Auto mode. */
+    offersAutoMode: z.boolean(),
+  }),
   /** Changes each time the user asks VS Code to show a question that waits. The panel then opens the Code tab, once. */
   reveal: z.string().nullable(),
 });
@@ -380,8 +387,8 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chooseModel'), ...ofBox, key: z.string().max(100), model: z.string().max(100) }),
   /** The user wants to type the name of a model that isn't in the list. VS Code asks for it. */
   z.object({ type: z.literal('askModelName'), ...ofBox, key: z.string().max(100) }),
-  /** Counts for every conversation, from the next change on. */
-  z.object({ type: z.literal('chooseAccept'), accept: AcceptSchema }),
+  /** Auto mode counts for the conversation with this key, and the others for all, from the next change on. */
+  z.object({ type: z.literal('chooseAccept'), mode: BoxSchema.exclude(['chat']), key: z.string(), accept: AcceptSchema }),
   z.object({ type: z.literal('chooseEffort'), ...ofBox, key: z.string().max(100), effort: z.string().max(100) }),
   /** The panel names each message, so that it can tell when the extension has it. */
   z.object({ type: z.literal('send'), ...ofBox, id: z.string().max(100), key: z.string().max(100), text: z.string() }),

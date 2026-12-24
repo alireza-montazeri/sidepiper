@@ -74,6 +74,7 @@ export interface StepEnd {
   readonly outcome?: StepOutcome;
   readonly interrupted?: true;
   readonly missingProgram?: MissingProgram;
+  readonly blocked?: true;
 }
 
 export function stepEndOf({ isError, outcome, interrupted, missingProgram }: ToolOutcome): StepEnd {

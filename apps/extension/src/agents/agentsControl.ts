@@ -15,6 +15,7 @@ import { UnansweredError, type Request } from '../connection/connection';
 import type { Offer } from '../connection/offer';
 import { ProblemError, type Problem } from '../connection/problems';
 import type { DraftView, SendView, TaskBox } from '../panel/messages';
+import type { AutoMode } from '../workspace/autoMode';
 import type { OpenRequests, SentMessage } from '../workspace/openRequests';
 
 const NO_SERVER: Problem = {
@@ -48,6 +49,7 @@ export interface AgentsControlOptions {
   readonly kind: Extract<ConversationKind, { mode: 'code' }>;
   /** Told what the user asks for, because that lets Claude use the project (D-62). */
   readonly openRequests: OpenRequests;
+  readonly autoMode: AutoMode;
   /** The unsent first message of the next task. */
   readonly drafts: Kept<SavedDrafts>;
   /**
@@ -153,12 +155,23 @@ export class AgentsControl {
     this.#options.onChange();
   }
 
+  /** Whether the next task goes in Auto mode. */
+  get isAutoMode(): boolean {
+    return this.#options.autoMode.isOn('new in Agents');
+  }
+
+  useAutoMode(key: string, isOn: boolean): void {
+    if (key !== NEW) return;
+    this.#options.autoMode.turn('new in Agents', isOn);
+    this.#options.onChange();
+  }
+
   /**
    * Starts a task with its first message, as the Code tab starts a conversation, without opening it. The text stays in
    * the box until the server has accepted it.
    */
   async send(id: string, key: string, text: string): Promise<void> {
-    const { project, kind, openRequests, pending, request, find, onChange } = this.#options;
+    const { project, kind, openRequests, autoMode, pending, request, find, onChange } = this.#options;
     const files = this.#drafts.filesOf(NEW);
     const server = this.#server;
     // Without a folder the tab has no box, so nobody is waiting for an answer.
@@ -202,11 +215,13 @@ export class AgentsControl {
       // Before the message goes out, because Claude's first call can arrive before the server's answer does.
       const sent = openRequests.begin(conversation);
       asked = sent;
+      const isAutoMode = this.isAutoMode;
+      autoMode.turn(conversation, isAutoMode);
       const { session } = await request({
         method: 'POST',
         path: `/v1/sessions/${conversation}/messages?project=${project}`,
         // The model and the effort went with the new conversation. A later choice goes with the message.
-        body: { text, ...(files.length > 0 && { attachments: files }), ...(isAgain && chosen) },
+        body: { text, ...(files.length > 0 && { attachments: files }), ...(isAgain && chosen), ...(isAutoMode && { autoMode: true }) },
         answer: SessionAnswerSchema,
       }).catch((error: unknown) => {
         if (error instanceof RefusedError) sent.refused();
@@ -292,6 +307,7 @@ export class AgentsControl {
   #accept(sending: SendView, session: SessionSummary): void {
     this.#sending = { id: sending.id, status: 'accepted' };
     this.#options.pending.save(null);
+    this.#options.autoMode.turn('new in Agents', false);
     this.#drafts.sent(NEW);
     this.#options.learn(session);
     this.#options.onDraft();

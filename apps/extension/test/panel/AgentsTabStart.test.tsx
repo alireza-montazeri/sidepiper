@@ -101,6 +101,30 @@ test('a task has its own model and effort, and what can get expensive does not g
   expect([model().value, effort().value]).toEqual(['sonnet', 'default']);
 });
 
+test('Auto mode counts for one new task: its checked commands run without a question, and the next task starts without it', async () => {
+  const server = await startScriptedServer({ autoMode: true });
+  const { running, start, user } = await openAgentsTab(server);
+  const accept = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Accept changes' });
+  await user.selectOptions(accept(), 'autoMode');
+  await until(() => accept().value === 'autoMode');
+  expect(running.asked).toHaveLength(1);
+  await user.click(messageBox());
+
+  await start('Tidy up');
+  const task = server.conversation([], { mode: 'code' });
+  (await server.next('POST', '/v1/sessions')).answer(200, { session: task.summary });
+  const message = await server.next('POST', `/v1/sessions/${task.id}/messages`);
+  expect(message.body).toEqual({ text: 'Tidy up', autoMode: true });
+  task.begin('Tidy up');
+  message.answer(200, { session: task.summary });
+  await until(() => messageBox().value === '');
+  expect(accept().value).toBe('auto');
+
+  server.push({ type: 'tool_call', sessionId: task.id, callId: crypto.randomUUID(), tool: 'run_command', args: { command: 'echo hello' }, checked: true });
+  expect((await server.next('POST', '/v1/tool-results')).body).toMatchObject({ isError: false });
+  expect(running.waiting).toBe(0);
+});
+
 test('each failure keeps the text and says what to do next, and every try after the first goes to the same conversation, also after VS Code starts again', async () => {
   const server = await startScriptedServer();
   const { running, start, user } = await openAgentsTab(server);

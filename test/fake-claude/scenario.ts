@@ -33,6 +33,10 @@ export interface Scenario {
   readonly refusesPictures?: boolean;
   /** Models that Anthropic refuses for this account. Claude Code then says so as an error, and knows the message. */
   readonly refusedModels?: readonly string[];
+  /** In Auto mode, its check stops every call whose arguments hold this text. The check of the real program is a model. */
+  readonly checkStops?: string;
+  /** Asked for Auto mode, it starts without it, as the real program does when it or the model doesn't have it. */
+  readonly hasNoAutoMode?: boolean;
   /** One of the two things that keep Claude from reading a file named in a message, switched off. */
   readonly brokenFileBlock?: 'setting' | 'rule';
   /**

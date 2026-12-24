@@ -18,6 +18,7 @@ export function healthRoute(claudeStatus: ClaudeStatusCheck): Route {
         models: [...MODELS],
         otherModels: [...OTHER_MODELS],
         efforts: [...EFFORTS],
+        autoMode: true,
         claude: await claudeStatus.current(),
       } satisfies Health);
     },

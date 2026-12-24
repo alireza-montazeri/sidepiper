@@ -61,12 +61,15 @@ export async function startScriptedServer({
   models = HEALTHY.models,
   otherModels,
   efforts,
+  autoMode,
   version = HEALTHY.version,
   key = SOME_KEY,
 }: {
   readonly models?: readonly string[];
   readonly otherModels?: readonly string[];
   readonly efforts?: readonly string[];
+  /** Missing, as from a server from before Task 22. */
+  readonly autoMode?: boolean;
   readonly version?: string;
   readonly key?: string;
 } = {}): Promise<ScriptedServer> {
@@ -87,7 +90,7 @@ export async function startScriptedServer({
     const address = new URL(request.url ?? '/', 'http://server');
     if (address.pathname === '/v1/health') {
       healthChecks += 1;
-      response.writeHead(200).end(JSON.stringify({ ...HEALTHY, version, models, otherModels, efforts, claude: server.claude }));
+      response.writeHead(200).end(JSON.stringify({ ...HEALTHY, version, models, otherModels, efforts, autoMode, claude: server.claude }));
     } else if (address.pathname === '/v1/events') {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       streams.add(response);

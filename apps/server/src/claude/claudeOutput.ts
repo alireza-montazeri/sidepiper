@@ -4,13 +4,17 @@ import { parseJson } from '../parseJson';
 /** What SidePiper needs to know from a line that Claude printed. */
 export type ClaudeOutput =
   /** Comes after every message, before that message goes to Anthropic. Says whether Claude uses an API key, not a sign-in. */
-  | { readonly type: 'ready'; readonly tools: readonly string[]; readonly usesKey: boolean }
+  | { readonly type: 'ready'; readonly tools: readonly string[]; readonly usesKey: boolean; readonly isAutoMode: boolean }
   /** Claude starts to write. A text that is still open was lost with a connection, and will come again. */
   | { readonly type: 'begin' }
   /** The next piece of a text. */
   | { readonly type: 'piece'; readonly text: string }
   /** A whole text, after all of its pieces. */
   | { readonly type: 'text'; readonly text: string }
+  /** Claude wants to use these tools. Those of a tool server also arrive there, unless they are stopped before. */
+  | { readonly type: 'uses'; readonly uses: readonly ToolUse[] }
+  /** Claude Code didn't let Claude use a tool, because of its rules or its check. */
+  | { readonly type: 'blocked'; readonly useId: string }
   /**
    * Claude is done with the request. Stopping it counts as an error too. What Claude says about it can be missing, and so
    * can Claude Code's name for why it ended, such as "prompt_too_long".
@@ -25,15 +29,25 @@ export type ClaudeOutput =
   /** Not JSON, or something SidePiper depends on in a shape that it doesn't know. */
   | { readonly type: 'unreadable' };
 
+export interface ToolUse {
+  readonly id: string;
+  /** As Claude Code calls it, such as "mcp__sidepiper__read_file". */
+  readonly name: string;
+  readonly args: Readonly<Record<string, unknown>>;
+}
+
 const ReadySchema = z.object({
   type: z.literal('system'),
   subtype: z.literal('init'),
   tools: z.array(z.string()),
   /** Where Claude Code got its API key. Missing in older versions. A value of another kind is as good as none. */
   apiKeySource: z.string().optional().catch(undefined),
+  permissionMode: z.string().optional().catch(undefined),
 });
 
 const RetrySchema = z.object({ type: z.literal('system'), subtype: z.literal('api_retry'), attempt: z.int().min(1), max_retries: z.int().min(1) });
+
+const BlockedSchema = z.object({ type: z.literal('system'), subtype: z.literal('permission_denied'), tool_use_id: z.string() });
 
 const StreamSchema = z.object({
   type: z.literal('stream_event'),
@@ -45,11 +59,13 @@ const StreamSchema = z.object({
 
 const AssistantSchema = z.object({
   type: z.literal('assistant'),
-  message: z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional() })) }),
+  message: z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional() }).loose()) }),
   is_api_error_message: z.boolean().optional(),
   /** Claude Code's mark, with an error message. One of another kind still leaves the reply, with the general message. */
   error: z.string().optional().catch(undefined),
 });
+
+const ToolUseSchema = z.object({ type: z.literal('tool_use'), id: z.string(), name: z.string(), input: z.record(z.string(), z.unknown()) });
 
 const ResultSchema = z.object({
   type: z.literal('result'),
@@ -68,7 +84,7 @@ const LimitSchema = z.object({
   }),
 });
 
-const LineSchema = z.union([ReadySchema, RetrySchema, StreamSchema, AssistantSchema, ResultSchema, LimitSchema]);
+const LineSchema = z.union([ReadySchema, RetrySchema, BlockedSchema, StreamSchema, AssistantSchema, ResultSchema, LimitSchema]);
 
 const AnyLineSchema = z.object({ type: z.string(), subtype: z.unknown().optional() });
 
@@ -88,8 +104,9 @@ export function readClaudeOutput(line: string): ClaudeOutput | null {
   switch (parsed?.type) {
     case 'system': {
       if (parsed.subtype === 'api_retry') return { type: 'retry', attempt: parsed.attempt, of: parsed.max_retries };
-      const source = parsed.apiKeySource;
-      return { type: 'ready', tools: parsed.tools, usesKey: source !== undefined && !SIGN_IN_SOURCES.has(source) };
+      if (parsed.subtype === 'permission_denied') return { type: 'blocked', useId: parsed.tool_use_id };
+      const { apiKeySource: source, tools, permissionMode } = parsed;
+      return { type: 'ready', tools, usesKey: source !== undefined && !SIGN_IN_SOURCES.has(source), isAutoMode: permissionMode === 'auto' };
     }
     case 'stream_event':
       return parsed.event.type === 'message_start' ? { type: 'begin' } : { type: 'piece', text: parsed.event.delta.text };
@@ -97,7 +114,13 @@ export function readClaudeOutput(line: string): ClaudeOutput | null {
       // Not a reply. The end of the request says the same, in words.
       if (parsed.is_api_error_message) return parsed.error === undefined ? null : { type: 'failure', mark: parsed.error };
       const text = parsed.message.content.map((block) => (block.type === 'text' ? (block.text ?? '') : '')).join('');
-      return text.trim() === '' ? null : { type: 'text', text };
+      if (text.trim() !== '') return { type: 'text', text };
+      // Claude Code prints each part of an answer on a line of its own, so none of these comes with a text.
+      const uses = parsed.message.content.flatMap((block) => {
+        const use = ToolUseSchema.safeParse(block).data;
+        return use ? [{ id: use.id, name: use.name, args: use.input }] : [];
+      });
+      return uses.length === 0 ? null : { type: 'uses', uses };
     }
     case 'result': {
       const reason = parsed.terminal_reason;

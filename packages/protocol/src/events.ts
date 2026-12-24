@@ -65,6 +65,11 @@ export const ToolCallEventSchema = z.object({
   callId: z.uuid(),
   tool: z.string(),
   args: z.unknown(),
+  /**
+   * Claude Code's own check looked at this call and let it pass, because the message turned on Auto mode (D-127). The
+   * extension asks the user anyway unless they turned it on there too.
+   */
+  checked: z.literal(true).optional().catch(undefined),
 });
 
 /** Claude no longer waits for this call: stop it, and send no result. */

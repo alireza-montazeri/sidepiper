@@ -103,6 +103,8 @@ export const CauseSchema = z.enum([
   'missingTools',
   // Since Task 14.6. An older extension leaves it out and shows the text, which says everything.
   'tooManySteps',
+  // Since Task 22, and the same goes for it.
+  'noAutoMode',
 ]);
 
 /** One entry in a conversation, in the order the user saw them. */
@@ -148,6 +150,8 @@ export const HistoryItemSchema = z.discriminatedUnion('kind', [
     interrupted: z.literal(true).optional(),
     /** The command failed because this program isn't installed. Another one, from a newer server, is left out. */
     missingProgram: MissingProgramSchema.optional().catch(undefined),
+    /** Claude Code's own check stopped it in Auto mode, so it never reached the user's computer. Always with "failed". */
+    blocked: z.literal(true).optional().catch(undefined),
   }),
 ]);
 
@@ -184,6 +188,11 @@ export const SendMessageSchema = z
     /** Counts from this message on. The conversation keeps its model if this is missing. The same goes for the effort. */
     model: z.string().optional(),
     effort: z.string().optional(),
+    /**
+     * For what this message asks for, Claude Code's own check looks at each change and command (D-127). Unlike the choices
+     * above, it is off if this is missing, so that nobody has it on without knowing. Only in Code.
+     */
+    autoMode: z.boolean().optional(),
   })
   .refine(({ text, attachments = [] }) => text.trim() !== '' || attachments.length > 0, { error: 'The message is empty. Write something, then send it.' });
 

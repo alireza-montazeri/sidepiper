@@ -62,7 +62,7 @@ export function AgentsTab({ onOpen }: AgentsTabProps) {
           key={box.draft === null ? 'waiting' : draft.key}
           mode="agents"
           chat={{ ...agents.box, conversation: null, isStopping: false }}
-          accept={accept}
+          accept={{ chosen: accept.agents, offersAutoMode: accept.offersAutoMode }}
           draft={draft}
           isConnected={connection.status === 'connected'}
           onSend={() => {

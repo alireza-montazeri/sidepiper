@@ -21,6 +21,7 @@ import type { Offer } from '../connection/offer';
 import { ProblemError, type Problem } from '../connection/problems';
 import type { ChatView, DraftView, ListedConversation, PictureView, SendView } from '../panel/messages';
 import { visible } from '../text/visible';
+import type { AutoMode } from '../workspace/autoMode';
 import type { OpenRequests } from '../workspace/openRequests';
 import { Choices, type LastChoice } from './choices';
 import { Drafts, NEW, type Chosen, type Kept, type SavedDrafts } from './drafts';
@@ -47,6 +48,8 @@ export interface ChatControlOptions {
   readonly drafts: Kept<SavedDrafts>;
   /** Told what the user asks for, because that lets Claude use the project. Null in Chat, where Claude never may. */
   readonly openRequests: OpenRequests | null;
+  /** Null in Chat, for the same reason. */
+  readonly autoMode: AutoMode | null;
   readonly lastChoice: LastChoice;
   /** Throws a ProblemError. */
   readonly request: <Answer>(request: Request<Answer>) => Promise<Answer>;
@@ -284,6 +287,18 @@ export class ChatControl {
     this.#options.onChange();
   }
 
+  /** Whether the next message of the open conversation goes in Auto mode. */
+  get isAutoMode(): boolean {
+    return this.#options.autoMode?.isOn(this.#shown?.id ?? 'new in Code') === true;
+  }
+
+  /** Turning it on counts from the next message of that conversation, turning it off at once. */
+  useAutoMode(key: string, isOn: boolean): void {
+    if (isOn && key !== NEW && !this.#listed?.has(key)) return;
+    this.#options.autoMode?.turn(key === NEW ? 'new in Code' : key, isOn);
+    this.#options.onChange();
+  }
+
   /** The key says which conversation the panel showed. A message for one that isn't open any more stays where it is. */
   async send(id: string, key: string, text: string): Promise<void> {
     const files = this.#drafts.filesOf(key);
@@ -308,6 +323,7 @@ export class ChatControl {
         this.#listed?.set(session.id, session);
         shown = this.#open(session.id);
         this.#drafts.move(NEW, session.id);
+        this.#options.autoMode?.move('new in Code', session.id);
         this.#options.onDraft();
       }
       const changed = this.#choices.changesTo(this.#listed?.get(shown.id), chosen);
@@ -315,7 +331,7 @@ export class ChatControl {
       const { session } = await request({
         method: 'POST',
         path: `/v1/sessions/${shown.id}/messages?project=${project}`,
-        body: { text, ...(files.length > 0 && { attachments: files }), ...changed },
+        body: { text, ...(files.length > 0 && { attachments: files }), ...changed, ...(this.#options.autoMode?.isOn(shown.id) && { autoMode: true }) },
         answer: SessionAnswerSchema,
       }).catch((error: unknown) => {
         if (error instanceof RefusedError) asked?.refused();

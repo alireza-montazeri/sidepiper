@@ -9,9 +9,9 @@ const ICONS: Record<StepStatus, () => React.JSX.Element> = { running: RunningIco
 
 /** One use of a tool, on one line. The words say how it went, so that nothing depends on the icon or its colour. */
 export function Step({ step }: { readonly step: StepItem }) {
-  const { status, outcome, interrupted } = step;
-  // The user said no, so nothing went wrong. A step that was cut off may have worked, so it is no failure either.
-  const Icon = outcome === 'declined' ? StoppedIcon : interrupted === true ? WarningIcon : ICONS[status];
+  const { status, outcome, interrupted, blocked } = step;
+  // The user or the check said no, so nothing went wrong. A step that was cut off may have worked, so it is no failure either.
+  const Icon = outcome === 'declined' || blocked === true ? StoppedIcon : interrupted === true ? WarningIcon : ICONS[status];
   return (
     <p className={`step ${status}`}>
       <Icon />
@@ -21,7 +21,7 @@ export function Step({ step }: { readonly step: StepItem }) {
 }
 
 function describe(step: StepItem): string {
-  const { status, outcome, interrupted, missingProgram } = step;
+  const { status, outcome, interrupted, missingProgram, blocked } = step;
   // The server's words, so that a path or a command can't look like another one.
   const tool = visible(step.tool);
   const target = visible(step.target);
@@ -31,6 +31,7 @@ function describe(step: StepItem): string {
   }
   const { doing, did, tried, failed } = wordsFor(tool, target, outcome);
   if (outcome === 'declined') return `You didn't allow ${doing}`;
+  if (blocked === true) return `Claude's safety check didn't allow ${doing}`;
   if (interrupted === true) return `${capitalized(doing)} was cut off. It may or may not have finished, and Claude is told so.`;
   switch (status) {
     case 'running':
