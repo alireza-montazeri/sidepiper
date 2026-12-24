@@ -1,5 +1,6 @@
 /**
- * Makes the package for the server: one archive that holds everything install.sh needs. Run it after the build.
+ * Makes the package for the server: one archive that holds everything install.sh needs, and the setup.sh that belongs to
+ * it. Run it after the build.
  *
  * It runs on Windows too, so it writes the archive itself: Windows has no Linux file permissions to pass on, and an editor
  * there may have changed the line endings of a script, which Linux then can't run.
@@ -31,14 +32,22 @@ for (const entry of readdirSync(join(HERE, 'install'), { recursive: true, withFi
   const text = readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
   files.set(path.slice(join(HERE, 'install').length + 1).replaceAll('\\', '/'), Buffer.from(text));
 }
-const checksums = [...files].map(([path, contents]) => `${createHash('sha256').update(contents).digest('hex')}  ${path}\n`);
+const checksums = [...files].map(([path, contents]) => `${sha256(contents)}  ${path}\n`);
 files.set('SHA256SUMS', Buffer.from(checksums.sort().join('')));
 
 const entries = [...files].sort(([a], [b]) => (a < b ? -1 : 1)).map(([path, contents]) => archived(`${name}/${path}`, contents));
 const file = join(HERE, `${name}.tar.gz`);
 // An archive ends with two empty blocks.
-writeFileSync(file, gzipSync(Buffer.concat([...entries, Buffer.alloc(2 * BLOCK)]), { level: 9 }));
+const archive = gzipSync(Buffer.concat([...entries, Buffer.alloc(2 * BLOCK)]), { level: 9 });
+writeFileSync(file, archive);
+// Sets up a server from the start. It is in the release beside the package, and accepts no other one.
+const setup = readFileSync(join(HERE, 'setup.sh'), 'utf8').replaceAll('\r\n', '\n');
+writeFileSync(join(HERE, 'dist/setup.sh'), setup.replace('@VERSION@', version).replace('@CHECKSUM@', sha256(archive)));
 console.log(`Packaged: ${file} (${files.size} files)`);
+
+function sha256(contents: Buffer): string {
+  return createHash('sha256').update(contents).digest('hex');
+}
 
 /** One file in the "ustar" format, which every Linux can read. */
 function archived(path: string, contents: Buffer): Buffer {

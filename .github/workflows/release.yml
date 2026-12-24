@@ -35,7 +35,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           mkdir release
           # Fails if the tag isn't the version of the code.
-          cp "apps/extension/sidepiper-$version.vsix" "apps/server/sidepiper-server-$version.tar.gz" release
+          cp "apps/extension/sidepiper-$version.vsix" "apps/server/sidepiper-server-$version.tar.gz" apps/server/dist/setup.sh release
           (cd release && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS" && mv "$RUNNER_TEMP/SHA256SUMS" .)
           awk -v start="## $version " '/^## / { on = index($0, start) == 1; next } on' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
@@ -62,7 +62,9 @@ jobs:
           name: release
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: release/sidepiper-*
+          subject-path: |
+            release/sidepiper-*
+            release/setup.sh
       - run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "SidePiper ${GITHUB_REF_NAME#v}" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
