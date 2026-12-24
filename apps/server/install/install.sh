@@ -230,7 +230,7 @@ install_build() {
   say "It needs an SSH key to sign in with. Part 5 of the guide says how: less $PROGRAM_DIR/current/GUIDE.md"
 }
 
-# Named after its content too, because two builds of the same version can differ while nothing is published.
+# Named after its content too, because two builds of the same version can differ, such as one that the owner built.
 build_of() { say "$(< "$1/VERSION")-$(sha256sum "$1/SHA256SUMS" | cut -c 1-8)"; }
 
 copy_in() { # <name in the package> <folder>

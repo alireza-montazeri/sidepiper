@@ -256,7 +256,9 @@ cd "$WORK/a" || exit 2
 find . -type f | sort | sed 's|^\./||' > "$WORK/contents"
 check 'the package holds what it should, and nothing else' diff "$WORK/contents" - << 'CONTENTS'
 GUIDE.md
+LICENSE
 SHA256SUMS
+THIRD-PARTY-LICENSES.txt
 VERSION
 common.sh
 install.sh

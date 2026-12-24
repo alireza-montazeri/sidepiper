@@ -1,6 +1,6 @@
 # SidePiper: rules for anyone changing the code
 
-SidePiper is a VS Code side panel for chatting with Claude, which runs on the owner's own server. Read [_docs/DESIGN.md](_docs/DESIGN.md) for the design and decisions, and [_docs/v0.1/TASKS.md](_docs/v0.1/TASKS.md) for the work. An old JavaScript draft can still be read in commit `af63b56`, under `draft/`: use it as a reference for behaviour only ([DESIGN section 13](_docs/DESIGN.md#13-the-draft-code)).
+SidePiper is a VS Code side panel for chatting with Claude, which runs on the owner's own server. Read [_docs/DESIGN.md](_docs/DESIGN.md) for the design and decisions, and [_docs/v0.1/TASKS.md](_docs/v0.1/TASKS.md) for the work. An old JavaScript draft can still be read in commit `5d0de2d`, under `draft/`: use it as a reference for behaviour only ([DESIGN section 13](_docs/DESIGN.md#13-the-draft-code)).
 
 ## Commands
 

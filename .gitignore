@@ -10,6 +10,11 @@ coverage/
 *.vsix
 /apps/server/*.tar.gz
 
+# Copies for the package of the extension
+/apps/extension/LICENSE
+/apps/extension/CHANGELOG.md
+/apps/extension/THIRD-PARTY-LICENSES.txt
+
 # Test copies of VS Code
 .vscode-test/
 

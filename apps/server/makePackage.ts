@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { licencesOf } from '../../scripts/licences.ts';
 
 const HERE = import.meta.dirname;
 const BLOCK = 512;
@@ -21,6 +22,8 @@ const name = `sidepiper-server-${version}`;
 const files = new Map([
   ['sidepiper-server.mjs', readFileSync(join(HERE, 'dist/sidepiper-server.mjs'))],
   ['VERSION', Buffer.from(`${version}\n`)],
+  ['LICENSE', Buffer.from(readFileSync(join(HERE, '../../LICENSE'), 'utf8').replaceAll('\r\n', '\n'))],
+  ['THIRD-PARTY-LICENSES.txt', Buffer.from(licencesOf('apps/server'))],
 ]);
 for (const entry of readdirSync(join(HERE, 'install'), { recursive: true, withFileTypes: true })) {
   if (!entry.isFile()) continue;
