@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { isAlive, type Mark } from './alive.ts';
 import { describePicture } from './describePicture.ts';
 import type { Asked, Failure, Received, Scenario, Step, ToolCall } from './scenario';
+import { commandsOf, type Command } from './skills.ts';
 import { connectToolServers, RefusedMessage, type ToolResult, type ToolServer } from './toolServers.ts';
 
 /** Long enough for any test. It only makes sure that a failed test leaves nothing running. */
@@ -127,7 +128,7 @@ interface OpenCall {
  */
 export async function holdConversation(folder: string, mark: Mark, given: readonly string[]): Promise<void> {
   const valueOf = (option: string): string | undefined => (given.includes(option) ? given[given.indexOf(option) + 1] : undefined);
-  const id = valueOf('--resume') ?? valueOf('--session-id') ?? '';
+  const id = valueOf('--resume') ?? valueOf('--session-id') ?? randomUUID();
   const memoryFile = join(folder, 'memory', `${id}.json`);
   const isKnown = existsSync(memoryFile);
   if (given.includes('--resume') && !isKnown) {
@@ -170,6 +171,13 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
     renameSync(`${memoryFile}.new`, memoryFile);
   };
 
+  const commands = commandsOf(given);
+  /** The skill that this message started. Its "allowed-tools" count until the reply ends. */
+  let skill: Command | undefined;
+  /** Calls that weren't allowed, which Claude Code lists again at the end of the reply. */
+  let denials: object[] = [];
+  /** What a skill with "context: fork" does. Claude Code prints that only once the skill is done. */
+  let later: object[] | null = null;
   let interrupted = false;
   let isWorking = false;
   /** The real program usually notices an interrupt before this too, but it was seen to miss one. */
@@ -179,9 +187,14 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
 
   readInput(
     (line) => {
-      const input = JSON.parse(line) as { type: string; request_id?: string; message: { content: Part[] } };
+      const input = JSON.parse(line) as { type: string; request_id?: string; message: { content: Part[] }; request?: { subtype: string } };
       if (input.type === 'user') {
         queue = queue.then(() => answer(input.message.content));
+      } else if (input.request?.subtype === 'initialize') {
+        const account = { email: 'owner@fake-account.example', organization: "Fake Owner's Organisation" };
+        const listed = commands.map((command) => ({ ...command, skill: undefined }));
+        if (readScenario(folder).knowsNoSkillList === true) print({ type: 'control_response', response: { subtype: 'error', request_id: input.request_id, error: 'Unknown request' } });
+        else print({ type: 'control_response', response: { subtype: 'success', request_id: input.request_id, response: { commands: listed, agents: [], account, pid: process.pid } } });
       } else if (readScenario(folder).ignoresInterrupts !== true) {
         print({ type: 'control_response', response: { subtype: 'success', request_id: input.request_id, response: { still_queued: [] } } });
         interrupted = isReady;
@@ -220,14 +233,33 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
     print({ type: 'system', subtype: 'init', session_id: id, apiKeySource, tools, mcp_servers: [], model: valueOf('--model'), permissionMode: modeOf(scenario), slash_commands: [], skills: [] });
     print({ type: 'system', subtype: 'status', status: 'requesting', session_id: id });
     // With a picture, the real program took "/clear" for a command again. Which part it looks at isn't known, so here any does.
-    const commands = (hasPicture ? texts : texts.slice(-1)).map((text) => /^\/(clear|compact|cost|init|model)\b/.exec(text)?.[0]);
-    const command = commands.find((found) => found !== undefined);
-    if (command) runCommand(command);
-    else await reply(isPictureRefused ? { ...scenario, reply: [{ error: PICTURE_REFUSED }] } : ownReply(scenario, texts.at(-1) ?? ''), message.join('\n'));
+    const command = (hasPicture ? texts : texts.slice(-1)).map(commandIn).find((found) => found !== undefined);
+    skill = command?.skill && !given.includes('--disable-slash-commands') ? command : undefined;
+    denials = [];
+    later = skill?.skill?.isForked === true ? [] : null;
+    if (command && !skill) runCommand(`/${command.name}`);
+    else if (skill && isSwitchedOff(skill)) {
+      print({ type: 'result', subtype: 'success', is_error: false, result: `Skill "${skill.name}" is disabled via skillOverrides.`, session_id: id });
+    } else {
+      // Claude gets the text of the skill in place of its name.
+      if (skill) message.push(`[skill ${skill.name}] ${(message.pop() ?? '').replace(/^\S+\s*/, '')}`);
+      await reply(isPictureRefused ? { ...scenario, reply: [{ error: PICTURE_REFUSED }] } : ownReply(scenario, texts.at(-1) ?? ''), message.join('\n'));
+    }
 
     isWorking = false;
     isReady = false;
     if (isInputOver) end();
+  }
+
+  /** Claude Code looks for a command only at the very start of a text. */
+  function commandIn(text: string): Command | undefined {
+    const name = /^\/(\S+)/.exec(text)?.[1];
+    return name === undefined ? undefined : commands.find((command) => command.name === name || command.aliases?.includes(name) === true);
+  }
+
+  function isSwitchedOff({ name }: Command, by: readonly string[] = ['off']): boolean {
+    const settings = JSON.parse(valueOf('--settings') ?? '{}') as { skillOverrides?: Record<string, string> };
+    return by.includes(settings.skillOverrides?.[name] ?? 'on');
   }
 
   /** The server puts the user's own text last, after any files. */
@@ -317,6 +349,9 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
       } else if ('search' in step) {
         finishText();
         search(step.search);
+      } else if ('skill' in step) {
+        finishText();
+        useSkill(step.skill);
       } else if ('call' in step || 'calls' in step) {
         finishText();
         const [result] = await callTools('call' in step ? [step.call] : step.calls);
@@ -357,6 +392,7 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
 
     save();
     if (interrupted) {
+      later = null;
       if (text !== '') {
         finishText({ aborted: true });
         finishMessage(null);
@@ -368,9 +404,41 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
       return;
     }
     const result = text;
+    if (later) {
+      // The last words of the skill come once more, as Claude's own.
+      const isDoneBy = { parent_tool_use_id: `forked-command-${skill?.name ?? ''}` };
+      finishText();
+      for (const line of later) print({ ...line, ...isDoneBy });
+      later = null;
+      printAssistant([{ type: 'text', text: result }]);
+    }
     finishText();
     finishMessage('end_turn');
-    print({ type: 'result', subtype: 'success', is_error: false, result, terminal_reason: 'completed', session_id: id });
+    print({ type: 'result', subtype: 'success', is_error: false, result, permission_denials: denials, terminal_reason: 'completed', session_id: id });
+  }
+
+  /** Claude Code hands Claude the text of the skill, if a rule allows it and no setting keeps it for the user. */
+  function useSkill(name: string): void {
+    const found = commands.find((command) => command.skill && (command.name === name || command.aliases?.includes(name) === true));
+    const useId = `toolu_${String(nextToolUse++)}`;
+    printAssistant([{ type: 'tool_use', id: useId, name: 'Skill', input: { skill: name } }]);
+    finishMessage('tool_use');
+    const isAllowed = valueOf('--allowedTools')?.split(',').includes(`Skill(${name})`) === true;
+    const problem = !found
+      ? `Unknown skill: ${name}`
+      : isSwitchedOff(found, ['off', 'user-invocable-only'])
+        ? `Skill ${name} is disabled for model invocation in skillOverrides settings`
+        : isAllowed
+          ? undefined
+          : `Execute skill: ${name}`;
+    if (problem === undefined) skill = found;
+    print({
+      type: 'user',
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: useId, content: problem ?? `Launching skill: ${name}`, is_error: problem !== undefined }] },
+      parent_tool_use_id: null,
+      session_id: id,
+    });
+    remember(`tool: ${problem ?? `[skill ${name}]`}`);
   }
 
   function search(query: string): void {
@@ -422,12 +490,16 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
     const name = `mcp__${server?.name ?? 'sidepiper'}__${tool}`;
     if (!server) return { text: `Error: No such tool available: ${name}`, isError: true };
     const allowed = valueOf('--allowedTools')?.split(',') ?? [];
-    if (!allowed.includes(name) && !allowed.includes(`mcp__${server.name}`)) {
+    // Seen on 24 December 2026: what a skill allows isn't checked in Auto mode either.
+    const isAllowedBySkill = skill?.skill?.allowedTools.includes(name) === true;
+    if (!isAllowedBySkill && !allowed.includes(name) && !allowed.includes(`mcp__${server.name}`)) {
       const scenario = readScenario(folder);
       const isAutoMode = modeOf(scenario) === 'auto' && scenario.noAutoMode === undefined;
       if (!isAutoMode || (scenario.checkStops !== undefined && JSON.stringify(args).includes(scenario.checkStops))) {
         const text = isAutoMode ? STOPPED_BY_CHECK : `Claude requested permissions to use ${name}, but you haven't granted it yet.`;
-        print({ type: 'system', subtype: 'permission_denied', tool_name: name, tool_use_id: useId, ...(isAutoMode && { decision_reason_type: 'classifier' }), message: text, session_id: id });
+        denials.push({ tool_name: name, tool_use_id: useId, tool_input: args });
+        // Not for a skill that works by itself.
+        if (!later) print({ type: 'system', subtype: 'permission_denied', tool_name: name, tool_use_id: useId, ...(isAutoMode && { decision_reason_type: 'classifier' }), message: text, session_id: id });
         return { text, isError: true };
       }
     }
@@ -494,11 +566,13 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
   }
 
   function printAssistant(content: object[], details = {}): void {
-    print({ type: 'assistant', message: { type: 'message', role: 'assistant', content }, parent_tool_use_id: null, session_id: id, ...details });
+    const line = { type: 'assistant', message: { type: 'message', role: 'assistant', content }, parent_tool_use_id: null, session_id: id, ...details };
+    if (later) later.push(line);
+    else print(line);
   }
 
   function printStream(event: object): void {
-    if (given.includes('--include-partial-messages')) print({ type: 'stream_event', event, session_id: id, parent_tool_use_id: null });
+    if (!later && given.includes('--include-partial-messages')) print({ type: 'stream_event', event, session_id: id, parent_tool_use_id: null });
   }
 }
 

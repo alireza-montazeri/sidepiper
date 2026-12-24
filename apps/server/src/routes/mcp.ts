@@ -1,6 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { isToolName, MAX_CLAUDE_MESSAGE_BYTES, MAX_FILE_BYTES, TOOL_NAMES, TOOL_SERVER, TOOLS } from '@sidepiper/protocol';
 import * as z from 'zod';
+import { READ_SKILL_FILE } from '../claude/skillFiles';
 import { waitWithoutLimit } from '../http/connections';
 import { HttpError } from '../http/httpError';
 import { SMALL_BODY_BYTES, type Exchange, type Guard, type Route } from '../http/route';
@@ -44,6 +45,16 @@ const TOOL_LIST = TOOL_NAMES.map((name) => {
     annotations: { readOnlyHint: TOOLS[name].onlyReads, destructiveHint: !TOOLS[name].onlyReads, idempotentHint: TOOLS[name].onlyReads, openWorldHint: false },
   };
 });
+
+const SkillFileSchema = z.strictObject({ path: z.string().max(4_000) });
+
+/** Only where Claude has skills. The server answers it, so the user's computer doesn't know it. */
+const SKILL_FILE_TOOL = {
+  name: READ_SKILL_FILE,
+  description: 'Reads a text file that belongs to a skill, by its full path in the folder that the skill names as its own. Not for files of the project.',
+  inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'The full path of the file on the server' } }, required: ['path'], additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+};
 
 /**
  * Where Claude Code reaches SidePiper's tools: "/mcp/<conversation>", with the token of the Claude that runs for that
@@ -126,7 +137,7 @@ function answerMessage(session: Session, { body, response }: Exchange, version: 
       reply({});
       return;
     case 'tools/list':
-      reply({ tools: TOOL_LIST });
+      reply({ tools: session.hasSkills ? [...TOOL_LIST, SKILL_FILE_TOOL] : TOOL_LIST });
       return;
     case 'tools/call':
       callTool(session, id, params, response);
@@ -143,6 +154,12 @@ function callTool(session: Session, requestId: string | number, params: unknown,
     sendJson(response, 200, { jsonrpc: '2.0', id: requestId, result: { content: [{ type: 'text', text }], isError } });
   };
   const call = CallSchema.safeParse(params);
+  if (session.hasSkills && call.data?.name === READ_SKILL_FILE) {
+    const args = SkillFileSchema.safeParse(call.data.arguments);
+    if (args.success) void session.readSkillFile(args.data.path, answer);
+    else answer({ text: `The arguments for ${READ_SKILL_FILE} aren't right:\n${z.prettifyError(args.error)}`, isError: true });
+    return;
+  }
   if (!call.success || !isToolName(call.data.name)) {
     answer({ text: `There is no tool called "${call.data?.name ?? ''}". Use one of these: ${TOOL_NAMES.join(', ')}.`, isError: true });
     return;

@@ -11,11 +11,11 @@ export interface ClaudeAnswer {
 export function askClaude(
   { command, args }: ClaudeProgram,
   question: readonly string[],
-  { cwd, signal }: { cwd: string; signal: AbortSignal },
+  { cwd, signal, withSettings = false }: { cwd: string; signal: AbortSignal; /** Only for what the owner switched on or off. */ withSettings?: boolean },
 ): Promise<ClaudeAnswer> {
   return new Promise((resolve) => {
     const options = { cwd, signal, killSignal: 'SIGKILL', windowsHide: true } as const;
-    execFile(command, [...args, ...WITHOUT_SETTINGS, ...question], options, (error, output) => {
+    execFile(command, [...args, ...(withSettings ? [] : WITHOUT_SETTINGS), ...question], options, (error, output) => {
       // Any other failure can still come with an answer: Claude exits with code 1 to say that it is signed out.
       resolve({ installed: error?.code !== 'ENOENT', output });
     });

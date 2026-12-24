@@ -1,5 +1,6 @@
 import * as z from 'zod';
 import { shortList, shortText, TimeSchema } from './session';
+import { MAX_SKILLS, SkillNameSchema } from './skills';
 
 /** How Claude charges for conversations. "other" covers every sign-in SidePiper can't name for certain. */
 export const BillingSchema = z.enum(['subscription', 'apiKey', 'other']);
@@ -26,6 +27,9 @@ export const ClaudeStatusSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('unknown'), version: ClaudeVersionSchema }),
 ]);
 
+/** A skill of Claude Code on the server: what the user types after "/", what it is for, and what can follow its name. */
+export const SkillSchema = z.object({ name: SkillNameSchema, description: shortText(300), hint: shortText(200) });
+
 export const HealthSchema = z.object({
   // Tells a SidePiper server apart from anything else that happens to answer with JSON.
   name: z.literal('sidepiper'),
@@ -41,10 +45,16 @@ export const HealthSchema = z.object({
   efforts: shortList(shortText(100), 100).optional(),
   /** Whether a message can turn on Auto mode (D-127). Missing from a server from before Task 22, which refuses it. */
   autoMode: z.boolean().optional(),
+  /**
+   * What a message in Code can start with "/" (D-128). Missing from a server from before Task 23, which refuses any, and
+   * while the server doesn't know. A list that can't be read is as good as none: everything else still works.
+   */
+  skills: shortList(SkillSchema, MAX_SKILLS).optional().catch(undefined),
   claude: ClaudeStatusSchema,
 });
 
 export type Billing = z.infer<typeof BillingSchema>;
 export type ClaudeStatus = z.infer<typeof ClaudeStatusSchema>;
 export type SignInEnds = z.infer<typeof SignInEndsSchema>;
+export type Skill = z.infer<typeof SkillSchema>;
 export type Health = z.infer<typeof HealthSchema>;

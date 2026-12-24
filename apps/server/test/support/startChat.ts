@@ -22,13 +22,13 @@ export interface Chat {
 }
 
 /** A server with a Claude that answers like this. Smaller limits than the real ones are kept over restarts. */
-export async function startChat(scenario: Conversation = {}, limits?: Partial<ServerLimits>): Promise<Chat> {
+export async function startChat(scenario: Conversation = {}, limits?: Partial<ServerLimits>, skillsFolder?: string): Promise<Chat> {
   const claude = await createFakeClaude(await temporaryFolder(), { signIn: 'subscription', ...scenario });
-  return openChat(await temporaryFolder(), claude, limits);
+  return openChat(await temporaryFolder(), claude, limits, skillsFolder);
 }
 
-export async function openChat(dataDir: string, claude: FakeClaude, limits?: Partial<ServerLimits>): Promise<Chat> {
-  const server = await startTestServer({ dataDir, claude: claude.program, ...(limits && { limits }) });
+export async function openChat(dataDir: string, claude: FakeClaude, limits?: Partial<ServerLimits>, skillsFolder?: string): Promise<Chat> {
+  const server = await startTestServer({ dataDir, claude: claude.program, ...(limits && { limits }), ...(skillsFolder !== undefined && { skillsFolder }) });
   return {
     dataDir,
     claude,
@@ -37,13 +37,13 @@ export async function openChat(dataDir: string, claude: FakeClaude, limits?: Par
     imitate: (scenario) => claude.imitate({ signIn: 'subscription', ...scenario }),
     async restart() {
       await server.close();
-      return openChat(dataDir, claude, limits);
+      return openChat(dataDir, claude, limits, skillsFolder);
     },
     async restartAfterCrash() {
       const copy = await temporaryFolder();
       await cp(dataDir, copy, { recursive: true });
       await claude.crash();
-      return openChat(copy, claude, limits);
+      return openChat(copy, claude, limits, skillsFolder);
     },
   };
 }

@@ -10,6 +10,8 @@ export interface ServerOptions {
   readonly port: number;
   readonly dataDir: string;
   readonly claude: ClaudeProgram;
+  /** Where Claude Code keeps the owner's own skills. */
+  readonly skillsFolder: string;
   /** A socket that is already open, to take in place of listening at host and port: the one systemd holds for the service. */
   readonly socket?: number;
   /** Only for tests. The owner gets SERVER_LIMITS. */
@@ -63,8 +65,14 @@ export function parseCommand(args: readonly string[], env: NodeJS.ProcessEnv): C
       port: parsePort(setting('port', '8765')),
       dataDir,
       claude: { command: resolveProgram(setting('claude', 'claude')), args: [] },
+      skillsFolder: join(settingsFolder(env), 'skills'),
     },
   };
+}
+
+/** Where Claude Code keeps what belongs to the owner. It goes by the same variable. */
+function settingsFolder({ CLAUDE_CONFIG_DIR: folder = '' }: NodeJS.ProcessEnv): string {
+  return folder === '' ? join(homedir(), '.claude') : resolve(folder);
 }
 
 function readArguments(args: readonly string[]) {

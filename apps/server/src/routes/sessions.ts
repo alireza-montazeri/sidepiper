@@ -16,7 +16,8 @@ import { requireProject } from '../http/requireProject';
 import { SMALL_BODY_BYTES, type Exchange, type Route } from '../http/route';
 import type { ServerLimits } from '../limits';
 import { sendJson } from '../http/sendJson';
-import { checkMessage, type Message } from '../sessions/message';
+import type { SkillList } from '../claude/skillList';
+import { checkMessage, withSkill, type Message } from '../sessions/message';
 import type { Session } from '../sessions/session';
 import type { Sessions } from '../sessions/sessions';
 
@@ -33,7 +34,7 @@ function notOffered(what: string, chosen: string): HttpError {
 }
 
 /** @param folders Where SidePiper and Claude Code keep what they write: the data folder and the home folder. */
-export function sessionRoutes(sessions: Sessions, limits: ServerLimits, folders: readonly string[]): Route[] {
+export function sessionRoutes(sessions: Sessions, skillList: SkillList, limits: ServerLimits, folders: readonly string[]): Route[] {
   /** A conversation of another project gets the same answer as one that never existed. */
   const requireSession = ({ url, id }: Exchange): Session => {
     const session = sessions.find(requireProject(url), id);
@@ -129,19 +130,25 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits, folders:
       maxBytes: MAX_REQUEST_BYTES,
       async handle(exchange) {
         const { mode } = requireSession(exchange).record.summary;
-        const { text, attachments, autoMode = false, ...chosen } = parseBody(SendMessageSchema, exchange.body);
+        const { text, attachments, autoMode = false, skill, ...chosen } = parseBody(SendMessageSchema, exchange.body);
         const choice = requireOffered(chosen);
         if (autoMode && mode !== 'code') {
           throw new HttpError(400, "Auto mode is only for Code. In a chat, Claude has nothing to change or run. Send the message without it.");
         }
-        const message = checkMessage(text, attachments);
+        if (skill !== undefined && mode !== 'code') {
+          throw new HttpError(400, 'Skills are only for Code. In a chat, Claude has nothing to use them on. Start a conversation in Code, and use the skill there.');
+        }
+        // Those that the extension could know of. A check now would hold up the message.
+        const skills = mode === 'code' ? skillList.known : undefined;
+        const checked = checkMessage(text, attachments);
+        const message = skill === undefined ? checked : withSkill(checked, skill, skills);
         await requireRoomOnDisk();
         // Looked up again after the wait, because it may have been deleted in the meantime.
         const session = requireSession(exchange);
         requireRoomToKeep(session);
         requireRoomForPictures(message);
         requireRoomToWork(session);
-        session.send(message, choice, autoMode);
+        session.send(message, choice, autoMode, skills);
         answerWith(exchange, session);
       },
     },

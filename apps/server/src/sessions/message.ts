@@ -1,4 +1,5 @@
 import {
+  commandIn,
   MAX_ATTACHMENT_NAME,
   MAX_ATTACHMENTS,
   MAX_TEXT_BYTES,
@@ -7,6 +8,7 @@ import {
   type Attachment,
   type PictureType,
 } from '@sidepiper/protocol';
+import { ONLY_BY_USER, type OfferedSkill, type SkillSet } from '../claude/skillSet';
 import { HttpError } from '../http/httpError';
 
 /** A file that passed every check. */
@@ -18,6 +20,10 @@ export type MessageFile =
 export interface Message {
   readonly text: string;
   readonly files: readonly MessageFile[];
+  /** The skill that the text starts with, by which name Claude can use what, if the user chose one (D-128). */
+  readonly skill?: OfferedSkill;
+  /** What Claude Code gets instead of the text then: the same, with its own name for the skill. */
+  readonly command?: string;
 }
 
 /**
@@ -28,6 +34,22 @@ const UNSAFE_IN_NAME = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}"]/gu;
 
 /** Half of a pair that makes one character. JSON can carry one, but it isn't text. */
 const LONE_SURROGATE = /\p{Cs}/u;
+
+/** Claude Code starts a review in the cloud for this word, which costs extra. It takes it anywhere among the arguments. */
+const CLOUD_REVIEW = /\bultra\b/i;
+
+/** Only a skill that the server offers, and only as the first word, gets through as a command. */
+export function withSkill(message: Message, name: string, skills: SkillSet | undefined): Message {
+  const skill = skills?.offered.find((offered) => offered.name === name);
+  if (!skill || commandIn(message.text) !== name) {
+    throw new HttpError(400, `This server doesn't offer the skill "${name}". Type "/" to see the ones it has, or connect again if it was added just now.`);
+  }
+  const given = message.text.slice(name.length + 1);
+  if (name === ONLY_BY_USER && CLOUD_REVIEW.test(given)) {
+    throw new HttpError(400, 'SidePiper doesn\'t start reviews in the cloud, because they cost extra. Leave out the word "ultra", or choose low, medium, high, xhigh or max.');
+  }
+  return { ...message, skill, command: `/${skill.command}${given}` };
+}
 
 /** Anything else in base64 means the file was damaged on the way. */
 const NOT_BASE64 = /[^A-Za-z0-9+/=]/;

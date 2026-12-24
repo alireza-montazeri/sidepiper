@@ -1,6 +1,7 @@
 import * as z from 'zod';
 import { MAX_ATTACHMENT_NAME, MAX_ATTACHMENTS, MAX_TIME } from './limits';
 import { ProjectIdSchema } from './project';
+import { SkillNameSchema } from './skills';
 
 /** Claude Code's own words about a failure, as the server keeps them. They can be long, and only help whoever looks into the problem. */
 export const MAX_SAID_LENGTH = 2_000;
@@ -193,6 +194,8 @@ export const SendMessageSchema = z
      * above, it is off if this is missing, so that nobody has it on without knowing. Only in Code.
      */
     autoMode: z.boolean().optional(),
+    /** The text starts with "/" and this name of a skill that the server offers (D-128). Without it, that is only text. Only in Code. */
+    skill: SkillNameSchema.optional(),
   })
   .refine(({ text, attachments = [] }) => text.trim() !== '' || attachments.length > 0, { error: 'The message is empty. Write something, then send it.' });
 
