@@ -4,6 +4,8 @@ The extension and the server share one version number. Install both from the sam
 
 ## 0.2.0 (24 December 2026)
 
+New here? The [README](https://github.com/alireza-montazeri/sidepiper#readme) says what SidePiper does and how to install it.
+
 - **Skills:** type `/` in Code or Agents to choose one of Claude Code's own skills, or one that you installed on your server. Claude can also choose one by itself, and the conversation says so. The list shows once both the server and the extension are updated.
 - **Fixed on Windows:** a virus scanner that looked at SidePiper's own notes at the wrong moment could stop a command or a change, and Claude was told that it wasn't done. SidePiper now waits a moment and tries again.
 
