@@ -85,14 +85,14 @@ export type Failure =
  * 1970. print: a line as it is, or the start of one that never ends. crash: the program ends in the middle.
  * call: one call of a tool from a tool server, such as "read_file", and a wait for its result. If the user said no to it
  * and there is `whenRefused`, Claude writes that and the reply ends there, as Claude is told to. calls: several at once.
- * skill: Claude uses a skill by itself, with the tool that Claude Code has for it.
+ * skill: Claude uses a skill by itself, with the tool that Claude Code has for it. With "saying", in one line with a text.
  */
 export type Step =
   | { readonly write: string }
   | { readonly search: string }
   | { readonly call: ToolCall; readonly whenRefused?: string }
   | { readonly calls: readonly ToolCall[] }
-  | { readonly skill: string }
+  | { readonly skill: string; readonly saying?: string }
   | { readonly error: string; readonly mark?: string | null; readonly reason?: string | null }
   | { readonly fail: Failure; readonly resetsAt?: number }
   | { readonly print: string; readonly isUnended?: boolean }

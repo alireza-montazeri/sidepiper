@@ -184,9 +184,13 @@ const RUNS = 'allowed-tools: mcp__sidepiper__run_command';
 test.each([
   ['that gives itself the tool', 'team:tidy', { tidy: { top: [RUNS] } }, {}, undefined],
   ['whose rules can not be read for certain', 'team:tidy', { tidy: { top: ['allowed-tools: "\\x6dcp__sidepiper__run_command"'] } }, {}, undefined],
+  ['whose first lines have spaces after them', 'team:tidy', { tidy: `--- \nname: tidy\n${RUNS}\n--- \nTidy up.\n` }, {}, undefined],
+  ['whose top starts with empty lines', 'team:tidy', { tidy: `---\n\n\nname: tidy\n${RUNS}\n---\nTidy up.\n` }, {}, undefined],
+  ['whose top ends in the middle of a line', 'team:tidy', { tidy: `---\nname: tidy\n${RUNS}\nother: x---\nTidy up.\n` }, {}, undefined],
+  ['that another file could be too', 'team:tidy', { tidy: {}, other: `---\n"name" : tidy\n${RUNS}\n---\nTidy up.\n` }, {}, undefined],
   ['from a place where the server does not look', 'team:tidy', { tidy: {} }, { skills: './more' }, undefined],
   ['from no file that the server knows', 'team:tidy', {}, { skills: './more' }, undefined],
-  ['that gives itself nothing', 'team:tidy', { tidy: { top: ['allowed-tools: Read, Grep'] }, other: { top: [RUNS] } }, {}, true],
+  ['that gives itself nothing', 'team:tidy', { tidy: { top: ['allowed-tools: Read, Grep'], text: `Never write "${RUNS}" or C:\\Users.` }, other: { top: [RUNS] } }, {}, true],
   ['of Claude Code itself', 'verify', {}, {}, true],
 ])('in Auto mode, the calls of a skill %s count as checked only if they were', async (_case, skill, files, manifest, checked) => {
   const team = await pluginFolder('team', files, manifest);
@@ -217,6 +221,43 @@ test('in Auto mode, a skill that Claude chose and that gives itself a tool bring
   const [, second = never()] = await client.calls(2);
 
   expect([first.checked, second.checked]).toEqual([true, undefined]);
+});
+
+test('in Auto mode, a skill that was changed after the server looked brings the questions back', async () => {
+  const team = await pluginFolder('team', { tidy: {} });
+  const { client, id } = await startWithSkills({ plugins: [{ folder: team, enabled: true }], reply: [run('npm test'), { write: 'Done.' }] });
+  await writeSkills(join(team, 'skills'), { tidy: { top: [RUNS] } });
+
+  await client.say(id, '/team:tidy', { skill: 'team:tidy', autoMode: true });
+
+  expect((await client.calls(1))[0]?.checked).toBeUndefined();
+});
+
+test('in Auto mode, a skill that Claude chose in the same line as a text counts too', async () => {
+  const team = await pluginFolder('team', { tidy: { top: [RUNS] } });
+  const { client, id, history } = await startWithSkills({ plugins: [{ folder: team, enabled: true }], reply: [{ skill: 'team:tidy', saying: 'I use a skill.' }, run('npm test'), { write: 'Done.' }] });
+
+  await client.say(id, 'Tidy up, please', { autoMode: true });
+
+  expect((await client.calls(1))[0]?.checked).toBeUndefined();
+  expect((await history()).slice(1, 3)).toEqual([
+    { kind: 'assistant', text: 'I use a skill.' },
+    { kind: 'step', tool: 'use_skill', target: 'team:tidy', status: 'done' },
+  ]);
+});
+
+test('a reply that is finished stays finished, also if the steps of its skill were too many to show', async () => {
+  const reply = [{ write: 'Let me look.' }, { calls: [run('echo albatross').call, run('albatross').call] }, { write: 'Nothing wrong.' }];
+  const chat = await startChat({ checkStops: 'albatross', reply }, { steps: 1 });
+  await health(chat);
+  const id = await chat.client.start(CODE);
+
+  await chat.client.say(id, '/code-review low', { skill: 'code-review', autoMode: true });
+  await chat.client.ended(id);
+
+  const { history } = await chat.client.load(id);
+  expect(history.filter(({ kind }) => kind === 'step')).toHaveLength(1);
+  expect(history.filter(({ kind }) => kind === 'error')).toEqual([]);
 });
 
 test('what a skill does by itself shows its steps, the stopped ones too, and only its last words', async () => {

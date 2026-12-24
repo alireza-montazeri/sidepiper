@@ -9,7 +9,7 @@ import type { ClaudeProgram } from '../claude/claudeProgram';
 import { compareTools, LOAD_SKILL, projectTool, toolServerConfig, type CodeStart } from '../claude/conversationArguments';
 import type { Choice } from '../claude/models';
 import { READ_SKILL_FILE, readSkillFile } from '../claude/skillFiles';
-import { chosenByClaude, type SkillSet } from '../claude/skillSet';
+import { chosenByClaude, keepsCheck, type SkillSet } from '../claude/skillSet';
 import { stepEndOf, targetOf, ToolCalls, type ToolOutcome } from '../tools/toolCalls';
 import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, NO_AUTO_MODE, RESTARTED, STOPPED, tooManySteps, tooManyStepsCall, UNREADABLE, unexpectedTools } from './problems';
 import type { IdleClaudes } from './idleClaudes';
@@ -135,7 +135,7 @@ export class Session {
     if (choice.model !== before.model || choice.effort !== before.effort || isAutoMode !== this.#isAutoMode || skills !== this.#skills) this.#dismiss();
     this.#isAutoMode = isAutoMode;
     this.#skills = skills;
-    const request: Request = { message, isReady: false, hasTriedBoth: false, waiting: [], usesKey: false, mark: undefined, resetsAt: undefined, steps: 0, halted: undefined, uses: new Map(), blocked: new Set(), mayBeUnchecked: message.skill?.mayGrantTools === true };
+    const request: Request = { message, isReady: false, hasTriedBoth: false, waiting: [], usesKey: false, mark: undefined, resetsAt: undefined, steps: 0, halted: undefined, uses: new Map(), blocked: new Set(), mayBeUnchecked: message.skill !== undefined && !keepsCheck(message.skill) };
     this.#request = request;
     this.record.beginRequest(message.text, this.#keep(message.files), choice);
     if (this.#claude) this.#claude.send(message, this.record.lostText);
@@ -182,9 +182,10 @@ export class Session {
       this.#haltAtLimit();
       return;
     }
+    const request = this.#request;
     const { target, ...outcome } = await readSkillFile(path, this.#skills?.folders ?? [], join(this.#folder, CLAUDE_TEMPORARY));
-    // The user may have deleted the conversation or stopped the reply meanwhile.
-    if (this.#request) this.record.endStep(this.record.addStep(READ_SKILL_FILE, targetOf({ path: target })), stepEndOf(outcome));
+    // The user may have deleted the conversation, or stopped the reply and written again, meanwhile.
+    if (request && this.#request === request) this.record.endStep(this.record.addStep(READ_SKILL_FILE, targetOf({ path: target })), stepEndOf(outcome));
     answer(outcome);
   }
 
@@ -471,22 +472,23 @@ export class Session {
       return;
     }
     const use = request.uses.get(useId);
-    if (use) this.#showBlocked(request, use);
+    if (use && !this.#showBlocked(request, use)) this.#haltAtLimit();
   }
 
-  /** Once for each, because the end of a request lists all of them again. */
-  #showBlocked(request: Request, { id, name, args }: ToolUse): void {
+  /** Once for each, because the end of a request lists all of them again. False if it is one step too many. */
+  #showBlocked(request: Request, { id, name, args }: ToolUse): boolean {
     const tool = projectTool(name);
-    if (!tool || request.blocked.has(id)) return;
+    if (!tool || request.blocked.has(id)) return true;
     request.blocked.add(id);
-    if (this.#countStep()) this.#haltAtLimit();
-    else this.record.endStep(this.record.addStep(tool, targetOf(args)), { status: 'failed', blocked: true });
+    if (this.#countStep()) return false;
+    this.record.endStep(this.record.addStep(tool, targetOf(args)), { status: 'failed', blocked: true });
+    return true;
   }
 
   /** Claude chose a skill by itself. Any other one was refused, or can't be known. */
   #onSkill(request: Request, { args }: ToolUse): void {
     const skill = this.#skills && chosenByClaude(this.#skills, String(args.skill));
-    if (skill?.mayGrantTools !== false) request.mayBeUnchecked = true;
+    if (!skill || !keepsCheck(skill)) request.mayBeUnchecked = true;
     if (!skill) return;
     if (this.#countStep()) this.#haltAtLimit();
     else this.record.endStep(this.record.addStep(USE_SKILL, skill.name), { status: 'done' });
@@ -516,10 +518,8 @@ export class Session {
       case 'piece':
         this.record.addPiece(output.text);
         break;
-      case 'text':
-        this.record.addReply(output.text);
-        break;
-      case 'uses':
+      case 'answer':
+        if (output.text !== undefined) this.record.addReply(output.text);
         for (const use of output.uses) {
           if (use.name === LOAD_SKILL) this.#onSkill(request, use);
           else if (this.#isAutoMode) request.uses.set(use.id, use);
@@ -536,6 +536,7 @@ export class Session {
         }
         if (!output.isError) {
           this.record.knownToClaude = 'surely';
+          // There is nothing left to stop, so those over the limit of steps are only left out.
           if (this.#isAutoMode) for (const use of output.blocked) this.#showBlocked(request, use);
           if (request.halted) this.#endStopped();
           else this.#end('completed');

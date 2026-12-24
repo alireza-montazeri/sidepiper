@@ -9,10 +9,11 @@ export type ClaudeOutput =
   | { readonly type: 'begin' }
   /** The next piece of a text. */
   | { readonly type: 'piece'; readonly text: string }
-  /** A whole text, after all of its pieces. Only Claude's own, not what a helper that does a skill writes meanwhile. */
-  | { readonly type: 'text'; readonly text: string }
-  /** Claude wants to use these tools. Those of a tool server also arrive there, unless they are stopped before. */
-  | { readonly type: 'uses'; readonly uses: readonly ToolUse[] }
+  /**
+   * A whole text, after all of its pieces: only Claude's own, not what a helper that does a skill writes meanwhile. And the
+   * tools that Claude wants to use. Those of a tool server also arrive there, unless they are stopped before.
+   */
+  | { readonly type: 'answer'; readonly text?: string; readonly uses: readonly ToolUse[] }
   /** Claude Code didn't let Claude use a tool. In Auto mode its check decides that, unless it has no such mode after all. */
   | { readonly type: 'blocked'; readonly useId: string; readonly tool: string; readonly isByCheck: boolean }
   /**
@@ -122,13 +123,13 @@ export function readClaudeOutput(line: string): ClaudeOutput | null {
       // Not a reply. The end of the request says the same, in words.
       if (parsed.is_api_error_message) return parsed.error === undefined ? null : { type: 'failure', mark: parsed.error };
       const text = parsed.message.content.map((block) => (block.type === 'text' ? (block.text ?? '') : '')).join('');
-      if (text.trim() !== '') return parsed.parent_tool_use_id ? null : { type: 'text', text };
-      // Claude Code prints each part of an answer on a line of its own, so none of these comes with a text.
       const uses = parsed.message.content.flatMap((block) => {
         const use = ToolUseSchema.safeParse(block).data;
         return use ? [{ id: use.id, name: use.name, args: use.input }] : [];
       });
-      return uses.length === 0 ? null : { type: 'uses', uses };
+      // What a helper writes is only for the Claude that started it.
+      const isSaid = text.trim() !== '' && !parsed.parent_tool_use_id;
+      return !isSaid && uses.length === 0 ? null : { type: 'answer', uses, ...(isSaid && { text }) };
     }
     case 'result': {
       const reason = parsed.terminal_reason;

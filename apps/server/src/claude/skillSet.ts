@@ -1,4 +1,5 @@
 import type { Skill } from '@sidepiper/protocol';
+import { haveChanged, type SeenFile } from './installedSkills';
 
 /** With the word "ultra" it starts a review in the cloud that costs extra, and Claude Code has no rule against a word. */
 export const ONLY_BY_USER = 'code-review';
@@ -11,8 +12,15 @@ export interface OfferedSkill extends Skill {
   readonly command: string;
   /** Claude Code's other names for it. */
   readonly aliases: readonly string[];
-  /** It may let Claude use SidePiper's tools without the check of Auto mode. */
+  /** Where it may come from. None for Claude Code's own. */
+  readonly files: readonly SeenFile[];
+  /** It may let Claude use SidePiper's tools without the check of Auto mode, as its files were then. */
   readonly mayGrantTools: boolean;
+}
+
+/** Whether Auto mode can still count on the check once this skill has started. */
+export function keepsCheck(skill: OfferedSkill): boolean {
+  return !skill.mayGrantTools && !haveChanged(skill.files);
 }
 
 /** What one start of Claude in Code has of skills. */

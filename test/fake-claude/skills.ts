@@ -52,7 +52,8 @@ function skillsIn(folder: string): Command[] {
     const skills = join(folder, path);
     const names = existsSync(skills) ? readdirSync(skills).filter((name) => existsSync(join(skills, name, 'SKILL.md'))) : [];
     return names.map((name): Command => {
-      const front = /^---\n([\s\S]*?)\n---/.exec(readFileSync(join(skills, name, 'SKILL.md'), 'utf8'))?.[1] ?? '';
+      // Seen on 24 December 2026: spaces after the lines and a "---" at the end of another line work too.
+      const front = /^---\s*\n([\s\S]*?)---/.exec(readFileSync(join(skills, name, 'SKILL.md'), 'utf8'))?.[1] ?? '';
       const field = (key: string) => new RegExp(`^${key}: *(.*)$`, 'm').exec(front)?.[1] ?? '';
       return {
         name: `${manifest.name}:${name}`,

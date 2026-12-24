@@ -21,7 +21,8 @@ export interface SkillFileOutcome extends ToolOutcome {
 export async function readSkillFile(path: string, folders: readonly string[], temporary: string): Promise<SkillFileOutcome> {
   const refuse = (text: string): SkillFileOutcome => ({ text, isError: true, target: path });
   const notThere = refuse('No skill has this file. Use the full path of a file in the folder that the skill names as its own. For files of the project, use read_file.');
-  if (!isAbsolute(path) || path.includes('\0')) return notThere;
+  // Looking for a path such as "\\computer\folder" would already make Windows sign in to that computer.
+  if (!isAbsolute(path) || path.includes('\0') || /^[\\/]{2}/.test(path)) return notThere;
   try {
     const file = await realpath(path);
     const target = whereIn(file, [...folders, ...(await ownSkillFolders(file, temporary))]);

@@ -68,8 +68,8 @@ export function Composer({ mode, chat, accept, skills, draft, isConnected, onSen
   const [filesSaid, setFilesSaid] = useState('');
   /** What is being done to files that are being attached. Null when nothing is. */
   const [progress, setProgress] = useState<string | null>(null);
-  /** The keyboard is somewhere else. */
-  const [isAway, setIsAway] = useState(false);
+  /** The list of skills closes then, so that it doesn't cover what the user went on to. */
+  const [hasLostFocus, setHasLostFocus] = useState(false);
   const problemId = useId();
   const dropHintId = useId();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -88,7 +88,7 @@ export function Composer({ mode, chat, accept, skills, draft, isConnected, onSen
   const isTooLong = byteLength(text, MAX_TEXT_BYTES - textFileBytes) + textFileBytes > MAX_TEXT_BYTES;
   const isPreparing = progress !== null;
   const canSend = isConnected && !isWorking && !isSending && !isPreparing && !isTooLong && (text.trim() !== '' || files.length > 0);
-  const skillList = useSkillList(text, skills, !isSending && !isAway);
+  const skillList = useSkillList(text, skills, !isSending && !hasLostFocus);
   const { list } = skillList;
   const type = (typed: string) => {
     setText(typed);
@@ -179,7 +179,7 @@ export function Composer({ mode, chat, accept, skills, draft, isConnected, onSen
         />
       )}
       {/* Above the box too, so that the box stays where it is while the user types. */}
-      <SkillNote text={text} skills={skills} list={list} />
+      <SkillNote text={text} skills={skills} list={list} canSend={canSend} />
       <textarea
         ref={box}
         aria-label="Message to Claude"
@@ -199,10 +199,10 @@ export function Composer({ mode, chat, accept, skills, draft, isConnected, onSen
           type(event.target.value);
         }}
         onFocus={() => {
-          setIsAway(false);
+          setHasLostFocus(false);
         }}
         onBlur={() => {
-          setIsAway(true);
+          setHasLostFocus(true);
         }}
         onPaste={(event) => {
           // Excel and Word put a picture of what was copied next to its text, and the text is what the user wants.

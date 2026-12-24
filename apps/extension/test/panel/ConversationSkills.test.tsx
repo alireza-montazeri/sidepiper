@@ -199,7 +199,9 @@ test('while Claude works, Enter only puts the skill in the box', async () => {
   conversation.begin('Go on');
   await until(() => sendButton().textContent === 'Stop');
 
-  await user.keyboard('/ver{Enter}');
+  await user.keyboard('/ver');
+  expect(note()).toBe('1 skill. Enter puts the marked one in the box.');
+  await user.keyboard('{Enter}');
 
   expect(messageBox().value).toBe('/verify ');
   await settle();
@@ -242,6 +244,21 @@ test('skills added on the server show after the next connection', async () => {
 
   await until(() => offered().length === 1);
   expect(offered()).toEqual(['/deploy Put it\\u{202e}online']);
+});
+
+test('an open list stays open when the server offers fewer after a new connection', async () => {
+  const { user, server, sent } = await open();
+  await user.keyboard('/{ArrowUp}');
+  expect(marked()).toMatch(/^\/verify/);
+
+  server.skills = SKILLS.slice(0, 1);
+  server.dropStreams();
+  await until(() => offered().length === 1);
+
+  expect(marked()).toMatch(/^\/code-review/);
+  await until(() => sendButton().ariaDisabled !== 'true' && note().includes('starts'));
+  await user.keyboard('{Enter}');
+  expect(await sent()).toEqual({ text: '/code-review', skill: 'code-review' });
 });
 
 test('the conversation says which skill Claude used by itself, and which files of skills it read', async () => {

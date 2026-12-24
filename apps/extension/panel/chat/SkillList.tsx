@@ -28,13 +28,14 @@ export function useSkillList(text: string, skills: readonly Skill[], canOpen: bo
     if (typed === undefined) setIsClosed(false);
   }
   const found = typed === undefined || isClosed || !canOpen ? [] : skillsLike(typed, skills);
-  const marked = found[position];
+  // The server can offer fewer after a new connection, while the list is open.
+  const marked = found[Math.min(position, found.length - 1)];
   const list: OpenSkillList | null = marked ? { id, skills: found, marked } : null;
   return {
     list,
     /** To the next one, or with -1 to the one before, and round at the ends. */
     move: (by: 1 | -1) => {
-      setPosition((position + by + found.length) % found.length);
+      setPosition((Math.min(position, found.length - 1) + by + found.length) % found.length);
     },
     close: () => {
       setIsClosed(true);
@@ -79,18 +80,26 @@ export function SkillList({ list, onChoose }: { readonly list: OpenSkillList; re
   );
 }
 
+interface SkillNoteProps {
+  readonly text: string;
+  readonly skills: readonly Skill[];
+  readonly list: OpenSkillList | null;
+  /** False while Claude works, for example. Enter only fills in the name then. */
+  readonly canSend: boolean;
+}
+
 /** What will become of a text that starts with "/". */
-export function SkillNote({ text, skills, list }: { readonly text: string; readonly skills: readonly Skill[]; readonly list: OpenSkillList | null }) {
+export function SkillNote(props: SkillNoteProps) {
   return (
     // Always there, because a screen reader only announces what changes inside it.
     <p className="composer-note" role="status" aria-label="Skill">
-      {noteOn(text, skills, list)}
+      {noteOn(props)}
     </p>
   );
 }
 
-function noteOn(text: string, skills: readonly Skill[], list: OpenSkillList | null): string {
-  if (list) return `${list.skills.length} ${list.skills.length === 1 ? 'skill' : 'skills'}. Enter starts the marked one, Tab lets you add to it.`;
+function noteOn({ text, skills, list, canSend }: SkillNoteProps): string {
+  if (list) return `${list.skills.length} ${list.skills.length === 1 ? 'skill' : 'skills'}. ${canSend ? 'Enter starts the marked one, Tab lets you add to it.' : 'Enter puts the marked one in the box.'}`;
   const skill = skillStartedBy(text, skills);
   if (skill) return `Starts the skill ${skill.name}.${skill.hint === '' ? '' : ` You can add: ${visible(skill.hint)}`}`;
   const command = commandIn(text);

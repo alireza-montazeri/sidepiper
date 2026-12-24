@@ -351,7 +351,7 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
         search(step.search);
       } else if ('skill' in step) {
         finishText();
-        useSkill(step.skill);
+        useSkill(step.skill, step.saying);
       } else if ('call' in step || 'calls' in step) {
         finishText();
         const [result] = await callTools('call' in step ? [step.call] : step.calls);
@@ -418,10 +418,10 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
   }
 
   /** Claude Code hands Claude the text of the skill, if a rule allows it and no setting keeps it for the user. */
-  function useSkill(name: string): void {
+  function useSkill(name: string, saying?: string): void {
     const found = commands.find((command) => command.skill && (command.name === name || command.aliases?.includes(name) === true));
     const useId = `toolu_${String(nextToolUse++)}`;
-    printAssistant([{ type: 'tool_use', id: useId, name: 'Skill', input: { skill: name } }]);
+    printAssistant([...(saying === undefined ? [] : [{ type: 'text', text: saying }]), { type: 'tool_use', id: useId, name: 'Skill', input: { skill: name } }]);
     finishMessage('tool_use');
     const isAllowed = valueOf('--allowedTools')?.split(',').includes(`Skill(${name})`) === true;
     const problem = !found

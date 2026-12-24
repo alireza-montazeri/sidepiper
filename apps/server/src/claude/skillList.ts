@@ -5,7 +5,7 @@ import { parseJson } from '../parseJson';
 import { askClaude } from './askClaude';
 import type { ClaudeProgram } from './claudeProgram';
 import { CONVERSATION_ENVIRONMENT, skillListArguments } from './conversationArguments';
-import { enabledPlugins, mayGrantTools, PERSONAL, readPlugin, wrapPersonalSkills, type Plugin } from './installedSkills';
+import { enabledPlugins, filesOf, mayGrantTools, PERSONAL, readPlugin, wrapPersonalSkills, type Plugin } from './installedSkills';
 import { cut, type OfferedSkill, type SkillSet } from './skillSet';
 
 /** Together with the check of the sign-in, which runs at the same time, health still answers before the extension gives up. */
@@ -79,16 +79,13 @@ export class SkillList {
     this.#stopped.abort();
   }
 
-  async #check(): Promise<SkillSet | undefined> {
+  #check(): Promise<SkillSet | undefined> {
     const limit = new AbortController();
-    const timer = setTimeout(() => {
+    // Also after an answer, for a Claude that doesn't end by itself then.
+    setTimeout(() => {
       limit.abort();
-    }, TIME_LIMIT_MS);
-    try {
-      return await this.#ask(AbortSignal.any([limit.signal, this.#stopped.signal]));
-    } finally {
-      clearTimeout(timer);
-    }
+    }, TIME_LIMIT_MS).unref();
+    return this.#ask(AbortSignal.any([limit.signal, this.#stopped.signal]));
   }
 
   async #ask(signal: AbortSignal): Promise<SkillSet | undefined> {
@@ -144,7 +141,7 @@ function toSkillSet(commands: readonly Command[], plugins: readonly Plugin[]): S
     .sort((first, second) => first.name.localeCompare(second.name));
   const offered = [...own.map((command) => ({ command, name: command.name })), ...installed].slice(0, MAX_SKILLS).map(({ command, name }): OfferedSkill => {
     const { description, menuDescription, argumentHint: hint, aliases, builtin } = command;
-    return { name, description: cut(oneLine(menuDescription ?? description), 299), hint: cut(oneLine(hint), 199), command: command.name, aliases, mayGrantTools: !builtin && grantsTools(command.name, plugins) };
+    return { name, description: cut(oneLine(menuDescription ?? description), 299), hint: cut(oneLine(hint), 199), command: command.name, aliases, ...(builtin ? { files: [], mayGrantTools: false } : originOf(command.name, plugins)) };
   });
   return {
     offered,
@@ -160,10 +157,14 @@ function shortName(name: string, commands: readonly Command[]): string {
   return commands.some((command) => command.name === short) ? name : short;
 }
 
-function grantsTools(command: string, plugins: readonly Plugin[]): boolean {
+function originOf(command: string, plugins: readonly Plugin[]): Pick<OfferedSkill, 'files' | 'mayGrantTools'> {
   const possible = plugins.filter(({ name }) => command.startsWith(`${name}:`));
   // The older kind can be in folders, whose names come in between.
-  return possible.length === 0 || possible.some((plugin) => mayGrantTools(plugin, command.split(':').at(-1) ?? ''));
+  const skill = command.split(':').at(-1) ?? '';
+  return {
+    files: possible.flatMap(({ files }) => filesOf(files, skill)).map(({ path, changedAt }) => ({ path, changedAt })),
+    mayGrantTools: possible.length === 0 || possible.some((plugin) => mayGrantTools(plugin, skill)),
+  };
 }
 
 function oneLine(text: string): string {
