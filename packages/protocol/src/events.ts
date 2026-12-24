@@ -66,8 +66,8 @@ export const ToolCallEventSchema = z.object({
   tool: z.string(),
   args: z.unknown(),
   /**
-   * Claude Code's own check looked at this call and let it pass, because the message turned on Auto mode (D-127). The
-   * extension asks the user anyway unless they turned it on there too.
+   * Claude Code's own check looked at this call and let it pass, because the message turned on Auto mode (D-127). Never
+   * on a call that only reads, which isn't checked. The extension asks the user anyway unless they turned it on there too.
    */
   checked: z.literal(true).optional().catch(undefined),
 });

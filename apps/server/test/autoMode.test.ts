@@ -28,6 +28,17 @@ test('in Auto mode Claude Code checks what changes or runs something, and each c
   await client.ended(id);
 });
 
+test('a call that only reads is not checked, and does not say that it was', async () => {
+  const { client } = await startChat({ reply: [{ call: { tool: 'list_files', args: { path: '.' } } }, { write: 'Done.' }] });
+  const id = await client.start(CODE);
+
+  await client.say(id, 'Look around', { autoMode: true });
+  const [call = never()] = await client.calls(1);
+
+  expect(call).toMatchObject({ tool: 'list_files' });
+  expect(call.checked).toBeUndefined();
+});
+
 test('without Auto mode no call says that it was checked, also right after a message in Auto mode', async () => {
   const { client, claude } = await startChat({ reply: [run('npm test'), { write: 'Done.' }] });
   const id = await client.start(CODE);
@@ -52,8 +63,7 @@ test('a call that is offered again after a reconnect still says that it was chec
 
   const again = await Client.connect(server);
 
-  expect((await again.calls(1))[0]).toEqual(call);
-  expect(call.checked).toBe(true);
+  expect((await again.calls(1))[0]).toEqual({ ...call, checked: true });
 });
 
 test('what the check stops never leaves the server, and shows as a step', async () => {
@@ -72,6 +82,18 @@ test('what the check stops never leaves the server, and shows as a step', async 
     { kind: 'assistant', text: 'One was stopped.' },
   ]);
   expect((await claude.received())[0]?.text).toMatch(/denied by the Claude Code auto mode classifier/);
+});
+
+test('something that is stopped again and again ends the request at the limit of steps', async () => {
+  const { client } = await startChat({ checkStops: 'albatross', reply: [run('echo albatross'), run('echo albatross'), run('echo albatross'), { write: 'Never said.' }] }, { steps: 2 });
+  const id = await client.start(CODE);
+
+  await client.say(id, 'Go on', { autoMode: true });
+  await client.ended(id);
+
+  const { history } = await client.load(id);
+  expect(history.filter(({ kind }) => kind === 'step')).toHaveLength(2);
+  expect(history.at(-1)).toMatchObject({ kind: 'error', text: expect.stringContaining('2 steps') as string });
 });
 
 test.each(['says', 'hides'] as const)('if Claude Code has no Auto mode and %s so, Claude is stopped and the user reads what to choose', async (noAutoMode) => {

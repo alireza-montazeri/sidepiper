@@ -162,7 +162,11 @@ export class AgentsControl {
 
   useAutoMode(key: string, isOn: boolean): void {
     if (key !== NEW) return;
-    this.#options.autoMode.turn('new in Agents', isOn);
+    const { autoMode, pending } = this.#options;
+    autoMode.turn('new in Agents', isOn);
+    // The first message may have arrived although no answer came, and then Claude is working on it.
+    const last = pending.load();
+    if (!isOn && last) autoMode.turn(last.id, false);
     this.#options.onChange();
   }
 
@@ -216,7 +220,8 @@ export class AgentsControl {
       const sent = openRequests.begin(conversation);
       asked = sent;
       const isAutoMode = this.isAutoMode;
-      autoMode.turn(conversation, isAutoMode);
+      const started = conversation;
+      autoMode.turn(started, isAutoMode);
       const { session } = await request({
         method: 'POST',
         path: `/v1/sessions/${conversation}/messages?project=${project}`,
@@ -224,7 +229,11 @@ export class AgentsControl {
         body: { text, ...(files.length > 0 && { attachments: files }), ...(isAgain && chosen), ...(isAutoMode && { autoMode: true }) },
         answer: SessionAnswerSchema,
       }).catch((error: unknown) => {
-        if (error instanceof RefusedError) sent.refused();
+        if (error instanceof RefusedError) {
+          sent.refused();
+          // The next try gives it back, if the box still says so.
+          autoMode.turn(started, false);
+        }
         throw error;
       });
       sent.arrived(session);
@@ -317,6 +326,7 @@ export class AgentsControl {
   #acceptOnly(sending: SendView, session: SessionSummary): void {
     this.#sending = { id: sending.id, status: 'failed', problem: STARTED_WITHOUT_CHANGES };
     this.#options.pending.save(null);
+    this.#options.autoMode.turn('new in Agents', false);
     this.#options.learn(session);
   }
 

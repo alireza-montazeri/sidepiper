@@ -128,10 +128,10 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits, folders:
       path: '/v1/sessions/:id/messages',
       maxBytes: MAX_REQUEST_BYTES,
       async handle(exchange) {
-        requireSession(exchange);
+        const { mode } = requireSession(exchange).record.summary;
         const { text, attachments, autoMode = false, ...chosen } = parseBody(SendMessageSchema, exchange.body);
         const choice = requireOffered(chosen);
-        if (autoMode && requireSession(exchange).record.summary.mode !== 'code') {
+        if (autoMode && mode !== 'code') {
           throw new HttpError(400, "Auto mode is only for Code. In a chat, Claude has nothing to change or run. Send the message without it.");
         }
         const message = checkMessage(text, attachments);

@@ -294,7 +294,8 @@ export class ChatControl {
 
   /** Turning it on counts from the next message of that conversation, turning it off at once. */
   useAutoMode(key: string, isOn: boolean): void {
-    if (isOn && key !== NEW && !this.#listed?.has(key)) return;
+    // The user said yes for the conversation they saw.
+    if (isOn && key !== this.#key) return;
     this.#options.autoMode?.turn(key === NEW ? 'new in Code' : key, isOn);
     this.#options.onChange();
   }

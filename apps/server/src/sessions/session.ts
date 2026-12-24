@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Attached, ErrorItem, HistoryItem, PictureAnswer, ProjectEnvironment, ProjectId, ServerEvent, ToolCallEvent, ToolName } from '@sidepiper/protocol';
+import { TOOLS, type Attached, type ErrorItem, type HistoryItem, type PictureAnswer, type ProjectEnvironment, type ProjectId, type ServerEvent, type ToolCallEvent, type ToolName } from '@sidepiper/protocol';
 import type { ClaudeOutput, ToolUse } from '../claude/claudeOutput';
 import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
@@ -140,7 +140,7 @@ export class Session {
   /** Oldest first, as the events that asked for them, each with when it was made among all calls on this server. */
   get waitingCalls(): { made: number; event: ToolCallEvent }[] {
     const sessionId = this.record.summary.id;
-    return this.#calls.waiting.map(({ made, callId, tool, args }) => ({ made, event: { type: 'tool_call', sessionId, callId, tool, args, ...this.#checked } }));
+    return this.#calls.waiting.map(({ made, callId, tool, args }) => ({ made, event: { type: 'tool_call', sessionId, callId, tool, args, ...this.#checked(tool) } }));
   }
 
   /** Goes to the user's computer as an event, and waits however long it takes. The step in the history says what it is about. */
@@ -154,20 +154,19 @@ export class Session {
     // A misled Claude can call tools without end, and each call adds to the history.
     if (request.steps >= this.#maxSteps) {
       answer(tooManyStepsCall(this.#maxSteps));
-      request.halted = tooManySteps(this.#maxSteps);
-      void this.stop();
+      this.#halt(request);
       return;
     }
     request.steps += 1;
     const callId = randomUUID();
     const step = this.record.addStep(tool, targetOf(args));
     this.#calls.add({ callId, requestId, tool, args, step, answer });
-    this.#publish({ type: 'tool_call', sessionId: this.record.summary.id, callId, tool, args, ...this.#checked });
+    this.#publish({ type: 'tool_call', sessionId: this.record.summary.id, callId, tool, args, ...this.#checked(tool) });
   }
 
-  /** For a call of a tool. In Auto mode, nothing that changes or runs something gets here without Claude Code's check. */
-  get #checked(): Pick<ToolCallEvent, 'checked'> {
-    return this.#isAutoMode ? { checked: true } : {};
+  /** In Auto mode, no call that changes or runs something gets here without Claude Code's check. The others are allowed beforehand. */
+  #checked(tool: ToolName): Pick<ToolCallEvent, 'checked'> {
+    return this.#isAutoMode && !TOOLS[tool].onlyReads ? { checked: true } : {};
   }
 
   /** False if no such call waits, and then nothing has changed. */
@@ -421,15 +420,23 @@ export class Session {
   #onBlocked(request: Request, { useId, isByCheck }: Extract<ClaudeOutput, { type: 'blocked' }>): void {
     const use = request.uses.get(useId);
     const tool = use && projectTool(use.name);
-    if (!tool) return;
+    if (!tool || !this.#isAutoMode) return;
     // Claude Code can say that Auto mode is on, and then refuse every call because this model doesn't have it.
     if (!isByCheck) {
       this.#fail(NO_AUTO_MODE);
       return;
     }
+    // Claude tried this before it learned that the reply was stopped.
+    if (request.waiting.length > 0) return;
+    if (request.steps >= this.#maxSteps) {
+      this.#halt(request);
+      return;
+    }
     request.steps += 1;
     this.record.endStep(this.record.addStep(tool, targetOf(use.args)), { status: 'failed', blocked: true });
-    if (request.steps < this.#maxSteps || request.waiting.length > 0) return;
+  }
+
+  #halt(request: Request): void {
     request.halted = tooManySteps(this.#maxSteps);
     void this.stop();
   }

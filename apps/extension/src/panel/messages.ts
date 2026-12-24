@@ -388,7 +388,7 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   /** The user wants to type the name of a model that isn't in the list. VS Code asks for it. */
   z.object({ type: z.literal('askModelName'), ...ofBox, key: z.string().max(100) }),
   /** Auto mode counts for the conversation with this key, and the others for all, from the next change on. */
-  z.object({ type: z.literal('chooseAccept'), mode: BoxSchema.exclude(['chat']), key: z.string(), accept: AcceptSchema }),
+  z.object({ type: z.literal('chooseAccept'), mode: BoxSchema.exclude(['chat']), key: z.string().max(100), accept: AcceptSchema }),
   z.object({ type: z.literal('chooseEffort'), ...ofBox, key: z.string().max(100), effort: z.string().max(100) }),
   /** The panel names each message, so that it can tell when the extension has it. */
   z.object({ type: z.literal('send'), ...ofBox, id: z.string().max(100), key: z.string().max(100), text: z.string() }),

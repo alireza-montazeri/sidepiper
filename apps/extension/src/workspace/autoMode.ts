@@ -14,6 +14,8 @@ export class AutoMode {
   /** Call after every change of the connection. */
   useOffer({ autoMode = false }: Offer): void {
     this.#isOffered = autoMode;
+    // Otherwise it would come back by itself with a server that has it again, after a time in which everything asked.
+    if (!autoMode) this.clear();
   }
 
   get isOffered(): boolean {

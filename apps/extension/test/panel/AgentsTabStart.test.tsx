@@ -126,6 +126,50 @@ test('Auto mode counts for one new task: its checked commands run without a ques
   expect(running.waiting).toBe(0);
 });
 
+test('turned off after a first message that may have arrived, the task it was for asks too', async () => {
+  const server = await startScriptedServer({ autoMode: true });
+  const { running, start, user } = await openAgentsTab(server);
+  const accept = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Accept changes' });
+  await user.selectOptions(accept(), 'autoMode');
+  await until(() => accept().value === 'autoMode');
+  await user.click(messageBox());
+  await start('Tidy up');
+  const task = server.conversation([], { mode: 'code' });
+  (await server.next('POST', '/v1/sessions')).answer(200, { session: task.summary });
+  (await server.next('POST', `/v1/sessions/${task.id}/messages`)).drop();
+  (await server.next('GET', `/v1/sessions/${task.id}`)).drop();
+  await until(() => problem() !== '');
+
+  await user.selectOptions(accept(), 'auto');
+  await until(() => accept().value === 'auto');
+  task.begin('Tidy up');
+  server.push({ type: 'tool_call', sessionId: task.id, callId: crypto.randomUUID(), tool: 'run_command', args: { command: 'echo hello' }, checked: true });
+
+  await until(() => running.waiting === 1);
+});
+
+test('a task whose first message was refused does not keep Auto mode', async () => {
+  const server = await startScriptedServer({ autoMode: true });
+  const { start, user } = await openAgentsTab(server);
+  const accept = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Accept changes' });
+  await user.selectOptions(accept(), 'autoMode');
+  await until(() => accept().value === 'autoMode');
+  await user.click(messageBox());
+  await start('Tidy up');
+  const task = server.conversation([], { mode: 'code' });
+  (await server.next('POST', '/v1/sessions')).answer(200, { session: task.summary });
+  (await server.next('POST', `/v1/sessions/${task.id}/messages`)).answer(400, { error: 'This message is too long.' });
+  await until(() => problem() !== '');
+  expect(accept().value, 'for the next try').toBe('autoMode');
+
+  task.begin('Sent from somewhere else');
+  await user.click(await screen.findByRole('button', { name: /^Open/ }));
+  await server.answerLoad(task);
+
+  await until(() => screen.getByRole('tab', { name: /^Code/ }).getAttribute('aria-selected') === 'true');
+  await until(() => accept().value === 'auto');
+});
+
 test('each failure keeps the text and says what to do next, and every try after the first goes to the same conversation, also after VS Code starts again', async () => {
   const server = await startScriptedServer();
   const { running, start, user } = await openAgentsTab(server);

@@ -179,16 +179,45 @@ test('a restart of VS Code turns Auto mode off', async () => {
   expect(again.asked).toEqual([]);
 });
 
-test('disconnecting turns Auto mode off', async () => {
+test.each(['the same server', 'another server'])('after disconnecting, or a change of server, Auto mode is off with %s', async (which) => {
   const { user, running, server, turnOn } = await openCode();
   // For the next conversation, which is what shows after connecting again.
   await user.click(screen.getByRole('button', { name: 'New conversation' }));
   await turnOn();
 
-  await running.sidePiper.disconnect();
-  running.sidePiper.receive({ type: 'connect', address: server.url, key: server.key });
+  const next = which === 'another server' ? await startScriptedServer({ autoMode: true }) : server;
+  if (next === server) await running.sidePiper.disconnect();
+  running.sidePiper.receive({ type: 'connect', address: next.url, key: next.key });
 
   await until(() => accept().value === 'auto' && offered().includes('autoMode'));
+});
+
+test('deleting a conversation turns Auto mode off, also if the server brings it back under the same ID', async () => {
+  const { user, server, conversation, turnOn } = await openCode();
+  await turnOn();
+
+  conversation.delete();
+  await until(() => accept().value === 'auto');
+  const back = server.conversation([{ kind: 'user', text: 'Back again' }], { mode: 'code', id: conversation.id });
+  server.push({ type: 'session', sessionId: back.id, rev: 1, session: back.summary });
+  await user.click(await screen.findByRole('button', { name: 'Conversations' }));
+  await user.click(await screen.findByRole('button', { name: /^Back again/ }));
+  await server.answerLoad(back);
+  await untilSame(back);
+  expect(accept().value).toBe('auto');
+});
+
+test('a server that has no Auto mode for a while does not bring it back on by itself', async () => {
+  const { server, turnOn } = await openCode();
+  await turnOn();
+
+  for (const autoMode of [undefined, true]) {
+    server.autoMode = autoMode;
+    server.dropStreams();
+    await until(() => offered().includes('autoMode') === (autoMode === true));
+  }
+
+  expect(accept().value).toBe('auto');
 });
 
 test('a server from before does not offer Auto mode, and its word that a call was checked counts for nothing', async () => {
