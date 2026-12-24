@@ -68,4 +68,12 @@ jobs:
       - run: npm ci
       - run: npm run package
       - run: sudo touch /etc/sidepiper-throwaway
-      - run: bash apps/server/test/installOnLinux.sh apps/server/sidepiper-server-*.tar.gz
+      # GitHub's machine has Homebrew in the folder that the script makes for itself, and the script refuses to touch it.
+      - run: sudo mv /home/linuxbrew /srv/linuxbrew
+      - name: Install, update, go back and remove
+        shell: bash
+        run: bash apps/server/test/installOnLinux.sh apps/server/sidepiper-server-*.tar.gz 2>&1 | tee "$RUNNER_TEMP/install.log"
+      # On the page of the run, so that nobody has to search the log.
+      - name: Name what failed
+        if: failure()
+        run: grep -E '^(FAILED|Refused)' "$RUNNER_TEMP/install.log" | sed 's/^/::error::/'
