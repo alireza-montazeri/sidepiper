@@ -6,6 +6,7 @@ import { FolderNeeded } from '../code/FolderNeeded';
 import { tell, usePanel } from '../host';
 import { DoneIcon, ErrorIcon, RunningIcon, StoppedIcon, WarningIcon } from '../shared/icons';
 import { ProblemText } from '../shared/ProblemText';
+import { waitingTasks } from '../shared/waitingTasks';
 import { splitFirstSentence } from '../../src/text/sentences';
 import { visible } from '../../src/text/visible';
 
@@ -155,7 +156,7 @@ function nameOf(title: string): string {
 
 function summaryOf(needsYou: number, working: number): string {
   if (needsYou > 0) {
-    const waits = needsYou === 1 ? '1 task needs you.' : `${String(needsYou)} tasks need you.`;
+    const waits = waitingTasks(needsYou);
     if (working === 0) return waits;
     return `${waits} ${String(working)} ${working === 1 ? 'is' : 'are'} working.`;
   }

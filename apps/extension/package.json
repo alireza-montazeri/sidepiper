@@ -6,7 +6,7 @@
   "publisher": "sidepiper",
   "private": true,
   "engines": {
-    "vscode": "^1.101.0"
+    "vscode": "^1.106.0"
   },
   "categories": [
     "AI",
@@ -50,7 +50,12 @@
     "commands": [
       {
         "command": "sidepiper.open",
-        "title": "Open",
+        "title": "Open Chat",
+        "category": "SidePiper"
+      },
+      {
+        "command": "sidepiper.openConnection",
+        "title": "Open Connection",
         "category": "SidePiper"
       },
       {
@@ -65,14 +70,6 @@
         "category": "SidePiper"
       }
     ],
-    "menus": {
-      "view/title": [
-        {
-          "command": "sidepiper.disconnect",
-          "when": "view == sidepiper.panel && sidepiper.hasServer"
-        }
-      ]
-    },
     "viewsContainers": {
       "activitybar": [
         {
@@ -80,10 +77,25 @@
           "title": "SidePiper",
           "icon": "media/icon.svg"
         }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "sidepiper-chat",
+          "title": "SidePiper",
+          "icon": "media/icon.svg"
+        }
       ]
     },
     "views": {
       "sidepiper": [
+        {
+          "id": "sidepiper.connection",
+          "name": "Connection",
+          "type": "webview",
+          "icon": "media/icon.svg"
+        }
+      ],
+      "sidepiper-chat": [
         {
           "id": "sidepiper.panel",
           "name": "SidePiper",

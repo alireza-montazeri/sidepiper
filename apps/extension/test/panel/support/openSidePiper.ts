@@ -49,7 +49,7 @@ export interface RunningSidePiper {
   /** Every question VS Code was asked to show, oldest first. */
   readonly asked: Question[];
   /** What the user was helped with, oldest first: VS Code was asked to show its dialog or page for it. */
-  readonly helped: ('openFolder' | 'manageTrust')[];
+  readonly helped: ('openFolder' | 'manageTrust' | 'showConnection' | 'openChat' | 'openSettings' | 'askToDisconnect')[];
   /** As when the user trusts the folder. */
   changeFolder(folder: ProjectFolder): void;
   /** What the user answers to the next question. */
@@ -233,6 +233,10 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     openAddress: (url) => opened.push(url),
     openFolder: () => helped.push('openFolder'),
     manageTrust: () => helped.push('manageTrust'),
+    showConnection: () => helped.push('showConnection'),
+    openChat: () => helped.push('openChat'),
+    openSettings: () => helped.push('openSettings'),
+    askToDisconnect: () => helped.push('askToDisconnect'),
     onServerChange: () => undefined,
     confirm(question) {
       asked.push(question);

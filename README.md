@@ -14,7 +14,7 @@ When something goes wrong, SidePiper says in plain words what happened, who has 
 
 ## Build it
 
-You need Node.js 24 and VS Code 1.101 or newer.
+You need Node.js 24 and VS Code 1.106 or newer.
 
 | Command | Does |
 |---|---|
@@ -29,7 +29,7 @@ You need Node.js 24 and VS Code 1.101 or newer.
 - **Extension:** `apps/extension/sidepiper-<version>.vsix`. In VS Code, open Extensions, then the `...` menu, then **Install from VSIX**.
 - **Server:** `apps/server/sidepiper-server-<version>.tar.gz`, with an installer for Linux. The [owner's guide](apps/server/install/GUIDE.md) goes from a fresh server to an address for VS Code, step by step.
 
-To try both on one computer, run `node apps/server/dist/sidepiper-server.mjs`. This one file needs no others. `--show-key` prints the access key, and `--help` lists the options. Then open SidePiper in VS Code's activity bar, and enter `localhost:8765` and the access key. To change servers later, run **SidePiper: Disconnect from Server** from the Command Palette.
+To try both on one computer, run `node apps/server/dist/sidepiper-server.mjs`. This one file needs no others. `--show-key` prints the access key, and `--help` lists the options. Then open SidePiper in VS Code's activity bar, on the left, and enter `localhost:8765` and the access key. Chat, Code and Agents are on the right, as a tab named SidePiper beside other chats. If you don't see it, press **Open chat** on the left.
 
 ## Documents
 

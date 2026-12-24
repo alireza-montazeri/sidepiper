@@ -52,6 +52,14 @@ export interface SidePiperOptions {
   readonly openFolder: () => void;
   /** Shows the user where to trust the folder. */
   readonly manageTrust: () => void;
+  /** Shows the view on the left, where the server is entered. */
+  readonly showConnection: () => void;
+  /** Shows the view with Chat, Code and Agents. */
+  readonly openChat: () => void;
+  /** Shows SidePiper's part of VS Code's settings. */
+  readonly openSettings: () => void;
+  /** Asks the user first. */
+  readonly askToDisconnect: () => void;
   /** Whether there is a server to disconnect from changed, or may have. */
   readonly onServerChange: () => void;
   /** Asks the user before something that can't be undone. True means go ahead. */
@@ -261,12 +269,14 @@ export class SidePiper {
     return this.#tools.dispose();
   }
 
-  /** Checks what the panel says first, because the panel shows text from the network. */
-  receive(message: unknown): void {
+  /** Checks what a view says first, because the views show text from the network. */
+  receive(message: unknown, from: 'chat' | 'connection' = 'chat'): void {
     const { data } = PanelMessageSchema.safeParse(message);
     switch (data?.type) {
       case 'ready':
-        this.showAll();
+        // The conversations are only in the chat, which may have them already.
+        if (from === 'chat') this.showAll();
+        else this.#showState();
         break;
       case 'connect':
         this.#control.connect({ address: data.address, key: data.key });
@@ -276,6 +286,19 @@ export class SidePiper {
         break;
       case 'changeServer':
         this.#control.changeServer();
+        this.#options.showConnection();
+        break;
+      case 'showConnection':
+        this.#options.showConnection();
+        break;
+      case 'openChat':
+        this.#options.openChat();
+        break;
+      case 'openSettings':
+        this.#options.openSettings();
+        break;
+      case 'disconnect':
+        this.#options.askToDisconnect();
         break;
       case 'tryAgain':
         this.#control.tryAgain();
