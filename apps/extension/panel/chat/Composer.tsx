@@ -1,6 +1,6 @@
 import { MAX_TEXT_BYTES } from '@sidepiper/protocol';
 import { useId, useRef, useState } from 'react';
-import type { Box, ChatView, ChoiceView, DraftFile, DraftView, Problem } from '../../src/panel/messages';
+import type { Accept, Box, ChatView, ChoiceView, DraftFile, DraftView, Problem } from '../../src/panel/messages';
 import { blockedReason } from '../../src/workspace/blockedFiles';
 import { tell } from '../host';
 import { ErrorIcon } from '../shared/icons';
@@ -27,6 +27,8 @@ export type ComposerChat = Pick<ChatView, 'conversation' | 'send' | 'isStopping'
 interface ComposerProps {
   readonly mode: Box;
   readonly chat: ComposerChat;
+  /** Null where Claude can't change files. */
+  readonly accept: Accept | null;
   /** Of the open conversation. Give the Composer its key, so that another conversation gets a Composer of its own. */
   readonly draft: DraftView;
   readonly isConnected: boolean;
@@ -38,7 +40,7 @@ interface ComposerProps {
  * The message box of one conversation. The extension keeps what is typed until the server has accepted it, also while
  * the panel is hidden and while another conversation is open.
  */
-export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerProps) {
+export function Composer({ mode, chat, accept, draft, isConnected, onSend }: ComposerProps) {
   const [text, setText] = useState(draft.text);
   const [textRevision, setTextRevision] = useState(draft.textRevision);
   /** A message that the extension hasn't mentioned yet. Until then it may not have read it. */
@@ -176,6 +178,7 @@ export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerPro
         <div className="composer-choices">
           <ModelPicker mode={mode} choice={chat.choice} draftKey={draft.key} isSending={isSending} />
           <EffortPicker mode={mode} choice={chat.choice} draftKey={draft.key} isSending={isSending} />
+          {accept !== null && <AcceptPicker accept={accept} />}
         </div>
         <label className="attach-button" aria-disabled={isSending || isPreparing}>
           <input
@@ -289,6 +292,28 @@ function ModelPicker({ mode, choice: { models, otherModels, takesNames, model },
         </optgroup>
       )}
       {takesNames && <option value={ANOTHER}>Another model…</option>}
+    </select>
+  );
+}
+
+const ACCEPTS: Record<Accept, string> = {
+  manual: 'Manual accept: every change and command asks first',
+  auto: 'Auto accept: changes apply at once, commands ask first',
+};
+
+/** Applies at once, in every conversation, so also while a message is on its way. */
+function AcceptPicker({ accept }: { readonly accept: Accept }) {
+  return (
+    <select
+      aria-label="Accept changes"
+      value={accept}
+      onChange={(event) => {
+        // The list goes back to what counts until VS Code has saved the choice.
+        tell({ type: 'chooseAccept', accept: event.target.value === 'manual' ? 'manual' : 'auto' });
+      }}
+    >
+      <option value="manual">{ACCEPTS.manual}</option>
+      <option value="auto">{ACCEPTS.auto}</option>
     </select>
   );
 }

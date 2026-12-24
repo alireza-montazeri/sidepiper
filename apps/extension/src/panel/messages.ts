@@ -279,6 +279,12 @@ const AgentsViewSchema = z.object({
   box: TaskBoxSchema,
 });
 
+/**
+ * Whether Claude's changes to files ask first. With "auto" they apply at once, apart from the ones that always ask, as
+ * every command does.
+ */
+const AcceptSchema = z.enum(['manual', 'auto']);
+
 /** The folder open in VS Code, and why Claude can't work on it, if it can't. */
 const FolderStatusSchema = z.enum(['ready', 'noFolder', 'notLocal', 'restricted']);
 
@@ -297,6 +303,7 @@ export const PanelStateSchema = z.object({
   code: ChatViewSchema,
   work: WorkSchema,
   agents: AgentsViewSchema,
+  accept: AcceptSchema,
   /** Changes each time the user asks VS Code to show a question that waits. The panel then opens the Code tab, once. */
   reveal: z.string().nullable(),
 });
@@ -373,6 +380,8 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chooseModel'), ...ofBox, key: z.string().max(100), model: z.string().max(100) }),
   /** The user wants to type the name of a model that isn't in the list. VS Code asks for it. */
   z.object({ type: z.literal('askModelName'), ...ofBox, key: z.string().max(100) }),
+  /** Counts for every conversation, from the next change on. */
+  z.object({ type: z.literal('chooseAccept'), accept: AcceptSchema }),
   z.object({ type: z.literal('chooseEffort'), ...ofBox, key: z.string().max(100), effort: z.string().max(100) }),
   /** The panel names each message, so that it can tell when the extension has it. */
   z.object({ type: z.literal('send'), ...ofBox, id: z.string().max(100), key: z.string().max(100), text: z.string() }),
@@ -436,6 +445,7 @@ export type Work = z.infer<typeof WorkSchema>;
 export type TaskState = z.infer<typeof TaskStateSchema>;
 export type TaskView = z.infer<typeof TaskViewSchema>;
 export type AgentsView = z.infer<typeof AgentsViewSchema>;
+export type Accept = z.infer<typeof AcceptSchema>;
 export type ChoiceView = z.infer<typeof ChoiceViewSchema>;
 export type TaskBox = z.infer<typeof TaskBoxSchema>;
 export type Box = z.infer<typeof BoxSchema>;

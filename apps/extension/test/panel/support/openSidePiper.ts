@@ -52,7 +52,7 @@ export interface RunningSidePiper {
   /** Every question VS Code was asked to show, oldest first. */
   readonly asked: Question[];
   /** What the user was helped with, oldest first: VS Code was asked to show its dialog or page for it. */
-  readonly helped: ('openFolder' | 'manageTrust' | 'showConnection' | 'openChat' | 'openSettings' | 'askToDisconnect' | 'askModelName')[];
+  readonly helped: ('openFolder' | 'manageTrust' | 'showConnection' | 'openChat' | 'openSettings' | 'askToDisconnect' | 'askModelName' | 'cantSaveSetting')[];
   /** As when the user trusts the folder. */
   changeFolder(folder: ProjectFolder): void;
   /** What the user answers to the next question. */
@@ -63,8 +63,10 @@ export interface RunningSidePiper {
   readonly choices: Choice[];
   /** Files with changes that VS Code hasn't saved. */
   readonly unsaved: string[];
-  /** The setting of the user. */
+  /** The setting of the user. SidePiper hears of a change, as it does from VS Code. */
   asksAlways: boolean;
+  /** Whether VS Code can save a setting. */
+  savesSettings: boolean;
   /** Which one the user takes. Null to cancel. */
   choice: string | null;
   /** Every change that VS Code was asked to show, oldest first. */
@@ -181,6 +183,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
   const views: ShownChange[] = [];
   const copied: string[] = [];
   let waiting = 0;
+  let asksAlways = false;
   const listeners = new Set<() => void>();
   const shown: PanelState[] = [];
   const sidePiper = new SidePiper({
@@ -188,7 +191,17 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     project: { id: 'project-one', name: null },
     folder: () => folder,
     hasUnsavedChanges: (file) => running.unsaved.includes(file),
-    askBeforeEveryChange: () => running.asksAlways,
+    askBeforeEveryChange: () => asksAlways,
+    setAskBeforeEveryChange(asks) {
+      soon(() => {
+        if (!running.savesSettings) {
+          helped.push('cantSaveSetting');
+          return;
+        }
+        asksAlways = asks;
+        sidePiper.settingChanged();
+      });
+    },
     changes: await Changes.open(kept.storage),
     handledCalls: await HandledCalls.open(kept.handledCalls),
     servers: shared?.store() ?? {
@@ -321,7 +334,14 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     views,
     copied,
     unsaved: [],
-    asksAlways: false,
+    get asksAlways() {
+      return asksAlways;
+    },
+    set asksAlways(asks) {
+      asksAlways = asks;
+      sidePiper.settingChanged();
+    },
+    savesSettings: true,
     get waiting() {
       return waiting;
     },

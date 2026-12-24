@@ -24,6 +24,18 @@ export function askBeforeEveryChange(): boolean {
   return vscode.workspace.getConfiguration('sidepiper').inspect('askBeforeEveryChange')?.globalValue === true;
 }
 
+/** For every window and folder, as in VS Code's settings. Fails if VS Code can't write the file with the user's settings. */
+export async function setAskBeforeEveryChange(asks: boolean): Promise<void> {
+  await vscode.workspace.getConfiguration('sidepiper').update('askBeforeEveryChange', asks, vscode.ConfigurationTarget.Global);
+}
+
+/** Calls back when askBeforeEveryChange may say something else. */
+export function onAskBeforeEveryChange(listener: () => void): vscode.Disposable {
+  return vscode.workspace.onDidChangeConfiguration((event) => {
+    if (event.affectsConfiguration('sidepiper.askBeforeEveryChange')) listener();
+  });
+}
+
 /**
  * Looks at the open tabs too, because a notebook, or a file in an editor from an extension, isn't in VS Code's list of
  * text documents.

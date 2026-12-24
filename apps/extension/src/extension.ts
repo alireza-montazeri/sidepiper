@@ -5,7 +5,7 @@ import { ChangeView } from './changeView';
 import type { ExtensionMessage } from './panel/messages';
 import { PanelView } from './panel/panelView';
 import { openProject } from './project';
-import { askBeforeEveryChange, hasUnsavedChanges, onProjectFolderChange, projectFolder } from './projectFolder';
+import { askBeforeEveryChange, hasUnsavedChanges, onAskBeforeEveryChange, onProjectFolderChange, projectFolder, setAskBeforeEveryChange } from './projectFolder';
 import { SavedConversation, savedGlobally, savedInWorkspace } from './savedConversation';
 import { SavedServer } from './savedServer';
 import { SidePiper } from './sidePiper';
@@ -78,6 +78,13 @@ async function start(context: vscode.ExtensionContext, panel: PanelView, connect
     folder: projectFolder,
     hasUnsavedChanges,
     askBeforeEveryChange,
+    setAskBeforeEveryChange: (asks) => {
+      setAskBeforeEveryChange(asks).catch(() => {
+        void vscode.window
+          .showErrorMessage("VS Code couldn't save your choice, so nothing changed. Its settings file may have a mistake in it. Correct that, then choose again.", 'Open settings file')
+          .then((choice) => choice && vscode.commands.executeCommand('workbench.action.openSettingsJson'));
+      });
+    },
     changes: await Changes.open(join(storage, 'changes')),
     handledCalls,
     servers: new SavedServer(context),
@@ -166,6 +173,9 @@ async function start(context: vscode.ExtensionContext, panel: PanelView, connect
     }),
     onProjectFolderChange(() => {
       sidePiper.folderChanged();
+    }),
+    onAskBeforeEveryChange(() => {
+      sidePiper.settingChanged();
     }),
   );
   await sidePiper.start();
