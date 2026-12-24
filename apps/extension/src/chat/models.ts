@@ -11,7 +11,7 @@ const FAMILIES = new Map([
 const VERSION = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?$/;
 
 /** The models that a Claude plan may not cover. SidePiper can only know them by name (D-125). */
-const MAY_COST_EXTRA = /(?:^|-)(?:fable|mythos)(?:-|$)/;
+const MAY_COST_EXTRA = /fable|mythos/;
 
 /** Whether Claude may be charged on top of the plan for this model. */
 export function mayCostExtra(model: string): boolean {

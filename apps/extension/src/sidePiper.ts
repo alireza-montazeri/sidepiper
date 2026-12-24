@@ -333,8 +333,8 @@ export class SidePiper {
       case 'chooseModel':
         void this.#chooseModel(this.#boxOf(data.mode), data.key, data.model);
         break;
-      case 'nameModel':
-        void this.#nameModel(this.#boxOf(data.mode), data.key);
+      case 'askModelName':
+        void this.#askModelName(this.#boxOf(data.mode), data.key);
         break;
       case 'chooseEffort':
         this.#boxOf(data.mode).choose(data.key, { effort: data.effort });
@@ -421,7 +421,7 @@ export class SidePiper {
     box.choose(key, { model });
   }
 
-  async #nameModel(box: ChatControl | AgentsControl, key: string): Promise<void> {
+  async #askModelName(box: ChatControl | AgentsControl, key: string): Promise<void> {
     const model = await this.#options.askModelName();
     if (model !== null) await this.#chooseModel(box, key, model);
   }

@@ -44,8 +44,8 @@ export class Choices {
     };
   }
 
-  /** What a request that starts this conversation says. A server that knows no effort isn't told any. */
-  next(key: string, session: SessionSummary | undefined): Chosen {
+  /** What the next message uses, in a new conversation or an open one. A server that knows no effort isn't told any. */
+  forNext(key: string, session: SessionSummary | undefined): Chosen {
     const model = this.#model(key, session);
     const effort = this.#effort(key, session);
     return { ...(model !== null && { model }), ...(effort !== null && { effort }) };

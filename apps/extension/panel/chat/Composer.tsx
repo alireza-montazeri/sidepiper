@@ -271,7 +271,7 @@ function ModelPicker({ mode, choice: { models, otherModels, takesNames, model },
       onChange={(event) => {
         const { value } = event.target;
         // The list goes back to the model in use until the extension says that another one is chosen.
-        tell(value === ANOTHER ? { type: 'nameModel', mode, key: draftKey } : { type: 'chooseModel', mode, key: draftKey, model: value });
+        tell(value === ANOTHER ? { type: 'askModelName', mode, key: draftKey } : { type: 'chooseModel', mode, key: draftKey, model: value });
       }}
     >
       {models.map((name) => (

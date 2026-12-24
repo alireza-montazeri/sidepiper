@@ -167,7 +167,7 @@ export class AgentsControl {
     const lastTry = this.#lastTry;
     const thisTry = JSON.stringify([text, this.#drafts.view(NEW).files.map(({ id }) => id)]);
     this.#lastTry = thisTry;
-    const chosen = this.#choices.next(NEW, undefined);
+    const chosen = this.#choices.forNext(NEW, undefined);
     const sending: SendView = { id, status: 'sending' };
     this.#sending = sending;
     if (server === null) {

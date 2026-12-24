@@ -290,7 +290,7 @@ export class ChatControl {
     if (this.#isSending || key !== this.#key || (text.trim() === '' && files.length === 0)) return;
     const { project, request } = this.#options;
     this.#drafts.type(key, text);
-    const chosen = this.#choices.next(key, this.#listed?.get(key));
+    const chosen = this.#choices.forNext(key, this.#listed?.get(key));
     let shown = this.#shown;
     const sending: Sending = { id, text, files, after: shown?.entries.length ?? 0, status: 'sending', problem: NOT_SENT };
     this.#sending = sending;

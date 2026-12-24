@@ -106,6 +106,7 @@ test('any model can be named, and one whose name says that it may cost extra nee
   await until(isReady);
 
   await user.selectOptions(model(), 'Another model…');
+  await until(() => running.helped.includes('askModelName'));
   await settle();
   expect(model().value, 'the user typed no name').toBe('sonnet');
 
@@ -178,5 +179,6 @@ test('a server from before efforts and other models is offered and sent neither'
 
   expect([...model().options].map(({ value }) => value)).toEqual(OFFER.models);
   expect(screen.queryByRole('combobox', { name: 'Effort' })).toBeNull();
+  expect(screen.getAllByRole('status').some(({ textContent }) => textContent.includes("Opus 5.5 isn't offered by your server any more"))).toBe(true);
   expect(await startWith(user, server, 'Hello')).toEqual(started({ model: 'sonnet' }));
 });

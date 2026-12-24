@@ -372,7 +372,7 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   /** Applies from the next message of this conversation. The extension asks first about a model that may cost extra. */
   z.object({ type: z.literal('chooseModel'), ...ofBox, key: z.string().max(100), model: z.string().max(100) }),
   /** The user wants to type the name of a model that isn't in the list. VS Code asks for it. */
-  z.object({ type: z.literal('nameModel'), ...ofBox, key: z.string().max(100) }),
+  z.object({ type: z.literal('askModelName'), ...ofBox, key: z.string().max(100) }),
   z.object({ type: z.literal('chooseEffort'), ...ofBox, key: z.string().max(100), effort: z.string().max(100) }),
   /** The panel names each message, so that it can tell when the extension has it. */
   z.object({ type: z.literal('send'), ...ofBox, id: z.string().max(100), key: z.string().max(100), text: z.string() }),

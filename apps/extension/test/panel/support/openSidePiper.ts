@@ -52,7 +52,7 @@ export interface RunningSidePiper {
   /** Every question VS Code was asked to show, oldest first. */
   readonly asked: Question[];
   /** What the user was helped with, oldest first: VS Code was asked to show its dialog or page for it. */
-  readonly helped: ('openFolder' | 'manageTrust' | 'showConnection' | 'openChat' | 'openSettings' | 'askToDisconnect')[];
+  readonly helped: ('openFolder' | 'manageTrust' | 'showConnection' | 'openChat' | 'openSettings' | 'askToDisconnect' | 'askModelName')[];
   /** As when the user trusts the folder. */
   changeFolder(folder: ProjectFolder): void;
   /** What the user answers to the next question. */
@@ -266,12 +266,14 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
         });
       });
     },
-    askModelName: () =>
-      new Promise((resolve) => {
+    askModelName() {
+      helped.push('askModelName');
+      return new Promise((resolve) => {
         soon(() => {
           resolve(running.typedModel);
         });
-      }),
+      });
+    },
     choose(question) {
       choices.push(question);
       return new Promise((resolve) => {
