@@ -173,6 +173,10 @@ export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerPro
         }}
       />
       <div className="composer-actions">
+        <div className="composer-choices">
+          <ModelPicker mode={mode} choice={chat.choice} draftKey={draft.key} isSending={isSending} />
+          <EffortPicker mode={mode} choice={chat.choice} draftKey={draft.key} isSending={isSending} />
+        </div>
         <label className="attach-button" aria-disabled={isSending || isPreparing}>
           <input
             type="file"
@@ -190,8 +194,6 @@ export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerPro
           />
           Attach
         </label>
-        <ModelPicker mode={mode} choice={chat.choice} draftKey={draft.key} isSending={isSending} />
-        <EffortPicker mode={mode} choice={chat.choice} draftKey={draft.key} isSending={isSending} />
         {/* Not "disabled", which would take the keyboard focus away. */}
         <button
           type="button"
