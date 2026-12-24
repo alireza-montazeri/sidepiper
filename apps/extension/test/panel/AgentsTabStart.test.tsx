@@ -79,6 +79,9 @@ test('a task has its own model and effort, and what can get expensive does not g
   const effort = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Effort' });
   await user.selectOptions(model(), 'fable');
   await until(() => model().value === 'fable');
+  const accept = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Accept changes' });
+  await user.selectOptions(accept, 'manual');
+  await until(() => accept.value === 'manual' && running.asksAlways);
   await user.selectOptions(effort(), 'max');
   await until(() => effort().value === 'max');
   expect(running.asked).toHaveLength(1);

@@ -413,3 +413,85 @@ test('hundreds of changed files, some of them large, are listed without a long w
   expect(performance.now() - started).toBeLessThan(15_000);
   expect(listedFiles()[0]).toBe('large.txtChanged, 200,000 lines added, 200,000 lines removed');
 }, 30_000);
+
+const accept = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Accept changes' });
+
+test('Manual accept asks before the next change while Claude works, and Auto accept lets the one after it apply at once', async () => {
+  const { user, folder, running, call, result, use } = await working({});
+  expect(accept().value, 'as it is when nothing was chosen').toBe('auto');
+  expect(await use('write_file', { path: 'a.txt', content: 'one' })).toMatchObject({ outcome: 'created' });
+
+  await user.selectOptions(accept(), 'manual');
+  await until(() => accept().value === 'manual');
+  expect(running.asksAlways).toBe(true);
+  call('write_file', { path: 'b.txt', content: 'two' });
+  await until(() => card() !== null);
+  expect(card()?.textContent, 'it names the choice as the message box does').toContain('You chose Manual accept');
+  expect(await readdir(folder)).toEqual(['a.txt']);
+
+  await user.selectOptions(accept(), 'auto');
+  await until(() => accept().value === 'auto');
+  await settle();
+  expect(card(), 'a choice for later is no answer to an open question').not.toBeNull();
+  expect(await readdir(folder)).toEqual(['a.txt']);
+  await read();
+  await user.click(button('Allow'));
+  expect(await result()).toMatchObject({ outcome: 'created' });
+  expect(await use('write_file', { path: 'c.txt', content: 'three' })).toMatchObject({ outcome: 'created' });
+  expect(await readdir(folder)).toEqual(['a.txt', 'b.txt', 'c.txt']);
+});
+
+test('with Auto accept, commands, deleting and files that can make something run still ask', async () => {
+  const { user, folder, running, call, result } = await working({ 'old.txt': 'one' });
+  running.asksAlways = true;
+  await until(() => accept().value === 'manual');
+  await user.selectOptions(accept(), 'auto');
+  await until(() => accept().value === 'auto');
+
+  for (const [tool, args] of [
+    ['run_command', { command: 'echo hello' }],
+    ['delete_file', { path: 'old.txt' }],
+    ['write_file', { path: '.vscode/tasks.json', content: '{}' }],
+  ] as const) {
+    call(tool, args);
+    await until(() => card() !== null);
+    await read();
+    await user.click(button("Don't allow"));
+    expect(await result(), tool).toMatchObject({ isError: true, outcome: 'declined' });
+    await until(() => card() === null);
+  }
+  expect(await readdir(folder)).toEqual(['old.txt']);
+});
+
+test('the box shows what counts when the setting changes in VS Code, and when VS Code cannot save a choice', async () => {
+  const { user, running } = await working({});
+  running.asksAlways = true;
+  await until(() => accept().value === 'manual');
+
+  running.savesSettings = false;
+  await user.selectOptions(accept(), 'auto');
+  await until(() => running.helped.includes('cantSaveSetting'));
+  await settle();
+  expect(accept().value).toBe('manual');
+});
+
+test('before the first message, the Code tab says what the choice means', async () => {
+  const user = userEvent.setup();
+  const server = await startScriptedServer();
+  await openSidePiper(server, { folder: { status: 'ready', path: await temporaryFolder() } });
+  render(<Conversation mode="code" />);
+  await until(() => screen.queryByText(/Changes apply at once.*asks before anything risky/) !== null);
+
+  await user.selectOptions(accept(), 'manual');
+  await until(() => screen.queryByText(/asks before every change and every command/) !== null);
+  expect(screen.queryByText(/apply at once, and/)).toBeNull();
+});
+
+test('Chat has nothing to accept, because Claude has no files there', async () => {
+  const server = await startScriptedServer();
+  await openSidePiper(server);
+  render(<Conversation />);
+  await until(() => screen.queryByRole('combobox', { name: 'Model' }) !== null);
+
+  expect(screen.queryByRole('combobox', { name: 'Accept changes' })).toBeNull();
+});

@@ -686,16 +686,17 @@
   gap: 8px;
 }
 
-/* In a narrow panel they get a line of their own, where one can still read what is chosen. */
+/* In a narrow panel they get lines of their own, where one can still read what is chosen. */
 .composer-choices {
   display: flex;
+  flex-wrap: wrap;
   flex: 1 1 224px;
   gap: 8px;
   min-width: 0;
 }
 
 .composer-actions select {
-  flex: 1 1 0;
+  flex: 1 1 110px;
   min-width: 0;
   max-width: 100%;
   min-height: 26px;

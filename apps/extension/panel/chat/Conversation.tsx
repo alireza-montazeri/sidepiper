@@ -1,7 +1,7 @@
 import type { HistoryItem, SessionMode } from '@sidepiper/protocol';
 import { useDeferredValue, useEffect, useId, useRef, useState } from 'react';
 import * as z from 'zod';
-import type { DraftView, PanelState } from '../../src/panel/messages';
+import type { Accept, DraftView, PanelState } from '../../src/panel/messages';
 import type { OpenAt } from '../agents/AgentsTab';
 import { AppCard } from '../code/AppCard';
 import { announcementOf, ApprovalCard } from '../code/ApprovalCard';
@@ -64,7 +64,7 @@ interface ShownProps extends TabSnapshot, Required<Omit<ConversationProps, 'onOp
   readonly onOpened: (() => void) | undefined;
 }
 
-function Shown({ mode, state: { [mode]: chat, connection, work }, entries, announcements, draft, isShown, opening, onOpened }: ShownProps) {
+function Shown({ mode, state: { [mode]: chat, connection, work, accept }, entries, announcements, draft, isShown, opening, onOpened }: ShownProps) {
   const { conversation, notice } = chat;
   const { approval, modified, apps } = mode === 'code' ? work : { approval: null, modified: null, apps: [] };
   const [isListOpen, setListOpen] = useState(() => loadDraft(`${mode}.list`) === true);
@@ -165,7 +165,7 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
         {/* Focusable, so that the keyboard can scroll it. */}
         <div className="entries" role="region" aria-label="Conversation" tabIndex={0} ref={scroller} onScroll={onScroll}>
           {!conversation ? (
-            <Welcome mode={mode} />
+            <Welcome mode={mode} accept={accept} />
           ) : items ? (
             <>
               {from > 0 && (
@@ -226,7 +226,16 @@ function Shown({ mode, state: { [mode]: chat, connection, work }, entries, annou
         </>
       )}
       <div className="composer-frame" hidden={isListOpen}>
-        <Composer key={(draft ?? NO_DRAFT).key} mode={mode} chat={chat} draft={draft ?? NO_DRAFT} isConnected={connection.status === 'connected'} onSend={follow} />
+        <Composer
+          key={(draft ?? NO_DRAFT).key}
+          mode={mode}
+          chat={chat}
+          // In Chat, Claude has no files to change.
+          accept={mode === 'code' ? accept : null}
+          draft={draft ?? NO_DRAFT}
+          isConnected={connection.status === 'connected'}
+          onSend={follow}
+        />
       </div>
     </div>
   );
@@ -323,16 +332,24 @@ const WELCOMES: Record<SessionMode, { readonly title: string; readonly text: str
   chat: { title: 'Ask Claude anything', text: "Claude can search the web. In Chat, it doesn't see the files of your project." },
   code: {
     title: 'Ask Claude about your project',
-    text: "Claude can read, change, create and delete files in the folder you have open, except those that usually hold passwords or keys. Changes apply at once, and you can look at them and undo them. SidePiper asks before anything risky.",
+    text: 'Claude can read, change, create and delete files in the folder you have open, except those that usually hold passwords or keys.',
   },
 };
 
-function Welcome({ mode }: { readonly mode: SessionMode }) {
+const ACCEPT_MEANS: Record<Accept, string> = {
+  manual: 'SidePiper asks before every change and every command. You can look at changes and undo them.',
+  auto: 'Changes apply at once, and you can look at them and undo them. SidePiper asks before anything risky.',
+};
+
+function Welcome({ mode, accept }: { readonly mode: SessionMode; readonly accept: Accept }) {
   const { title, text } = WELCOMES[mode];
   return (
     <div className="welcome">
       <h2>{title}</h2>
-      <p>{text}</p>
+      <p>
+        {text}
+        {mode === 'code' && ` ${ACCEPT_MEANS[accept]}`}
+      </p>
       <p>Enter sends your message. Shift+Enter starts a new line.</p>
     </div>
   );

@@ -32,6 +32,8 @@ export interface SidePiperOptions {
   readonly folder: ToolCallControlOptions['folder'];
   readonly hasUnsavedChanges: ToolCallControlOptions['hasUnsavedChanges'];
   readonly askBeforeEveryChange: ToolCallControlOptions['askBeforeEveryChange'];
+  /** Saves the user's choice. Call acceptChanged once it counts, or tell the user why it can't be saved. */
+  readonly setAskBeforeEveryChange: (asks: boolean) => void;
   /** What Claude changed in the project, and the originals. */
   readonly changes: ProjectChanges;
   readonly handledCalls: ToolCallControlOptions['handledCalls'];
@@ -336,6 +338,9 @@ export class SidePiper {
       case 'askModelName':
         void this.#askModelName(this.#boxOf(data.mode), data.key);
         break;
+      case 'chooseAccept':
+        this.#options.setAskBeforeEveryChange(data.accept === 'manual');
+        break;
       case 'chooseEffort':
         this.#boxOf(data.mode).choose(data.key, { effort: data.effort });
         break;
@@ -514,8 +519,13 @@ export class SidePiper {
     this.#showState();
   }
 
+  /** Call when the user may have changed between Manual accept and Auto accept. */
+  acceptChanged(): void {
+    this.#showState();
+  }
+
   #state(): PanelState {
-    const { project, folder, changes } = this.#options;
+    const { project, folder, changes, askBeforeEveryChange } = this.#options;
     const code = this.#tabs.code.control;
     const { conversation, conversations } = code.view;
     // Until the server has said which conversations there are, none is missing.
@@ -528,6 +538,7 @@ export class SidePiper {
       code: code.view,
       work: { ...this.#changes.view(conversation?.id ?? null, gone), apps: conversation ? this.#tools.commands.apps(conversation.id).map(viewOf) : [] },
       agents: { ...this.#tasks, problem: this.#agents.problem, box: this.#agents.box },
+      accept: askBeforeEveryChange() ? 'manual' : 'auto',
       reveal: this.#reveal,
     };
   }
