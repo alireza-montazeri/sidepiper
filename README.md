@@ -32,13 +32,20 @@ You need:
 
 ## Install it
 
-Both files are on the [Releases page](https://github.com/alireza-montazeri/sidepiper/releases/latest).
+Everything is on the [Releases page](https://github.com/alireza-montazeri/sidepiper/releases/latest).
 
-1. **The server:** follow the [guide to the server](apps/server/install/GUIDE.md). It goes from a fresh Linux to a working connection, step by step, and takes `sidepiper-server-0.2.0.tar.gz`.
+1. **The server:** on Ubuntu or Debian, sign in to it and run this. It sets up everything on the server, and asks before it changes anything:
+
+   ```bash
+   curl -fsSLO https://github.com/alireza-montazeri/sidepiper/releases/latest/download/setup.sh
+   bash setup.sh
+   ```
+
+   The [guide to the server](apps/server/install/GUIDE.md) says what it does, how to do the same by hand or on another Linux, and how to set up the SSH key.
 2. **The extension:** download `sidepiper-0.2.0.vsix`. In VS Code, open Extensions, then the `...` menu, then **Install from VSIX**, and choose the file.
 3. **Connect:** open SidePiper in the bar on the left and enter the same as after `ssh`, such as `alex@203.0.113.10`. Chat, Code and Agents are on the right, in a tab named SidePiper. If you don't see it, press **Open chat**.
 
-SidePiper isn't in the Marketplace, so VS Code doesn't update it by itself. For a new version, download both files again.
+SidePiper isn't in the Marketplace, so VS Code doesn't update it by itself. For a new version, run a new `setup.sh` on the server and install the new `.vsix`.
 
 ### Check what you downloaded
 

@@ -2,6 +2,10 @@
 
 The extension and the server share one version number. Install both from the same release.
 
+## 0.3.0 (not released yet)
+
+- **A script sets up the server:** on a fresh Ubuntu or Debian, `setup.sh` makes an account if you have only `root`, installs Node.js, Claude Code and SidePiper, and lets you sign in to Claude. It says what it is going to do and asks first. The [guide](https://github.com/alireza-montazeri/sidepiper/blob/main/apps/server/install/GUIDE.md#the-quick-way) says more. On Debian, nobody has tried it yet.
+
 ## 0.2.0 (24 December 2026)
 
 New here? The [README](https://github.com/alireza-montazeri/sidepiper#readme) says what SidePiper does and how to install it.
