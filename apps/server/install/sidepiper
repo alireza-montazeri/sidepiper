@@ -25,7 +25,7 @@ main() {
   case "${1:-help} ${2:-}" in
     'help ' | '--help ' | '-h ') say "$HELP" && return ;;
     'status ' | 'log ' | 'key ' | 'key --new' | 'restart ' | 'rollback ' | 'uninstall ' | 'uninstall --delete-data' | 'update '?*) ;;
-    'update ') fail 'Name the package too. For example: sidepiper update sidepiper-server-0.2.0.tar.gz' ;;
+    'update ') fail 'Name the package too. For example: sidepiper update sidepiper-server-0.3.0.tar.gz' ;;
     *) fail "SidePiper has no such command. To see what there is: sidepiper help" ;;
   esac
   # A package that holds what no package of SidePiper does is refused before administrator rights are used, and again

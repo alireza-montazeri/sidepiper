@@ -2,7 +2,7 @@
   "name": "sidepiper",
   "displayName": "SidePiper",
   "description": "Chat with Claude and let it work on your project, through your own server. Unofficial: not made or endorsed by Anthropic.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "sidepiper",
   "author": "Alireza Montazeri",
   "license": "MIT",

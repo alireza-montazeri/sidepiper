@@ -4,16 +4,39 @@ This guide takes you from a fresh Linux server to a connection from VS Code. The
 
 SidePiper is unofficial. It is not made or endorsed by Anthropic. It runs Claude Code on your server, with your own Claude sign-in.
 
-**Contents:** [What you need](#what-you-need) · [1 Your account](#1-your-own-account-on-the-server) · [2 Node.js and Claude Code](#2-install-nodejs-and-claude-code) · [3 Sign in](#3-sign-claude-code-in) · [4 SidePiper](#4-install-sidepiper) · [5 The SSH key](#5-sign-in-with-an-ssh-key) · [6 VS Code](#6-connect-vs-code) · [7 More computers](#7-more-computers-and-other-people) · [Looking after it](#looking-after-it) · [When something is wrong](#when-something-is-wrong) · [Removing it](#removing-it)
+**Contents:** [What you need](#what-you-need) · [The quick way](#the-quick-way) · [1 Your account](#1-your-own-account-on-the-server) · [2 Node.js and Claude Code](#2-install-nodejs-and-claude-code) · [3 Sign in](#3-sign-claude-code-in) · [4 SidePiper](#4-install-sidepiper) · [5 The SSH key](#5-sign-in-with-an-ssh-key) · [6 VS Code](#6-connect-vs-code) · [7 More computers](#7-more-computers-and-other-people) · [Looking after it](#looking-after-it) · [When something is wrong](#when-something-is-wrong) · [Removing it](#removing-it)
 
 ## What you need
 
 - **A server** with a 64-bit Linux that uses systemd, and at least 4 GB of memory. It can be a rented one, or a small computer at home. Tested with Ubuntu 26.04 on an Intel or AMD processor. Debian 13 and Raspberry Pi OS should work too, but nobody has tried them yet. Use a server that holds nothing else that matters to you. [Part 1](#1-your-own-account-on-the-server) says why.
 - **Your own Claude account**, and a browser that can open claude.ai. The browser can be on another computer.
 - **SSH.** You sign in to the server with it, and so does SidePiper. macOS and Linux have it already, and so do most Windows computers. If yours says that it doesn't know `ssh`, open Settings, search for "Optional features", and add "OpenSSH Client". No domain name and no certificate is needed.
-- **Two files** from the [Releases page](https://github.com/alireza-montazeri/sidepiper/releases/latest): `sidepiper-server-0.2.0.tar.gz` for the server, which [part 4](#4-install-sidepiper) gets, and `sidepiper-0.2.0.vsix` for VS Code. Take both from the same release.
+- **Two files** from the [Releases page](https://github.com/alireza-montazeri/sidepiper/releases/latest): `sidepiper-server-0.3.0.tar.gz` for the server, which [the quick way](#the-quick-way) or [part 4](#4-install-sidepiper) gets, and `sidepiper-0.3.0.vsix` for VS Code. Take both from the same release.
 
 **About the commands:** put your own in place of `alex`, your account on the server, and `203.0.113.10`, the IP address of the server. Copy one block at a time. The server may ask for your password in between. If it then skipped the rest of a block, copy the block again: that is safe.
+
+## The quick way
+
+On Ubuntu and Debian, one script does parts 1 to 4 of this guide. Sign in to the server with the account you have, `root` or your own, and run:
+
+```bash
+curl -fsSLO https://github.com/alireza-montazeri/sidepiper/releases/latest/download/setup.sh
+bash setup.sh
+```
+
+If the server doesn't know `curl`, run `apt update && apt install -y curl` first, with `sudo` before each `apt` unless you are `root`.
+
+The script looks at the server, says what it is going to do, and asks before it does it. What it needs from you:
+
+- **A name and a password for a new account,** if you have only `root`, or an account whose `sudo` asks for no password. The SSH keys that open the account you use now will open the new one too, except keys with limits, such as those that only show a message. You can also name an account that is there already.
+- **Your password on the server,** when `sudo` asks for it.
+- **Your sign-in to Claude.** It shows a link, which you open in a browser on any computer. The script never sees this sign-in.
+
+What is there already stays as it is. If something goes wrong, the script says what to do, and you can run it again as often as you like. Besides the places in the table of [part 4](#4-install-sidepiper), it changes only what is missing: the account, Node.js in `/usr/local`, Claude Code in your home folder, and `sudo`, `curl`, `ca-certificates`, `iproute2` and `openssh-server` from the packages of the system. With `openssh-server`, others on the same network can reach the server's SSH.
+
+At the end it shows what to enter in VS Code. Go on with [part 5](#5-sign-in-with-an-ssh-key), or with [part 6](#6-connect-vs-code) if it says that the account has an SSH key.
+
+**Would you rather do it by hand, or do you have another Linux?** Skip this, and follow parts 1 to 4.
 
 ## 1. Your own account on the server
 
@@ -103,23 +126,23 @@ claude auth status
 On the server, get the package and check that it arrived whole:
 
 ```bash
-curl -fsSLO https://github.com/alireza-montazeri/sidepiper/releases/download/v0.2.0/sidepiper-server-0.2.0.tar.gz
-curl -fsSL https://github.com/alireza-montazeri/sidepiper/releases/download/v0.2.0/SHA256SUMS | sha256sum --check --ignore-missing
+curl -fsSLO https://github.com/alireza-montazeri/sidepiper/releases/download/v0.3.0/sidepiper-server-0.3.0.tar.gz
+curl -fsSL https://github.com/alireza-montazeri/sidepiper/releases/download/v0.3.0/SHA256SUMS | sha256sum --check --ignore-missing
 ```
 
-It has to say `sidepiper-server-0.2.0.tar.gz: OK`. If you have the package on your own computer instead, copy it to the server from there with `scp sidepiper-server-0.2.0.tar.gz alex@203.0.113.10:`.
+It has to say `sidepiper-server-0.3.0.tar.gz: OK`. If you have the package on your own computer instead, copy it to the server from there with `scp sidepiper-server-0.3.0.tar.gz alex@203.0.113.10:`.
 
 The checksum finds damage. To see also that GitHub built the package from the public code, run this wherever you have the [GitHub command line](https://cli.github.com) and the package:
 
 ```bash
-gh attestation verify sidepiper-server-0.2.0.tar.gz --repo alireza-montazeri/sidepiper
+gh attestation verify sidepiper-server-0.3.0.tar.gz --repo alireza-montazeri/sidepiper
 ```
 
 Then install it:
 
 ```bash
-tar -xzf sidepiper-server-0.2.0.tar.gz
-bash sidepiper-server-0.2.0/install.sh
+tar -xzf sidepiper-server-0.3.0.tar.gz
+bash sidepiper-server-0.3.0/install.sh
 ```
 
 The installer first checks the server. If something is missing, it lists everything at once with the commands that help, and changes nothing. Do what it says and start it again. You can run it as often as you like.
@@ -191,7 +214,7 @@ Then try the first command of this part again. It should say "It works" at once.
 
 ## 6. Connect VS Code
 
-1. In VS Code, open Extensions, then the `...` menu, then **Install from VSIX**, and choose `sidepiper-0.2.0.vsix`.
+1. In VS Code, open Extensions, then the `...` menu, then **Install from VSIX**, and choose `sidepiper-0.3.0.vsix`.
 2. Open SidePiper on the left. Enter the same as after `ssh`, such as `alex@203.0.113.10`, and press Connect. If SSH has a port of its own on your server, add it: `alex@203.0.113.10:2222`. A name from your own SSH settings works too.
 
 It says "Connected". Chat, Code and Agents are on the right, as a tab named SidePiper. Send a short message in the Chat tab to try it.
@@ -231,11 +254,13 @@ They work the same with and without `sudo` in front.
 
 ### Update SidePiper
 
-Get the new package from the [Releases page](https://github.com/alireza-montazeri/sidepiper/releases) as in [part 4](#4-install-sidepiper), with the new version in place of `0.2.0`. Then:
+Get the new package from the [Releases page](https://github.com/alireza-montazeri/sidepiper/releases) as in [part 4](#4-install-sidepiper), with the new version in place of `0.3.0`. Then:
 
 ```bash
 sidepiper update sidepiper-server-0.3.0.tar.gz
 ```
+
+A newer `setup.sh` from [the quick way](#the-quick-way) does the same, and gets the package by itself.
 
 The key and the conversations stay. Replies that are being written stop. If the new version doesn't run, the old one comes back by itself. Install the `.vsix` file of the same version in VS Code too.
 
@@ -371,7 +396,7 @@ sidepiper status
 | VS Code: the server is receiving too much at once | Many large messages arrive at the same time. Wait a minute. If it keeps happening and nobody you know sends them, change the access key |
 | Nothing here helps | `sidepiper log` shows the last messages |
 
-To use another port than 8765, unpack the package and run `bash sidepiper-server-0.2.0/install.sh --port 8766`. SidePiper in VS Code finds it by itself.
+To use another port than 8765, unpack the package and run `bash sidepiper-server-0.3.0/install.sh --port 8766`. SidePiper in VS Code finds it by itself.
 
 ## Removing it
 
