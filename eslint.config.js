@@ -65,7 +65,7 @@ export default defineConfig(
   },
   { files: ['apps/extension/panel/**/*.{ts,tsx}'], extends: [reactHooks.configs.flat.recommended] },
   { files: ['apps/extension/src/**/*.ts'], rules: networkRules() },
-  { files: ['apps/extension/src/connection/ask.ts'], rules: networkRules({ allowed: ['http', 'https'] }) },
+  { files: ['apps/extension/src/connection/ask.ts'], rules: networkRules({ allowed: ['http'] }) },
   { files: ['apps/extension/src/commands/checkUrl.ts'], rules: networkRules({ allowed: ['http'] }) },
   { files: ['apps/extension/panel/**/*.{ts,tsx}'], rules: networkRules({ canCheckAddresses: false }) },
 );

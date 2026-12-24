@@ -190,14 +190,14 @@ async function disconnect(sidePiper: SidePiper): Promise<void> {
   if (sidePiper.serverName === null) return;
   const answer = await vscode.window.showWarningMessage(
     `Disconnect from ${sidePiper.serverName}?`,
-    { modal: true, detail: 'SidePiper forgets the access key in every VS Code window. You will need it to connect again.' },
+    { modal: true, detail: 'SidePiper forgets this server in every VS Code window. Nothing on the server changes.' },
     'Disconnect',
   );
   if (answer !== 'Disconnect') return;
   try {
     await sidePiper.disconnect();
   } catch {
-    void vscode.window.showErrorMessage("VS Code couldn't delete the saved access key, so SidePiper is still connected. Try Disconnect again.");
+    void vscode.window.showErrorMessage("VS Code couldn't forget the server, so SidePiper is still connected. Try Disconnect again.");
   }
 }
 

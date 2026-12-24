@@ -24,11 +24,14 @@ export class ProblemError extends Error {
   }
 }
 
-const EXAMPLES = 'my-server.com or 192.168.1.20:8765';
+const EXAMPLE = 'alex@203.0.113.10';
+
+/** What the user can type in a terminal to do the same as SidePiper, where ssh can ask and explain. */
+const sshCommand = ({ ssh, name }: ServerAddress) => (ssh ? `ssh ${ssh.port === null ? '' : `-p ${ssh.port} `}${ssh.destination}` : `ssh ${name}`);
 
 export const addressMissing = (): Problem => ({
   summary: 'Enter the server address.',
-  nextStep: `It looks like ${EXAMPLES}.`,
+  nextStep: `It is the name you sign in to the server with, an @, and its address, such as ${EXAMPLE}.`,
   field: 'address',
   actor: 'user',
   kind: 'addressMissing',
@@ -36,50 +39,26 @@ export const addressMissing = (): Problem => ({
 
 export const addressUnusable = (): Problem => ({
   summary: "SidePiper can't use that address.",
-  nextStep: `Type it like ${EXAMPLES}.`,
+  nextStep: `Type it like ${EXAMPLE}. If SSH has a port of its own there, add it, such as ${EXAMPLE}:2222.`,
   field: 'address',
   actor: 'user',
   kind: 'addressUnusable',
 });
 
-export const addressOfAnotherKind = (): Problem => ({
-  summary: "SidePiper can't use that kind of address.",
-  nextStep: 'Type one that starts with https://.',
+export const addressOfWebsite = (): Problem => ({
+  summary: 'SidePiper connects with SSH, not to a web address.',
+  nextStep: `Type the name you sign in to the server with, an @, and its address, such as ${EXAMPLE}.`,
   field: 'address',
   actor: 'user',
-  kind: 'addressOfAnotherKind',
+  kind: 'addressOfWebsite',
 });
 
-export const addressMissesSlash = (): Problem => ({
-  summary: 'A slash is missing near the start of the address.',
-  nextStep: 'Type https:// with two slashes, then the rest.',
+export const addressWithPassword = (): Problem => ({
+  summary: 'The address contains a password.',
+  nextStep: 'Leave it out. SidePiper signs in with your SSH key.',
   field: 'address',
   actor: 'user',
-  kind: 'addressMissesSlash',
-});
-
-export const addressWithSignIn = (): Problem => ({
-  summary: 'The address contains a user name or password.',
-  nextStep: 'Leave out everything up to the @. SidePiper only needs the address and the access key.',
-  field: 'address',
-  actor: 'user',
-  kind: 'addressWithSignIn',
-});
-
-export const addressNotEncrypted = (url: URL): Problem => ({
-  summary: "That address isn't encrypted, so others could read your access key on its way.",
-  nextStep: `Use https://${url.host} instead.`,
-  field: 'address',
-  actor: 'user',
-  kind: 'addressNotEncrypted',
-});
-
-export const addressMaybeLocal = (url: URL): Problem => ({
-  summary: `SidePiper can't tell whether "${url.hostname}" is on your own network.`,
-  nextStep: 'Type its IP address instead, such as 192.168.1.20:8765. If the server has a certificate, put https:// in front of the name.',
-  field: 'address',
-  actor: 'user',
-  kind: 'addressMaybeLocal',
+  kind: 'addressWithPassword',
 });
 
 export const keyMissing = (): Problem => ({
@@ -115,15 +94,110 @@ export const serverNotFound = ({ name }: ServerAddress): Problem => ({
   kind: 'serverNotFound',
 });
 
-export const nothingListening = ({ url, name }: ServerAddress): Problem => ({
+/** Only for a server on this computer. */
+export const nothingListening = ({ name }: ServerAddress): Problem => ({
   summary: `SidePiper isn't running at ${name}.`,
-  nextStep:
-    url.startsWith('http:') && new URL(url).port === ''
-      ? `The address may need the server's port at the end, such as ${new URL(url).host}:8765. If it does have one, check that the server is started.`
-      : 'Check that the server is started, and that the address is right.',
+  nextStep: 'Check that the server is started on this computer, and that the port at the end of the address is right.',
   field: 'address',
   actor: 'user',
   kind: 'nothingListening',
+});
+
+/** SSH got there, but nothing answered at SidePiper's port. */
+export const notRunning = (server: ServerAddress): Problem => ({
+  summary: `SidePiper isn't running on ${server.name}.`,
+  nextStep: `Sign in there with "${sshCommand(server)}" in a terminal, and run "sidepiper restart".`,
+  field: null,
+  actor: 'owner',
+  kind: 'notRunning',
+});
+
+export const notSetUp = (server: ServerAddress): Problem => ({
+  summary: `SidePiper isn't set up in this account of the server, ${server.name}.`,
+  nextStep: 'Use the account that SidePiper was installed for, or install it on the server first.',
+  field: 'address',
+  actor: 'user',
+  kind: 'notSetUp',
+});
+
+export const otherAccount = ({ name }: ServerAddress): Problem => ({
+  summary: `The SidePiper on this server belongs to another account than ${name}.`,
+  nextStep: 'Use the account that SidePiper was installed for.',
+  field: 'address',
+  actor: 'user',
+  kind: 'otherAccount',
+});
+
+export const sshMissing = (): Problem => ({
+  summary: 'This computer has no SSH program, which SidePiper connects with.',
+  nextStep: 'On Windows, open Settings, search for "Optional features", and add "OpenSSH Client". On other systems, install OpenSSH. Then connect again.',
+  field: null,
+  actor: 'user',
+  kind: 'sshMissing',
+  final: true,
+});
+
+export const sshRefused = ({ name }: ServerAddress): Problem => ({
+  summary: `${name} doesn't accept SSH connections.`,
+  nextStep: `Check the address, and that SSH is switched on there. If it has a port of its own, add it, such as ${EXAMPLE}:2222.`,
+  field: 'address',
+  actor: 'user',
+  kind: 'sshRefused',
+});
+
+export const sshHostUnknown = (server: ServerAddress): Problem => ({
+  summary: `This computer hasn't connected to ${server.name} before, so nobody has said yet that it is the right server.`,
+  nextStep: `Open a terminal, run "${sshCommand(server)}" once, and answer yes if the server is yours. Then connect again.`,
+  field: 'address',
+  actor: 'user',
+  kind: 'sshHostUnknown',
+  final: true,
+});
+
+export const sshHostChanged = (server: ServerAddress): Problem => ({
+  summary: `${server.name} isn't the same server as last time, or somebody is in between.`,
+  nextStep: `If the server was installed again, that is why: run "${sshCommand(server)}" in a terminal, which says what to do. If not, don't connect, and ask whoever set it up.`,
+  field: 'address',
+  actor: 'user',
+  kind: 'sshHostChanged',
+  final: true,
+});
+
+/** Final, because a server that counts failed sign-ins locks out whoever goes on trying. */
+export const sshSignInRefused = (server: ServerAddress): Problem => ({
+  summary: `${server.name} didn't accept your SSH sign-in.`,
+  nextStep: server.name.includes('@')
+    ? `SidePiper needs an SSH key that works without typing a password. Run "${sshCommand(server)}" in a terminal: if that asks for one, the server guide says how to set up a key.`
+    : `Put the name you sign in with in front, such as alex@${server.name}. SidePiper also needs an SSH key that works without typing a password.`,
+  field: 'address',
+  actor: 'user',
+  kind: 'sshSignInRefused',
+  final: true,
+});
+
+export const sshForbidsForwarding = ({ name }: ServerAddress): Problem => ({
+  summary: `SSH on ${name} doesn't let SidePiper through.`,
+  nextStep: 'Allow it in the settings of SSH on the server, /etc/ssh/sshd_config, with the line "AllowTcpForwarding local". Then restart SSH there.',
+  field: null,
+  actor: 'owner',
+  kind: 'sshForbidsForwarding',
+});
+
+export const sshFailed = (server: ServerAddress): Problem => ({
+  summary: `SSH couldn't connect to ${server.name}.`,
+  nextStep: `Open a terminal and run "${sshCommand(server)}", which says why. Once that works, connect again.`,
+  field: 'address',
+  actor: 'user',
+  kind: 'sshFailed',
+});
+
+/** For a request while SSH isn't connected. Nothing was sent. */
+export const connectionLost = ({ name }: ServerAddress): Problem => ({
+  summary: `SidePiper isn't connected to ${name} right now.`,
+  nextStep: 'It connects again by itself. Wait until it says Connected, then try again.',
+  field: null,
+  actor: 'nobody',
+  kind: 'connectionLost',
 });
 
 export const noAnswer = ({ name }: ServerAddress): Problem => ({
@@ -142,33 +216,9 @@ export const unreachable = ({ name }: ServerAddress): Problem => ({
   kind: 'unreachable',
 });
 
-export const notSecure = ({ name }: ServerAddress): Problem => ({
-  summary: `SidePiper couldn't connect securely to ${name}. Its certificate is missing or not valid.`,
-  nextStep: "Ask whoever set up the server to fix it. Your access key wasn't sent.",
-  field: null,
-  actor: 'owner',
-  kind: 'notSecure',
-});
-
-export const notEncrypted = ({ name }: ServerAddress): Problem => ({
-  summary: `${name} doesn't offer an encrypted connection.`,
-  nextStep: 'Check the address. If the server is on your own network, type its IP address and port without https://.',
-  field: 'address',
-  actor: 'user',
-  kind: 'notEncrypted',
-});
-
-export const serverOff = ({ name }: ServerAddress): Problem => ({
-  summary: `The SidePiper server at ${name} is off or can't be reached.`,
-  nextStep: 'Check that it is started, and that its computer is on and has internet.',
-  field: null,
-  actor: 'owner',
-  kind: 'serverOff',
-});
-
 export const notSidePiper = ({ name }: ServerAddress): Problem => ({
   summary: `Something answered at ${name}, but it isn't SidePiper.`,
-  nextStep: 'Check the address. If it is right, a sign-in page or firewall in front of the server may be blocking SidePiper.',
+  nextStep: "Check the address. If it is right, another program has SidePiper's port there.",
   field: 'address',
   actor: 'user',
   kind: 'notSidePiper',
@@ -190,22 +240,6 @@ export const extensionOutdated = (): Problem => ({
   kind: 'extensionOutdated',
 });
 
-export const noLiveEvents = ({ name }: ServerAddress): Problem => ({
-  summary: `${name} answers, but live updates don't arrive.`,
-  nextStep: 'Something in between holds them back. A Cloudflare quick tunnel does this, so use a named tunnel or Caddy for the server.',
-  field: null,
-  actor: 'owner',
-  kind: 'noLiveEvents',
-});
-
-export const notConnected = (): Problem => ({
-  summary: "SidePiper isn't connected to a server.",
-  nextStep: 'Connect to your server, then try again.',
-  field: null,
-  actor: 'user',
-  kind: 'notConnected',
-});
-
 /** Node.js gives a whole request five minutes to arrive, and then answers 408 by itself. */
 export const uploadTooSlow = (): Problem => ({
   summary: 'Your message took too long to reach the server, so the server stopped waiting for it.',
@@ -221,4 +255,20 @@ export const serverFault = ({ name }: ServerAddress): Problem => ({
   field: null,
   actor: 'user',
   kind: 'serverFault',
+});
+
+export const noLiveEvents = ({ name }: ServerAddress): Problem => ({
+  summary: `${name} answers, but live updates don't arrive.`,
+  nextStep: 'Restart SidePiper on the server, then try again.',
+  field: null,
+  actor: 'owner',
+  kind: 'noLiveEvents',
+});
+
+export const notConnected = (): Problem => ({
+  summary: "SidePiper isn't connected to a server.",
+  nextStep: 'Connect to your server, then try again.',
+  field: null,
+  actor: 'user',
+  kind: 'notConnected',
 });

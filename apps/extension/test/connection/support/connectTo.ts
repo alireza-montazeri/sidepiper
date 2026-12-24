@@ -3,14 +3,20 @@ import { expect, onTestFinished } from 'vitest';
 import { until } from '../../../../../test/support/clock';
 import { Connection, type ClaudeState, type ConnectionState } from '../../../src/connection/connection';
 import type { Problem } from '../../../src/connection/problems';
+import type { SshProgram } from '../../../src/connection/sshTunnel';
 
 /** Has the right form, but opens nothing. */
 export const SOME_KEY = 'k'.repeat(43);
 
+/** So that a test which forgets the stand-in never reaches out with the real one. */
+const NO_SSH: SshProgram = { command: '/no/ssh/in/this/test', args: [] };
+
 export interface Typed {
   readonly address: string;
-  readonly key?: string;
+  readonly key?: string | null;
   readonly keepTrying?: boolean;
+  /** The stand-in, for an address that is reached with SSH. Without one, nothing is started. */
+  readonly ssh?: SshProgram;
   /** Runs inside the report of this state, as the extension's own code does. */
   readonly whenReached?: { readonly status: ConnectionState['status']; readonly act: () => void };
 }
@@ -39,7 +45,7 @@ export function connectTo(typed: Typed): TestConnection {
 }
 
 /** Sends nothing yet. */
-export function prepareConnection({ address, key = SOME_KEY, keepTrying = false, whenReached }: Typed): TestConnection {
+export function prepareConnection({ address, key = SOME_KEY, keepTrying = false, ssh = NO_SSH, whenReached }: Typed): TestConnection {
   const states: ConnectionState[] = [];
   const events: ServerEvent[] = [];
   const claudes: ClaudeState[] = [];
@@ -48,6 +54,7 @@ export function prepareConnection({ address, key = SOME_KEY, keepTrying = false,
     key,
     project: 'project-one',
     keepTrying,
+    ssh,
     onState(state) {
       states.push(state);
       if (state.status === whenReached?.status) whenReached.act();

@@ -6,8 +6,8 @@ import { ProblemText } from '../shared/ProblemText';
 import { Warning } from '../shared/Warning';
 
 const KEY_NOT_SAVED: Problem = {
-  summary: "VS Code couldn't save your access key.",
-  nextStep: 'SidePiper works until you close VS Code. Keep the key, because you will have to enter it again next time.',
+  summary: "VS Code couldn't save your server.",
+  nextStep: 'SidePiper works until you close VS Code. Next time, you will have to connect again.',
   field: null,
   actor: 'user',
   kind: 'keyNotSaved',

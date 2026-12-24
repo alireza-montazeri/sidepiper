@@ -4,13 +4,15 @@ import type { Kept } from './chat/drafts';
 import { Connection, type ClaudeState, type ConnectionState, type Request } from './connection/connection';
 import { notConnected, ProblemError, type Problem } from './connection/problems';
 import { kindOfAddress } from './connection/serverAddress';
+import type { SshProgram } from './connection/sshTunnel';
 import type { SupportDetails } from './support/report';
 import type { ClaudeView, ConnectionView, PanelState } from './panel/messages';
 
 /** An address with the key that was entered for it. They stay together, so a key never goes to another server. */
 export interface Credentials {
   readonly address: string;
-  readonly key: string;
+  /** Null for a server behind SSH, which gives its key itself each time. */
+  readonly key: string | null;
 }
 
 /** Keeps the server between starts. Every open window shares it. */
@@ -44,6 +46,8 @@ export interface ConnectionControlOptions {
   readonly onEvent?: (event: ServerEvent) => void;
   /** No server is saved any more: the user disconnected, in this window or another one. */
   readonly onLeave?: () => void;
+  /** The one of the system if left out. */
+  readonly ssh?: SshProgram | undefined;
 }
 
 interface Link {
@@ -204,6 +208,7 @@ export class ConnectionControl {
   #link(typed: Credentials, { keepTrying, isKeySaved }: { readonly keepTrying: boolean; readonly isKeySaved: boolean }): Link {
     const connection = new Connection({
       ...typed,
+      ssh: this.#options.ssh,
       project: this.#options.project,
       keepTrying,
       onState: (state) => {
@@ -219,7 +224,8 @@ export class ConnectionControl {
         if (link === this.#current) this.#options.onChange();
       },
     });
-    const credentials = { address: connection.server?.url ?? typed.address, key: typed.key.trim() };
+    const { server } = connection;
+    const credentials = { address: server?.address ?? typed.address, key: server?.ssh ? null : (typed.key?.trim() ?? null) };
     const link: Link = { credentials, connection, isKeySaved, state: { status: 'connecting' } };
     return link;
   }
@@ -264,7 +270,7 @@ function isSame(one: Credentials, other: Credentials | undefined): boolean {
 
 function describe({ connection, state, isKeySaved, credentials }: Link, seen: SeenBilling | null): ConnectionView {
   if (!connection.server) return { status: 'notConnected' };
-  const server = { name: connection.server.name, warnUnencrypted: connection.server.warnUnencrypted };
+  const server = { name: connection.server.name };
   switch (state.status) {
     case 'connected':
       return { status: 'connected', server, isKeySaved, claude: claudeView(connection.claude, seen?.server === credentials.address ? seen.billing : null) };

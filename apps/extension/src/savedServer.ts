@@ -7,7 +7,7 @@ const SERVER_SECRET = 'sidepiper.server';
 const LAST_ADDRESS = 'sidepiper.lastAddress';
 
 /** One secret for both, so that a key can never be used with an address it wasn't entered for. */
-const CredentialsSchema = z.object({ address: z.string(), key: AccessKeySchema });
+const CredentialsSchema = z.object({ address: z.string(), key: AccessKeySchema.nullable() });
 
 /** The server this computer uses. Every open window shares it. */
 export class SavedServer implements ServerStore {

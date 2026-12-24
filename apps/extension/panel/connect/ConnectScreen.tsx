@@ -1,4 +1,5 @@
 import { useState, type ComponentProps } from 'react';
+import { needsAccessKey } from '../../src/connection/serverAddress';
 import type { ConnectForm } from '../../src/panel/messages';
 import { tell } from '../host';
 import { ErrorIcon } from '../shared/icons';
@@ -15,6 +16,7 @@ export function ConnectScreen({ form }: { readonly form: ConnectForm }) {
   const [sentFrom, setSentFrom] = useState<ConnectForm | null>(null);
   const isConnecting = form.isConnecting || sentFrom === form;
   const problem = isConnecting ? null : form.problem;
+  const needsKey = needsAccessKey(address);
 
   return (
     <form
@@ -24,11 +26,11 @@ export function ConnectScreen({ form }: { readonly form: ConnectForm }) {
         event.preventDefault();
         if (isConnecting) return;
         setSentFrom(form);
-        tell({ type: 'connect', address, key });
+        tell({ type: 'connect', address, key: needsKey ? key : null });
       }}
     >
       <h2>Connect to your server</h2>
-      <p>Enter the address and access key you got when the server was set up. You only need to do this once.</p>
+      <p>SidePiper connects with SSH, and signs in with your SSH key. You only need to do this once.</p>
 
       <Field
         id="address"
@@ -40,20 +42,25 @@ export function ConnectScreen({ form }: { readonly form: ConnectForm }) {
         }}
         readOnly={isConnecting}
         hasProblem={problem?.field === 'address'}
-        placeholder="my-server.com"
+        placeholder="alex@203.0.113.10"
         inputMode="url"
         // Only "Change server" leads here with a way back, and that button is gone now. The focus has to go somewhere.
         autoFocus={form.canCancel}
       />
-      <Field
-        id="key"
-        label="Access key"
-        type="password"
-        value={key}
-        onValue={setKey}
-        readOnly={isConnecting}
-        hasProblem={problem?.field === 'key'}
-      />
+      {needsKey && (
+        <>
+          <p>A server on this computer needs its access key. On the server, "sidepiper key" prints it.</p>
+          <Field
+            id="key"
+            label="Access key"
+            type="password"
+            value={key}
+            onValue={setKey}
+            readOnly={isConnecting}
+            hasProblem={problem?.field === 'key'}
+          />
+        </>
+      )}
 
       {/* Always there, because a screen reader only announces what changes inside it. */}
       <div id={PROBLEM_ID} role="alert">

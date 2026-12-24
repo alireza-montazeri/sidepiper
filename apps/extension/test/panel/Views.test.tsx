@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import './support/fakeVsCode';
+import { fakeVsCode } from './support/fakeVsCode';
 import { cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
+import { createFakeSsh, serverBehind } from '../../../../test/fake-ssh/createFakeSsh';
 import { until } from '../../../../test/support/clock';
+import { startTestServer } from '../../../server/test/support/testServer';
 import { ChatPanel } from '../../panel/ChatPanel';
 import { ConnectionPanel } from '../../panel/ConnectionPanel';
 import { SOME_KEY } from '../connection/support/connectTo';
@@ -45,6 +47,27 @@ test('once connected, the chat has the tabs, and what belongs to the connection 
   render(<ConnectionPanel />);
   await until(() => screen.queryByText(new URL(server.url).host) !== null);
   expect(tabs()).toEqual([]);
+});
+
+test('a server elsewhere is entered once, with its address alone, and its access key is kept nowhere', async () => {
+  const user = userEvent.setup();
+  const server = await startTestServer();
+  const ssh = await createFakeSsh(serverBehind(server));
+  const shared = new SharedServer();
+  await openSidePiper(server, { shared, ssh: ssh.program });
+  render(<ConnectionPanel />);
+
+  await user.type(await screen.findByLabelText('Server address'), 'ssh alex@my-server.example{Enter}');
+
+  await until(() => screen.queryByText('Connected') !== null);
+  expect(screen.getByText('alex@my-server.example')).toBeDefined();
+  expect(shared.saved).toEqual({ address: 'alex@my-server.example', key: null });
+  expect(JSON.stringify([shared, fakeVsCode.saved, document.body.innerHTML])).not.toContain(server.key);
+
+  cleanup();
+  await openSidePiper(server, { shared, ssh: ssh.program });
+  render(<ConnectionPanel />);
+  await until(() => screen.queryByText('Connected') !== null);
 });
 
 test.each([

@@ -41,10 +41,8 @@ const ClaudeViewSchema = z.discriminatedUnion('state', [
 ]);
 
 const ServerSchema = z.object({
-  /** Such as "my-server.com". */
+  /** Such as "alex@203.0.113.10". */
   name: z.string(),
-  /** Anyone on the same network could read what is sent. */
-  warnUnencrypted: z.boolean(),
 });
 
 const ConnectionViewSchema = z.discriminatedUnion('status', [
@@ -59,7 +57,7 @@ const ConnectionViewSchema = z.discriminatedUnion('status', [
 
 /** The form for entering a server. It never contains the access key. */
 const ConnectFormSchema = z.object({
-  /** The last server used, so that only the key has to be entered again. */
+  /** The last server used, so that it doesn't have to be entered again. */
   address: z.string(),
   isConnecting: z.boolean(),
   problem: ProblemSchema.nullable(),
@@ -330,7 +328,8 @@ const ofBox = { mode: BoxSchema };
 export const PanelMessageSchema = z.discriminatedUnion('type', [
   /** Sent each time the panel starts. The answer is the whole state. */
   z.object({ type: z.literal('ready') }),
-  z.object({ type: z.literal('connect'), address: z.string(), key: z.string() }),
+  /** The key only for a server on this computer. */
+  z.object({ type: z.literal('connect'), address: z.string(), key: z.string().nullable() }),
   /** Back to the server from before the form was opened. */
   z.object({ type: z.literal('cancelConnect') }),
   /** Opens the form while there is already a server. */

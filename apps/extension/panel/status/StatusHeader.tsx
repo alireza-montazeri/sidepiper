@@ -1,5 +1,4 @@
 import type { ConnectionView } from '../../src/panel/messages';
-import { Warning } from '../shared/Warning';
 
 /** Once the notice about it is put away, so that it can still be found. */
 const BILLED: Record<'apiKey' | 'other', string> = { apiKey: 'API key', other: 'Other account' };
@@ -29,11 +28,6 @@ export function StatusHeader({ connection, projectName }: StatusHeaderProps) {
         <Detail name="Project" value={projectName ?? 'No folder open'} />
         {billed && <Detail name="Billing" value={billed} />}
       </dl>
-      {server?.warnUnencrypted && (
-        <Warning>
-          <p>Not encrypted. Others on this network could read what you send. An https:// address prevents that.</p>
-        </Warning>
-      )}
     </header>
   );
 }

@@ -58,7 +58,7 @@ test('while the server stays away, the user is told why, but not at once', async
   expect(await reached('reconnecting')).toEqual({ status: 'reconnecting', problem: null });
 
   await expectNextAttemptAfter(4, server, states);
-  expect((await reached('reconnecting')).problem?.summary).toMatch(/is off or can't be reached/);
+  expect((await reached('reconnecting')).problem?.summary).toMatch(/isn't SidePiper/);
 });
 
 test('a server that accepts and then closes at once is not asked every second', async () => {
@@ -229,7 +229,7 @@ test.each([
 test.each([
   ['nothing at all', () => undefined],
   ['only something unreadable', (_request: unknown, response: ServerResponse) => response.write('data: {"type":"hel\n\n')],
-])('health that works while the events bring %s says what holds them back', async (_description, events) => {
+])('health that works while the events bring %s says what to do', async (_description, events) => {
   controlClock();
   const server = await startOddServer(withEvents(events));
   const { states, failure } = connectTo({ address: server.url });
@@ -241,7 +241,7 @@ test.each([
 
   const problem = await failure();
   expect(problem.summary).toMatch(/live updates don't arrive/);
-  expect(problem.nextStep).toMatch(/named tunnel/);
+  expect(problem.nextStep).toMatch(/restart SidePiper/i);
 });
 
 test('closing ends the connection at once, and nothing is reported afterwards', async () => {
