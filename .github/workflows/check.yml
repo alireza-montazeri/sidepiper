@@ -76,6 +76,17 @@ jobs:
       - run: sudo touch /etc/sidepiper-throwaway
       # GitHub's machine has Homebrew in the folder that the script makes for itself, and the script refuses to touch it.
       - run: sudo mv /home/linuxbrew /srv/linuxbrew
+      # What setup.sh relies on, but the test plays by itself: Anthropic's own installer, and how Claude Code says that nobody
+      # is signed in. It only warns, because it can fail for reasons that have nothing to do with this repository.
+      - name: Anthropic's installer
+        if: matrix.test == 'setupOnLinux'
+        continue-on-error: true
+        shell: bash
+        run: |
+          export HOME="$RUNNER_TEMP/claude-home" && mkdir "$HOME"
+          curl -fsSL https://claude.ai/install.sh -o "$RUNNER_TEMP/install-claude.sh" && bash "$RUNNER_TEMP/install-claude.sh" &&
+            { "$HOME/.local/bin/claude" auth status || true; } | grep '"loggedIn": false' ||
+            { echo "::warning::Anthropic's installer or the answer about the sign-in is not what setup.sh expects."; exit 1; }
       - name: Install on this machine
         shell: bash
         # Straight into a file, not by way of "tee": the script compares the home folder with before, and leaves out the
