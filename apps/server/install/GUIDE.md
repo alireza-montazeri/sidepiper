@@ -28,7 +28,7 @@ If the server doesn't know `curl`, run `apt update && apt install -y curl` first
 
 The script looks at the server, says what it is going to do, and asks before it does it. What it needs from you:
 
-- **A name and a password for a new account,** if you have only `root`, or an account whose `sudo` asks for no password. The SSH keys of the account you use now open the new one too. You can also name an account that is there already.
+- **A name and a password for a new account,** if you have only `root`, or an account whose `sudo` asks for no password. The SSH keys that open the account you use now will open the new one too, except keys with limits, such as those that only show a message. You can also name an account that is there already.
 - **Your password on the server,** when `sudo` asks for it.
 - **Your sign-in to Claude.** It shows a link, which you open in a browser on any computer. The script never sees this sign-in.
 
