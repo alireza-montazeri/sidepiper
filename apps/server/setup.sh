@@ -60,12 +60,12 @@ agree() { # <question>
 }
 
 fetch() { # <address> <file>
-  curl -fsSL --retry 3 --connect-timeout 20 -o "$2" -- "$1" ||
+  curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 -o "$2" -- "$1" ||
     fail "Could not download $1
 Check that this server can reach the internet. Then run this again: bash setup.sh"
 }
 
-# Changes nothing.
+# First of all, so that nobody answers questions on a system where this can't work.
 check_system() {
   local system
   # shellcheck source=/dev/null
@@ -86,19 +86,32 @@ installed_for() { sed -n 's/^User=//p' "$UNIT" 2> /dev/null || true; }
 
 home_of() { getent passwd "$1" | cut -d: -f6; }
 
+# A server that has just started is often still installing updates, so both steps wait for their turn. Only the second one
+# has a setting for that.
 install_packages() { # <package>...
-  # A server that has just started is often still installing updates, so this waits for its turn.
-  local with_rights=()
+  local with_rights=() said try
   [ "$(id -u)" = 0 ] || with_rights=(sudo)
-  "${with_rights[@]}" apt-get update &&
-    "${with_rights[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y "$@" ||
+  say
+  say "Installing $*."
+  for ((try = 1; ; try++)); do
+    if said=$("${with_rights[@]}" env LC_ALL=C apt-get update 2>&1); then break; fi
+    if [[ $said != *'Could not get lock'* ]] || [ $try = 60 ]; then
+      say "$said"
+      fail "Could not install $*. The reason is above. Once it is solved, run this again: bash setup.sh"
+    fi
+    if [ $try = 1 ]; then say 'This server is installing updates at the moment. This waits up to 10 minutes for that.'; fi
+    sleep 10
+  done
+  "${with_rights[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y "$@" ||
     fail "Could not install $*. The reason is above. Once it is solved, run this again: bash setup.sh"
 }
 
 # --- As root: an account for SidePiper ---
 
 make_account() {
-  local name keys
+  local name keys gets_keys=no
+  # A root shell from "su" may not look there.
+  PATH=$PATH:/usr/sbin:/sbin
   name=$(installed_for)
   if [ -n "$name" ]; then
     say "SidePiper is installed for the account $name."
@@ -107,17 +120,26 @@ make_account() {
   say 'SidePiper must not run as the administrator of this server. It gets an account of its own.'
   say
   ask_for_name
+  # Of whoever is signed in now. Also for an account that is there already, because this may have been cut off before.
+  keys=$(home_of "${SUDO_USER:-root}")/.ssh/authorized_keys
 
-  if ! getent passwd "$name" > /dev/null; then
-    # Of whoever is signed in now.
-    keys=$(home_of "${SUDO_USER:-root}")/.ssh/authorized_keys
-    say
-    say "This makes the account $name. It gets administrator rights with sudo, but only with its password."
-    if [ -s "$keys" ]; then say 'The SSH keys that open the account you use now will open the new one too.'; fi
-    agree 'Go on?' || fail 'Nothing was changed.'
-    useradd --create-home --shell /bin/bash -- "$name" || fail "Could not make the account $name. The reason is above."
-    if [ -s "$keys" ]; then as_account "$name" 'umask 077 && mkdir .ssh && cat > .ssh/authorized_keys' < "$keys"; fi
+  say
+  if getent passwd "$name" > /dev/null; then
+    say "The account $name is there already, so SidePiper will use it."
+    if [ -s "$keys" ] && ! as_account "$name" 'test -s .ssh/authorized_keys'; then gets_keys=yes; fi
+  else
+    say "This makes the account $name."
+    if [ -s "$keys" ]; then gets_keys=yes; fi
   fi
+  say "With its password, $name can get administrator rights through sudo."
+  command -v sudo > /dev/null || say 'The program sudo is missing, so it is installed from the packages of your system.'
+  if [ $gets_keys = yes ]; then say "The SSH keys that open the account you use now will open $name too."; fi
+  agree 'Go on?' || fail 'Nothing was changed. To choose again: bash setup.sh'
+
+  getent passwd "$name" > /dev/null || useradd --create-home --shell /bin/bash -- "$name" ||
+    fail "Could not make the account $name. The reason is above. To try another name: bash setup.sh"
+  if [ $gets_keys = yes ]; then as_account "$name" 'umask 077 && mkdir -p .ssh && cat > .ssh/authorized_keys' < "$keys"; fi
+  command -v sudo > /dev/null || install_packages sudo
   if ! id -nG "$name" | tr ' ' '\n' | grep -qx sudo; then usermod -aG sudo "$name"; fi
   if ! has_password "$name"; then
     say
@@ -129,7 +151,6 @@ make_account() {
 }
 
 go_on_as() { # <name>
-  command -v sudo > /dev/null || install_packages sudo
   # Kept there, for the next time.
   as_account "$1" 'cat > sidepiper-setup.sh' < "$SCRIPT"
   say
@@ -142,17 +163,14 @@ go_on_as() { # <name>
 ask_for_name() {
   local number
   while true; do
-    read -r -p 'Name for the account, such as alex: ' name || fail 'Nothing was changed.'
+    read -r -p 'Name for the account, such as alex: ' name || fail 'Nothing was changed. To choose a name later: bash setup.sh'
     if ! [[ $name =~ ^[a-z][a-z0-9_-]{0,30}$ ]]; then
       say 'Use small letters, digits, - and _ only, and begin with a letter.'
       continue
     fi
     number=$(id -u -- "$name" 2> /dev/null) || return 0
-    if [ "$number" -lt 1000 ] || [ "$number" -ge 60000 ]; then
-      say "$name belongs to the system. Choose another name."
-    elif agree "The account $name is there already. Use it for SidePiper, and let it use sudo with its password?"; then
-      return 0
-    fi
+    if [ "$number" -ge 1000 ] && [ "$number" -lt 60000 ]; then return 0; fi
+    say "$name belongs to the system. Choose another name."
   done
 }
 
@@ -166,10 +184,15 @@ as_account() { # <name> <commands>
 # --- As the account that SidePiper runs as ---
 
 set_up() { # [--own-account], if this script chose the account, so that it doesn't offer another one
-  local other
+  local other installed_version
   other=$(installed_for)
   if [ -n "$other" ] && [ "$other" != "$(id -un)" ]; then
     fail "SidePiper is already installed here for $other. Sign in with that account and run this there."
+  fi
+  # This file stays on the server, so it can be older than what was installed since.
+  installed_version=$(cat /opt/sidepiper/current/VERSION 2> /dev/null) || true
+  if [ "$(printf '%s\n' "$installed_version" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then
+    fail "SidePiper $installed_version is installed here, which is newer than this script. Get the new setup.sh from $RELEASES"
   fi
   command -v sudo > /dev/null || fail 'The command sudo is missing, which this needs to install programs. Sign in as root and run this there: bash setup.sh'
   # Asks nothing, and doesn't count a password that was typed a moment ago.
@@ -190,8 +213,8 @@ set_up() { # [--own-account], if this script chose the account, so that it doesn
   trap 'rm -rf -- "$WORK"' EXIT
   find_missing
   show_plan
-  sudo -v || fail "Your account, $(id -un), can't get administrator rights. Sign in as root and run this there: bash setup.sh
-It then offers to give them to this account."
+  sudo -v || fail "Your account, $(id -un), did not get administrator rights. If only the password was wrong, run this again: bash setup.sh
+If this account may not use sudo, sign in as root and run it there, with $(id -un) as the name."
   if [ ${#MISSING_PACKAGES[@]} != 0 ]; then install_packages "${MISSING_PACKAGES[@]}"; fi
   fetch_sidepiper
   has_node || install_node
@@ -234,7 +257,7 @@ show_plan() {
   has_node || plan+=("Install Node.js $NODE_VERSION from nodejs.org, in /usr/local")
   has_claude || plan+=("Install Claude Code with Anthropic's own installer, from claude.ai, in your home folder")
   is_signed_in || plan+=('Let you sign in to Claude. For that you open a link in a browser, on any computer')
-  if [ "$(cat /opt/sidepiper/current/VERSION 2> /dev/null)" != "$VERSION" ]; then plan+=("Install SidePiper $VERSION, which then starts with this server"); fi
+  if [ "$installed_version" != "$VERSION" ]; then plan+=("Install SidePiper $VERSION, which then starts with this server"); fi
   if [ ${#plan[@]} = 0 ]; then return; fi
 
   say "This sets up SidePiper for the account $(id -un):"
@@ -242,7 +265,7 @@ show_plan() {
   printf ' - %s.\n' "${plan[@]}"
   say
   say 'Installing needs administrator rights, so you may be asked for your password on this server.'
-  agree 'Go on?' || fail 'Nothing was changed.'
+  agree 'Go on?' || fail 'Nothing was changed. To start again: bash setup.sh'
 }
 
 # Before anything big is installed, so that a release that can't be reached is noticed early.
@@ -296,6 +319,8 @@ say_address() {
   read -r _ _ address port <<< "${SSH_CONNECTION:-}"
   if [ -z "$address" ]; then read -r address _ <<< "$(hostname -I 2> /dev/null || true)"; fi
   if [ -n "$address" ]; then
+    # So that the end of the address and the port can be told apart.
+    if [[ $address == *:* ]]; then address="[$address]"; fi
     case ${port:-22} in 22) port='' ;; *) port=:$port ;; esac
     say
     say "In VS Code, enter $(id -un)@$address$port in SidePiper. If you reach this server under another name or address, use that one instead of $address."

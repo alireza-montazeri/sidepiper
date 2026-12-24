@@ -48,7 +48,7 @@ check() { # <what is expected> <command that succeeds if it is so>
   result $? "$1"
 }
 
-also() { # <what is expected> <text that was said last>
+also() { # <what is expected> <text that the last command said>
   grep -q -e "$2" "$WORK/output"
   result $? "... $1"
 }
@@ -180,7 +180,8 @@ types 'as root, it makes an account, and sets up everything there' 0 \
   'Go on? Type yes or no: ' yes \
   '[Pp]assword.*: ' "$PASSWORD" \
   'Paste the code here: ' right
-also 'and says for whom' "for the account $NAME:"
+also 'and says what happens with the SSH keys' "SSH keys .* will open $NAME too"
+also 'and for whom the rest is' "for the account $NAME:"
 also 'and that SidePiper runs' 'is installed and running'
 also 'and that Claude is signed in' 'signed in with a subscription'
 also 'and what to enter in VS Code' "enter $NAME@203.0.113.10:2222 in SidePiper"
@@ -193,7 +194,7 @@ check '... which can get administrator rights' sh -c "id -nG $NAME | grep -qw su
 check '... but not without its password' not as_casey sudo -k -n true
 check '... and has Node.js 24' sh -c "sudo --login --user=$NAME -- node --version | grep '^v24\.'"
 check '... which belongs to root' [ "$(stat -c %U /usr/local/bin/node)" = root ]
-check '... and Claude Code, which nobody else has' [ "$(stat -c %U /home/$NAME/.local/bin/claude) $(sudo ls -d /root/.local/bin/claude 2> /dev/null)" = "$NAME " ]
+check '... and Claude Code, which nobody else has' [ "$(sudo stat -c %U /home/$NAME/.local/bin/claude) $(sudo ls -d /root/.local/bin/claude 2> /dev/null)" = "$NAME " ]
 check 'only that account can open its SSH folder' [ "$(sudo stat -c '%U %a' /home/$NAME/.ssh /home/$NAME/.ssh/authorized_keys | xargs)" = "$NAME 700 $NAME 600" ]
 with_ssh() { ssh -i "$WORK/key" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $NAME@127.0.0.1 "$@"; }
 [ "$(with_ssh cat .sidepiper/access-key 2> "$WORK/output" | tr -d '\n' | wc -c)" = 43 ]
@@ -219,6 +220,10 @@ check 'none of this changed anything' diff "$WORK/before" "$WORK/after"
 # --- When something is wrong ---
 
 echo
+sudo cp /opt/sidepiper/current/VERSION "$WORK/version" && echo 99.0.0 | sudo tee /opt/sidepiper/current/VERSION > /dev/null
+types 'a script that is older than what is installed changes nothing' 1 "$again"
+also 'and says where the new one is' '99.0.0 is installed here, which is newer than this script'
+sudo cp "$WORK/version" /opt/sidepiper/current/VERSION
 echo yes | sudo sidepiper uninstall > /dev/null 2>&1
 sudo rm "/home/$NAME/.claude/signed-in"
 echo damaged >> "$WORK/package.tar.gz"
