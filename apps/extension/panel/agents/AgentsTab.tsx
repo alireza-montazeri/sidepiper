@@ -153,9 +153,13 @@ function nameOf(title: string): string {
   return title === '' ? UNTITLED : visible(title);
 }
 
+export function waitingTasks(needsYou: number): string {
+  return needsYou === 1 ? '1 task needs you.' : `${String(needsYou)} tasks need you.`;
+}
+
 function summaryOf(needsYou: number, working: number): string {
   if (needsYou > 0) {
-    const waits = needsYou === 1 ? '1 task needs you.' : `${String(needsYou)} tasks need you.`;
+    const waits = waitingTasks(needsYou);
     if (working === 0) return waits;
     return `${waits} ${String(working)} ${working === 1 ? 'is' : 'are'} working.`;
   }

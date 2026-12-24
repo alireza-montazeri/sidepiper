@@ -12,20 +12,35 @@ import { isThisComputer } from './thisComputer';
 import { Changes } from './workspace/changes';
 import { HandledCalls } from './workspace/handledCalls';
 
+/** What the connection view is told of the conversations, which it doesn't show. */
+const NO_CHANGES = { chat: { entries: null, draft: null }, code: { entries: null, draft: null }, agents: { draft: null } };
+
+/** VS Code makes a command that shows it for every view. */
+const SHOW_CHAT = 'sidepiper.panel.focus';
+const SHOW_CONNECTION = 'sidepiper.connection.focus';
+
 /** The SidePiper of this window, once it has started. */
 let running: SidePiper | null = null;
 
 /** Returns at once. VS Code waits for this while it starts, so nothing slow may hold it up. */
 export function activate(context: vscode.ExtensionContext): void {
+  const connectionView = new PanelView({
+    extensionUri: context.extensionUri,
+    shows: 'connection',
+    onMessage: (message) => running?.receive(message, 'connection'),
+  });
   const panel = new PanelView({
     extensionUri: context.extensionUri,
+    shows: 'chat',
     // Until SidePiper has started, the panel shows that it is starting.
     onMessage: (message) => running?.receive(message),
     onHidden: () => running?.panelHidden(),
   });
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('sidepiper.panel', panel),
-    vscode.commands.registerCommand('sidepiper.open', () => vscode.commands.executeCommand('sidepiper.panel.focus')),
+    vscode.window.registerWebviewViewProvider('sidepiper.connection', connectionView),
+    vscode.commands.registerCommand('sidepiper.open', () => vscode.commands.executeCommand(SHOW_CHAT)),
+    vscode.commands.registerCommand('sidepiper.openConnection', () => vscode.commands.executeCommand(SHOW_CONNECTION)),
     vscode.commands.registerCommand('sidepiper.disconnect', () => running && disconnect(running)),
     vscode.commands.registerCommand('sidepiper.copyDetails', () => {
       if (running) running.copyDetails();
@@ -33,7 +48,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  start(context, panel).then(
+  start(context, panel, connectionView).then(
     (started) => {
       running = started;
       started.showAll();
@@ -44,7 +59,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 }
 
-async function start(context: vscode.ExtensionContext, panel: PanelView): Promise<SidePiper> {
+async function start(context: vscode.ExtensionContext, panel: PanelView, connectionView: PanelView): Promise<SidePiper> {
   const project = await openProject(context);
   // VS Code has no folder of its own for a window without a project, but then Claude can't change anything either.
   const storage = (context.storageUri ?? context.globalStorageUri).fsPath;
@@ -80,6 +95,7 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     billingSeen: savedGlobally<unknown>(context, 'sidepiper.billingSeen', null),
     post: (message) => {
       panel.post(message);
+      if (message.type === 'state') connectionView.post({ ...message, changes: NO_CHANGES });
     },
     openLink: (url) => {
       void openLink(url);
@@ -93,6 +109,18 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     manageTrust: () => {
       void vscode.commands.executeCommand('workbench.trust.manage');
     },
+    showConnection: () => {
+      void vscode.commands.executeCommand(SHOW_CONNECTION);
+    },
+    openChat: () => {
+      void vscode.commands.executeCommand(SHOW_CHAT);
+    },
+    openSettings: () => {
+      void vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`);
+    },
+    askToDisconnect: () => {
+      void disconnect(sidePiper);
+    },
     onServerChange: () => {
       void vscode.commands.executeCommand('setContext', 'sidepiper.hasServer', sidePiper.serverName !== null);
     },
@@ -100,12 +128,14 @@ async function start(context: vscode.ExtensionContext, panel: PanelView): Promis
     choose: async ({ message, detail, actions }) => (await vscode.window.showWarningMessage(message, { modal: true, detail }, ...actions)) ?? null,
     showWaiting: (count) => {
       panel.setWaiting(count);
+      // Its icon is always on screen, and the side bar with the chat may be closed.
+      connectionView.setWaiting(count);
     },
     tellWaiting: (conversation) => {
       void vscode.window.showInformationMessage('Claude is waiting for your answer in SidePiper.', 'Show').then((choice) => {
         if (choice !== 'Show') return;
         sidePiper.reveal(conversation);
-        void vscode.commands.executeCommand('sidepiper.panel.focus');
+        void vscode.commands.executeCommand(SHOW_CHAT);
       });
     },
     vsCodeVersion: vscode.version,

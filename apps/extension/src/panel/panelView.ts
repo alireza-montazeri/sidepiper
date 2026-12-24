@@ -4,13 +4,14 @@ import type { ExtensionMessage } from './messages';
 
 export interface PanelViewOptions {
   readonly extensionUri: vscode.Uri;
+  readonly shows: 'chat' | 'connection';
   /** Unchecked: whatever the panel sent. */
   readonly onMessage: (message: unknown) => void;
   /** The panel is hidden or gone, and shows nothing. */
-  readonly onHidden: () => void;
+  readonly onHidden?: () => void;
 }
 
-/** The side panel as VS Code sees it. */
+/** One of SidePiper's two views, as VS Code sees it. */
 export class PanelView implements vscode.WebviewViewProvider {
   readonly #options: PanelViewOptions;
   #webview: vscode.Webview | undefined;
@@ -29,10 +30,10 @@ export class PanelView implements vscode.WebviewViewProvider {
     onDidDispose(() => {
       if (this.#webview === webview) this.#webview = undefined;
       if (this.#view === view) this.#view = undefined;
-      this.#options.onHidden();
+      this.#options.onHidden?.();
     });
     onDidChangeVisibility(() => {
-      if (!view.visible) this.#options.onHidden();
+      if (!view.visible) this.#options.onHidden?.();
     });
     webview.onDidReceiveMessage((message: unknown) => {
       this.#options.onMessage(message);
@@ -41,7 +42,7 @@ export class PanelView implements vscode.WebviewViewProvider {
     const folder = vscode.Uri.joinPath(this.#options.extensionUri, 'dist', 'panel');
     // Left out, localResourceRoots would let the panel read the open project.
     webview.options = { enableScripts: true, localResourceRoots: [folder] };
-    webview.html = page(webview, folder);
+    webview.html = page(webview, folder, this.#options.shows);
   }
 
   /**
@@ -60,7 +61,7 @@ export class PanelView implements vscode.WebviewViewProvider {
   }
 }
 
-function page(webview: vscode.Webview, folder: vscode.Uri): string {
+function page(webview: vscode.Webview, folder: vscode.Uri, shows: PanelViewOptions['shows']): string {
   const address = (file: string) => webview.asWebviewUri(vscode.Uri.joinPath(folder, file)).toString();
   const nonce = randomBytes(16).toString('base64');
   const policy = [
@@ -82,7 +83,7 @@ function page(webview: vscode.Webview, folder: vscode.Uri): string {
 <title>SidePiper</title>
 </head>
 <body>
-<div id="panel"></div>
+<div id="panel" data-view="${shows}"></div>
 <script nonce="${nonce}" src="${address('panel.js')}"></script>
 </body>
 </html>`;

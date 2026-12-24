@@ -81,23 +81,25 @@ const BILLING_NOTICES: Readonly<Record<Exclude<Billing, 'subscription'>, readonl
 interface StatusNoticeProps {
   /** As the extension says, if not given. */
   readonly connection?: ConnectionView;
+  /** False where Change server is always there. */
+  readonly offersServer?: boolean;
 }
 
 /**
  * The one notice that matters most while there is nothing to enter: the connection first, then Claude on the server,
  * the end of its sign-in, how it is billed, and last the key. Always in the page, so that a screen reader says a new problem once, and an unchanged one not again.
  */
-export function StatusNotice({ connection: given }: StatusNoticeProps) {
+export function StatusNotice({ connection: given, offersServer = true }: StatusNoticeProps) {
   const { state } = usePanel();
   const connection = given ?? state?.connection;
   return (
     <div role="status" aria-label="Notice">
-      {connection && <Notice connection={connection} />}
+      {connection && <Notice connection={connection} offersServer={offersServer} />}
     </div>
   );
 }
 
-function Notice({ connection }: { readonly connection: ConnectionView }) {
+function Notice({ connection, offersServer }: { readonly connection: ConnectionView; readonly offersServer: boolean }) {
   switch (connection.status) {
     case 'notConnected':
     case 'connecting':
@@ -159,7 +161,7 @@ function Notice({ connection }: { readonly connection: ConnectionView }) {
         <div className="notice">
           {connection.problem && <ProblemText problem={connection.problem} canCopy={false} />}
           <p>SidePiper keeps trying by itself.</p>
-          {connection.problem && <ChangeServer />}
+          {connection.problem && offersServer && <ChangeServer />}
           {connection.problem && <CopyDetails />}
         </div>
       );
@@ -175,7 +177,7 @@ function Notice({ connection }: { readonly connection: ConnectionView }) {
           >
             Try again
           </button>
-          <ChangeServer />
+          {offersServer && <ChangeServer />}
           <CopyDetails />
         </div>
       );

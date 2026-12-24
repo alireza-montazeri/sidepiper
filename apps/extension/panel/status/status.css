@@ -6,7 +6,7 @@
   border-bottom: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-widget-border, var(--vscode-contrastBorder, transparent)));
 }
 
-.status .state {
+.state {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -14,7 +14,7 @@
 }
 
 /* A filled dot means connected and a ring means not, so the colour is never the only sign. */
-.status .state::before {
+.state::before {
   box-sizing: border-box;
   width: 8px;
   height: 8px;
@@ -23,13 +23,13 @@
   content: '';
 }
 
-.status .connected::before {
+.state.connected::before {
   border-color: var(--vscode-testing-iconPassed);
   background: var(--vscode-testing-iconPassed);
 }
 
-.status .connecting::before,
-.status .reconnecting::before {
+.state.connecting::before,
+.state.reconnecting::before {
   border-color: var(--vscode-notificationsWarningIcon-foreground);
 }
 
@@ -51,6 +51,10 @@
 
 .status .warning-box {
   margin-top: 4px;
+}
+
+.status-line {
+  padding: 8px 0;
 }
 
 .notice {

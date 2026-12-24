@@ -23,9 +23,7 @@ export function StatusHeader({ connection, projectName }: StatusHeaderProps) {
   const billed = claude?.state === 'signedIn' && claude.billing !== 'subscription' && claude.isBillingSeen ? BILLED[claude.billing] : null;
   return (
     <header className="status">
-      <p role="status" className={`state ${connection.status}`}>
-        {LABELS[connection.status]}
-      </p>
+      <ConnectionLabel connection={connection} />
       <dl>
         {server && <Detail name="Server" value={server.name} />}
         <Detail name="Project" value={projectName ?? 'No folder open'} />
@@ -37,6 +35,15 @@ export function StatusHeader({ connection, projectName }: StatusHeaderProps) {
         </Warning>
       )}
     </header>
+  );
+}
+
+/** Whether SidePiper is connected, in words and as a dot. */
+export function ConnectionLabel({ connection }: Pick<StatusHeaderProps, 'connection'>) {
+  return (
+    <p role="status" className={`state ${connection.status}`}>
+      {LABELS[connection.status]}
+    </p>
   );
 }
 

@@ -335,6 +335,14 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('cancelConnect') }),
   /** Opens the form while there is already a server. */
   z.object({ type: z.literal('changeServer') }),
+  /** Shows the view on the left, where the server is entered. */
+  z.object({ type: z.literal('showConnection') }),
+  /** Shows the view with Chat, Code and Agents. */
+  z.object({ type: z.literal('openChat') }),
+  /** VS Code's own settings, those of SidePiper. */
+  z.object({ type: z.literal('openSettings') }),
+  /** The extension asks first. */
+  z.object({ type: z.literal('disconnect') }),
   /** Starts again after SidePiper stopped trying. */
   z.object({ type: z.literal('tryAgain') }),
   /** Asks the server about Claude on it again. */

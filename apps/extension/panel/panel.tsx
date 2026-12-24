@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import * as z from 'zod';
-import { App } from './App';
+import { ChatPanel } from './ChatPanel';
+import { ConnectionPanel } from './ConnectionPanel';
 import { FaultBoundary } from './shared/FaultBoundary';
 
 // Zod otherwise tries to build functions from text, which the panel's content policy forbids and reports.
@@ -11,7 +12,7 @@ if (container) {
   // React would otherwise write a fault that the boundary caught to the console, with words from the server in it.
   createRoot(container, { onCaughtError: () => undefined }).render(
     <FaultBoundary>
-      <App />
+      {container.dataset.view === 'connection' ? <ConnectionPanel /> : <ChatPanel />}
     </FaultBoundary>,
   );
 }
