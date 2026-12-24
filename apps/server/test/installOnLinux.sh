@@ -1,13 +1,15 @@
 #!/bin/bash
 # Installs, updates, goes back and uninstalls SidePiper for real, on a Linux that may be thrown away afterwards.
 #
-#   bash apps/server/test/installOnLinux.sh apps/server/sidepiper-server-0.1.0.tar.gz
+#   bash apps/server/test/installOnLinux.sh apps/server/sidepiper-server-<version>.tar.gz
 #
 # It needs systemd, sudo without a password, Node.js 24, and this repository with its packages installed. Claude is played
 # by test/fake-claude.
 set -uo pipefail
 
 PACKAGE=$(readlink -f "${1:?Name the package}")
+# The folder in it has the same name, with the version.
+FOLDER=$(basename "$PACKAGE" .tar.gz)
 REPOSITORY=$(readlink -f "$(dirname "$0")/../../..")
 PLACES=(/opt/sidepiper /etc/systemd/system/sidepiper.service /etc/systemd/system/sidepiper.socket /usr/local/bin/sidepiper)
 
@@ -205,18 +207,18 @@ unpack() { # <package> <folder>
 
 # Another build of the same version: the package with one more line in the server program. Gives <name>.tar.gz.
 repack() { # <name> <line>
-  local folder=$WORK/$1/sidepiper-server-0.1.0
-  unpack "$PACKAGE" "$1/sidepiper-server-0.1.0"
+  local folder=$WORK/$1/$FOLDER
+  unpack "$PACKAGE" "$1/$FOLDER"
   echo "$2" >> "$folder/sidepiper-server.mjs"
   (cd "$folder" && find . -type f ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum > "$WORK/sums" && mv "$WORK/sums" SHA256SUMS)
-  tar -czf "$WORK/$1.tar.gz" -C "$WORK/$1" sidepiper-server-0.1.0
+  tar -czf "$WORK/$1.tar.gz" -C "$WORK/$1" $FOLDER
 }
 
 # A package with something in it that SidePiper never makes, and checksums that fit, so that only a check of what it holds
-# can find it. Its install.sh leaves the file "ran" once it runs as root. Gives the folder odd/<name>/sidepiper-server-0.1.0.
+# can find it. Its install.sh leaves the file "ran" once it runs as root. Gives the folder odd/<name>/$FOLDER.
 odd() { # <name> <commands, run in its folder>
-  local folder=$WORK/odd/$1/sidepiper-server-0.1.0
-  unpack "$PACKAGE" "odd/$1/sidepiper-server-0.1.0"
+  local folder=$WORK/odd/$1/$FOLDER
+  unpack "$PACKAGE" "odd/$1/$FOLDER"
   sed -i "2i [ \"\$(id -u)\" != 0 ] || touch $WORK/ran" "$folder/install.sh"
   (cd "$folder" && find . ! -type d ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum > "$WORK/sums" && mv "$WORK/sums" SHA256SUMS && eval "$2")
 }
@@ -317,7 +319,7 @@ odd unlisted 'echo "Not in SHA256SUMS" > extra'
 odd version 'echo "0.1.0/../../../tmp/x" > VERSION && sed -i "s|^.*  VERSION\$|$(sha256sum VERSION)|" SHA256SUMS'
 for kind in link dots absolute hidden unlisted version; do
   rm -f "$WORK/asked-for-sudo"
-  says "a package with an odd $kind is refused" 1 'never does' env PATH="$WORK/nosudo:$PATH" bash "$WORK/odd/$kind/sidepiper-server-0.1.0/install.sh"
+  says "a package with an odd $kind is refused" 1 'never does' env PATH="$WORK/nosudo:$PATH" bash "$WORK/odd/$kind/$FOLDER/install.sh"
   check '... before administrator rights are used' not test -e "$WORK/asked-for-sudo"
 done
 snapshot after
@@ -543,11 +545,11 @@ check '... to where it was' [ "$(build current) $(build previous)" = "$second $f
 check '... and leaves nothing behind' [ "$(builds)" = "$(printf '%s\n' "$first" "$second" | sort | xargs)" ]
 check '... and answers' is_up
 cp /opt/sidepiper/settings "$WORK/settings"
-says 'a new build with a Node.js that does not work goes back too' 1 "$second is running again, as before" env PATH="$WORK/broken:$PATH" bash "$WORK/c/sidepiper-server-0.1.0/install.sh"
+says 'a new build with a Node.js that does not work goes back too' 1 "$second is running again, as before" env PATH="$WORK/broken:$PATH" bash "$WORK/c/$FOLDER/install.sh"
 check '... to the settings that worked' diff /opt/sidepiper/settings "$WORK/settings"
 check '... and answers' is_up
 sudo cp /dev/null /opt/sidepiper/settings
-says 'so does a new build that does not answer, with damaged settings' 1 "$second is running again, as before" bash "$WORK/silent/sidepiper-server-0.1.0/install.sh"
+says 'so does a new build that does not answer, with damaged settings' 1 "$second is running again, as before" bash "$WORK/silent/$FOLDER/install.sh"
 check '... which are repaired' diff /opt/sidepiper/settings "$WORK/settings"
 
 # In a view of the system of its own, so that only this one can't read the log.
@@ -557,15 +559,15 @@ says 'an update goes back even if the messages can not be shown' 1 "$second is r
 also 'and says how to see them' 'try again later: sidepiper log'
 
 head -c 50000 b.tar.gz > half.tar.gz
-echo '# changed' >> b/sidepiper-server-0.1.0/common.sh && tar -czf changed.tar.gz -C b sidepiper-server-0.1.0
+echo '# changed' >> b/$FOLDER/common.sh && tar -czf changed.tar.gz -C b $FOLDER
 tar -czf other.tar.gz bin
 says 'half a package is refused' 1 'damaged or not complete' sidepiper update half.tar.gz
 says 'a package with a changed file is refused' 1 'damaged or not complete' sidepiper update changed.tar.gz
 says 'another archive is refused' 1 'not a package of the SidePiper server' sidepiper update other.tar.gz
-tar -czf link.tar.gz -C odd/link sidepiper-server-0.1.0
-tar -czf hidden.tar.gz -C odd/hidden sidepiper-server-0.1.0
+tar -czf link.tar.gz -C odd/link $FOLDER
+tar -czf hidden.tar.gz -C odd/hidden $FOLDER
 odd device :
-tar -czf device.tar.gz -C odd/device sidepiper-server-0.1.0 -C / --transform 's|^dev/null$|sidepiper-server-0.1.0/null|' dev/null
+tar -czf device.tar.gz -C odd/device $FOLDER -C / --transform "s|^dev/null\$|$FOLDER/null|" dev/null
 for kind in link hidden device; do
   says "an update with an odd $kind is refused" 1 'never does' sidepiper update $kind.tar.gz
   check '... before anything of it runs' not test -e "$WORK/ran"
@@ -619,7 +621,7 @@ back_to_start() {
 
 echo 0 > "$WORK/cut-at"
 touch "$WORK/cut-hold"
-cut_installer "$WORK/c/sidepiper-server-0.1.0" > "$WORK/first-installer" 2>&1 &
+cut_installer "$WORK/c/$FOLDER" > "$WORK/first-installer" 2>&1 &
 first_installer=$!
 wait_for 30 test -e "$WORK/cut-held"
 says 'a second installer while one runs is refused' 1 'right now' bash "$WORK/a/install.sh"
@@ -640,7 +642,7 @@ served() { sed -n 's|^ExecStart=.*/opt/sidepiper/\([^/]*\)/.*|\1|p' /etc/systemd
 for ((at = 1; at <= steps; at++)); do
   back_to_start || echo "$at: could not go back to the start" >> "$WORK/no-start"
   echo "$at" > "$WORK/cut-at"
-  cut_installer "$WORK/c/sidepiper-server-0.1.0" > /dev/null 2>&1
+  cut_installer "$WORK/c/$FOLDER" > /dev/null 2>&1
   left="current $(name "$(build current)"), previous $(name "$(build previous)"), service file $(name "$(served)")"
   # What a start of the server does.
   sudo systemctl daemon-reload && sudo systemctl restart sidepiper
@@ -668,13 +670,13 @@ check 'the next installer is not held up by one that was ended' back_to_start
 
 # Another port, ended between the two files that name it. Then the server starts anew.
 awk '/before sync .*sidepiper\.(socket|service)\.new/ { step = $1 } END { print step }' "$WORK/cuts" > "$WORK/cut-at"
-cut_installer "$WORK/c/sidepiper-server-0.1.0" 8766 > /dev/null 2>&1
+cut_installer "$WORK/c/$FOLDER" 8766 > /dev/null 2>&1
 named() { grep -ohE '(SIDEPIPER_PORT=|ListenStream=127.0.0.1:)[0-9]+' /etc/systemd/system/sidepiper.{service,socket} | grep -oE '[0-9]+$' | sort -u | wc -l; }
 check 'a change of port is cut off with one of the two files at each port' [ "$(named)" = 2 ]
 sudo systemctl stop sidepiper sidepiper.socket && sudo systemctl daemon-reload && sudo systemctl start sidepiper.socket sidepiper
 check 'a change of port that is cut off leaves SidePiper where it was' wait_for 15 is_up
 check '... and the system holds that port' system_holds 8765
-says '... and the installer can go on with it' 0 'is installed and running' bash "$WORK/c/sidepiper-server-0.1.0/install.sh" --port 8766
+says '... and the installer can go on with it' 0 'is installed and running' bash "$WORK/c/$FOLDER/install.sh" --port 8766
 sudo systemctl stop sidepiper sidepiper.socket
 check '... and back' back_to_start
 
@@ -691,7 +693,7 @@ not grep -q -F -f "$KEY_FILE" "$WORK/shown"
 result $? 'a failed check never shows the access key'
 check '... but says where one was' grep -q '<access key>' "$WORK/shown"
 sudo bash -x /opt/sidepiper/current/sidepiper status > /dev/null 2> "$WORK/trace"
-sudo bash -x "$WORK/b/sidepiper-server-0.1.0/install.sh" --as-root "$USER" "$NODE" "$WORK/bin/claude" 8765 > /dev/null 2>> "$WORK/trace"
+sudo bash -x "$WORK/b/$FOLDER/install.sh" --as-root "$USER" "$NODE" "$WORK/bin/claude" 8765 > /dev/null 2>> "$WORK/trace"
 check 'a trace of sidepiper status, and of the installer, shows no access key' not grep -q -F -f "$KEY_FILE" "$WORK/trace"
 check '... but does show what they did' grep -q 'ask_health' "$WORK/trace"
 cp "$KEY_FILE" "$WORK/old-key"
