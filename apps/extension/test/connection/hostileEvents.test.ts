@@ -191,12 +191,14 @@ test('a note and the text of an error arrive cut when they are far longer than S
   expect(events.map((event) => (event.type === 'item' && 'text' in event.item ? event.item.text.length : null))).toEqual([2_001, 2_001]);
 }, 30_000);
 
-test('the models a server offers are cut to 100, each name to 200 characters', async () => {
-  const models = Array.from({ length: 150 }, (_, at) => `${String(at)}${'m'.repeat(5_000)}`);
-  const server = await startOddServer(withEvents((_request, response) => response.write(asData(FIRST)), always(200, JSON.stringify({ ...HEALTHY, models }))));
+test('the models and efforts a server offers are cut to 100, each name to 200 and 100 characters', async () => {
+  const models = Array.from({ length: 150 }, (_, at) => `${String(at)}${'m'.repeat(1_000)}`);
+  const server = await startOddServer(withEvents((_request, response) => response.write(asData(FIRST)), always(200, JSON.stringify({ ...HEALTHY, models, otherModels: models, efforts: models }))));
 
   const { connection, reached } = connectTo({ address: server.url });
   await reached('connected');
 
-  expect(connection.models.map((model) => model.length)).toEqual(Array.from({ length: 100 }, () => 201));
+  const lengths = ({ models, otherModels, efforts }: typeof connection.offer) => [models, otherModels, efforts].map((names) => names?.map(({ length }) => length));
+  const cut = (length: number) => Array.from({ length: 100 }, () => length);
+  expect(lengths(connection.offer)).toEqual([cut(201), cut(201), cut(101)]);
 });

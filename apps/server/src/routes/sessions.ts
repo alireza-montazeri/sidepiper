@@ -9,7 +9,7 @@ import {
   type SessionAnswer,
 } from '@sidepiper/protocol';
 import { statfs } from 'node:fs/promises';
-import { isOffered, MODELS } from '../claude/models';
+import { DEFAULT_EFFORT, isOfferedEffort, isOfferedModel, MODELS, type Choice } from '../claude/models';
 import { HttpError } from '../http/httpError';
 import { parseBody } from '../http/parseBody';
 import { requireProject } from '../http/requireProject';
@@ -20,9 +20,16 @@ import { checkMessage, type Message } from '../sessions/message';
 import type { Session } from '../sessions/session';
 import type { Sessions } from '../sessions/sessions';
 
-function requireOffered(model: string = MODELS[0]): string {
-  if (isOffered(model)) return model;
-  throw new HttpError(400, `This server doesn't offer the model "${model}". Choose another one, then try again.`);
+/** What a request leaves out stays out. */
+function requireOffered(choice: { model?: string | undefined; effort?: string | undefined }): Partial<Choice> {
+  const { model, effort } = choice;
+  if (model !== undefined && !isOfferedModel(model)) throw notOffered('model', model);
+  if (effort !== undefined && !isOfferedEffort(effort)) throw notOffered('effort', effort);
+  return { ...(model !== undefined && { model }), ...(effort !== undefined && { effort }) };
+}
+
+function notOffered(what: string, chosen: string): HttpError {
+  return new HttpError(400, `This server doesn't offer the ${what} "${chosen}". Choose another one, then try again.`);
 }
 
 /** @param folders Where SidePiper and Claude Code keep what they write: the data folder and the home folder. */
@@ -104,8 +111,8 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits, folders:
       handle(exchange) {
         const start = parseBody(StartSessionSchema, exchange.body);
         requireRoomForSession(start.project);
-        const model = requireOffered(start.model);
-        answerWith(exchange, start.mode === 'code' ? sessions.start(start.project, 'code', model, start.env) : sessions.start(start.project, 'chat', model));
+        const choice = { model: MODELS[0], effort: DEFAULT_EFFORT, ...requireOffered(start) };
+        answerWith(exchange, start.mode === 'code' ? sessions.start(start.project, 'code', choice, start.env) : sessions.start(start.project, 'chat', choice));
       },
     },
     {
@@ -122,8 +129,8 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits, folders:
       maxBytes: MAX_REQUEST_BYTES,
       async handle(exchange) {
         requireSession(exchange);
-        const { text, attachments, model } = parseBody(SendMessageSchema, exchange.body);
-        if (model !== undefined) requireOffered(model);
+        const { text, attachments, ...chosen } = parseBody(SendMessageSchema, exchange.body);
+        const choice = requireOffered(chosen);
         const message = checkMessage(text, attachments);
         await requireRoomOnDisk();
         // Looked up again after the wait, because it may have been deleted in the meantime.
@@ -131,7 +138,7 @@ export function sessionRoutes(sessions: Sessions, limits: ServerLimits, folders:
         requireRoomToKeep(session);
         requireRoomForPictures(message);
         requireRoomToWork(session);
-        session.send(message, model);
+        session.send(message, choice);
         answerWith(exchange, session);
       },
     },

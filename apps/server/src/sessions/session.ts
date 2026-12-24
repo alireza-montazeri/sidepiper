@@ -7,6 +7,7 @@ import type { ClaudeOutput } from '../claude/claudeOutput';
 import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
 import { compareTools, toolServerConfig } from '../claude/conversationArguments';
+import type { Choice } from '../claude/models';
 import { stepEndOf, targetOf, ToolCalls, type ToolOutcome } from '../tools/toolCalls';
 import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, RESTARTED, STOPPED, tooManySteps, tooManyStepsCall, UNREADABLE, unexpectedTools } from './problems';
 import type { IdleClaudes } from './idleClaudes';
@@ -108,12 +109,15 @@ export class Session {
     return this.record.summary.status === 'working';
   }
 
-  send(message: Message, model = this.record.summary.model): void {
+  /** A choice counts from this message on. Claude Code takes one only when it starts, so the one that waits has to go. */
+  send(message: Message, changes: Partial<Choice> = {}): void {
     this.#stopWaiting();
-    if (model !== this.record.summary.model) this.#dismiss();
+    const before = this.record.choice;
+    const choice = { ...before, ...changes };
+    if (choice.model !== before.model || choice.effort !== before.effort) this.#dismiss();
     const request: Request = { message, isReady: false, hasTriedBoth: false, waiting: [], usesKey: false, mark: undefined, resetsAt: undefined, steps: 0, halted: undefined };
     this.#request = request;
-    this.record.beginRequest(message.text, this.#keep(message.files), model);
+    this.record.beginRequest(message.text, this.#keep(message.files), choice);
     if (this.#claude) this.#claude.send(message, this.record.lostText);
     else void this.#start(request);
   }
@@ -291,12 +295,12 @@ export class Session {
     // Empty, because Claude treats the folder it starts in as the user's work.
     const cwd = join(this.#folder, 'scratch');
     const temporary = join(this.#folder, CLAUDE_TEMPORARY);
-    const { id, model } = this.record.summary;
+    const { id } = this.record.summary;
     try {
       mkdirSync(cwd, { recursive: true, mode: 0o700 });
       mkdirSync(temporary, { recursive: true, mode: 0o700 });
       const tools = this.#prepareTools();
-      const start = { id, model, isKnown: this.record.knownToClaude !== 'no', ...(tools && { code: tools.code }) };
+      const start = { id, ...this.record.choice, isKnown: this.record.knownToClaude !== 'no', ...(tools && { code: tools.code }) };
       const claude = new ClaudeProcess(this.#program, start, { cwd, temporary }, (output) => {
         // One that was ended can still have something to say.
         if (claude === this.#claude) this.#onOutput(output);

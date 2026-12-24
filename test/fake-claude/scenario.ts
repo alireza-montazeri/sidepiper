@@ -111,6 +111,8 @@ export interface Call {
 /** One question that Claude would have sent to Anthropic. */
 export interface Asked {
   readonly model: string;
+  /** As the real one decides: the variable of the server wins over the argument. Null when neither says anything. */
+  readonly effort: string | null;
   /** Everything Claude still knew, oldest first, such as "user: Hello" and "assistant: Hi". */
   readonly known: readonly string[];
 }

@@ -147,6 +147,8 @@ test('a Claude with more tools than web search is stopped before it answers', as
 test.each([
   ['without text', { text: ' \n' }, /empty.*write something/i],
   ['for a model that is not offered', { text: 'Hi', model: 'gpt' }, /"gpt".*choose another/i],
+  ['for a model whose name could mean something else to Claude Code', { text: 'Hi', model: 'claude-opus-5-5 --verbose' }, /"claude-opus-5-5 --verbose".*choose another/i],
+  ['for an effort that is not offered', { text: 'Hi', effort: 'ultracode' }, /"ultracode".*choose another/i],
   ['that is not an object', ['Hi'], /damaged.*try again/i],
 ])('a message %s is refused with what to do, and changes nothing', async (_description, body, reason) => {
   const { claude, client } = await startChat();
@@ -199,6 +201,7 @@ test('a conversation that has grown too large takes no more messages, and says t
 test.each([
   ['in Code mode without what the user\'s computer is', { mode: 'code' }, /"env".*update/i],
   ['with a model that is not offered', { model: 'gpt' }, /"gpt".*choose another/i],
+  ['with an effort that is not offered', { effort: '--max' }, /"--max".*choose another/i],
   ['with something this server does not know', { env: {} }, /"env".*update/i],
 ])('a conversation %s is refused with what to do', async (_description, body, reason) => {
   const { client } = await startChat();

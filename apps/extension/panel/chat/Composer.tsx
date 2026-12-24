@@ -1,15 +1,15 @@
 import { MAX_TEXT_BYTES } from '@sidepiper/protocol';
 import { useId, useRef, useState } from 'react';
-import type { Box, ChatView, DraftFile, DraftView, Problem } from '../../src/panel/messages';
+import type { Box, ChatView, ChoiceView, DraftFile, DraftView, Problem } from '../../src/panel/messages';
 import { blockedReason } from '../../src/workspace/blockedFiles';
 import { tell } from '../host';
 import { ErrorIcon } from '../shared/icons';
 import { ProblemText } from '../shared/ProblemText';
 import { Warning } from '../shared/Warning';
 import { AttachedFiles } from './AttachedFiles';
+import { describeEffort, describeModel, nameModel } from '../../src/chat/models';
 import { listed } from '../../src/chat/refusals';
 import { readFiles, type Picked } from './attachments';
-import { describeModel, nameModel } from './models';
 
 const TOO_LONG: Problem = {
   summary: 'This message is too long.',
@@ -22,7 +22,7 @@ const TOO_LONG: Problem = {
 const LABELS = { send: 'Send', sending: 'Sending…', stop: 'Stop', stopping: 'Stopping…' };
 
 /** What a message box needs to know of its conversation. The Agents tab's box always starts a new one. */
-export type ComposerChat = Pick<ChatView, 'conversation' | 'send' | 'isStopping' | 'models' | 'model' | 'unofferedModel'>;
+export type ComposerChat = Pick<ChatView, 'conversation' | 'send' | 'isStopping' | 'choice'>;
 
 interface ComposerProps {
   readonly mode: Box;
@@ -62,6 +62,7 @@ export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerPro
   const isSending = unheardId !== null || chat.send?.status === 'sending';
   const isWorking = chat.conversation?.status === 'working';
   const { files } = draft;
+  const { model, unofferedModel } = chat.choice;
   const textFileBytes = files.reduce((total, file) => total + (file.kind === 'text' ? file.size : 0), 0);
   const isTooLong = byteLength(text, MAX_TEXT_BYTES - textFileBytes) + textFileBytes > MAX_TEXT_BYTES;
   const isPreparing = progress !== null;
@@ -172,6 +173,10 @@ export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerPro
         }}
       />
       <div className="composer-actions">
+        <div className="composer-choices">
+          <ModelPicker mode={mode} choice={chat.choice} draftKey={draft.key} isSending={isSending} />
+          <EffortPicker mode={mode} choice={chat.choice} draftKey={draft.key} isSending={isSending} />
+        </div>
         <label className="attach-button" aria-disabled={isSending || isPreparing}>
           <input
             type="file"
@@ -189,7 +194,6 @@ export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerPro
           />
           Attach
         </label>
-        <ModelPicker mode={mode} chat={chat} draftKey={draft.key} isSending={isSending} />
         {/* Not "disabled", which would take the keyboard focus away. */}
         <button
           type="button"
@@ -214,10 +218,10 @@ export function Composer({ mode, chat, draft, isConnected, onSend }: ComposerPro
       )}
       {/* Always there, because a screen reader only announces what changes inside it. */}
       <p className="composer-note" role="status">
-        {chat.unofferedModel !== null && chat.model !== null && (
+        {unofferedModel !== null && model !== null && (
           <>
-            {nameModel(chat.unofferedModel)} isn't offered by your server any more. New conversations use {nameModel(chat.model)}. Choose another
-            model if you like.
+            {nameModel(unofferedModel)} isn't offered by your server any more. New conversations use {nameModel(model)}. Choose another model if you
+            like.
           </>
         )}
       </p>
@@ -244,29 +248,67 @@ function SecretsWarning({ files }: { readonly files: readonly DraftFile[] }) {
   );
 }
 
-interface ModelPickerProps {
+interface PickerProps {
   readonly mode: Box;
-  readonly chat: ComposerChat;
+  readonly choice: ChoiceView;
   readonly draftKey: string;
   readonly isSending: boolean;
 }
 
+/** Stands for a model whose name the user will type. No model is called this. */
+const ANOTHER = 'another…';
+
 /** Applies from the next message, so the reply being written goes on with the model it has. */
-function ModelPicker({ mode, chat: { models, model }, draftKey, isSending }: ModelPickerProps) {
-  // One the server doesn't offer can't be chosen again, but a conversation may still have it.
-  const offered = model === null || models.includes(model) ? models : [...models, model];
+function ModelPicker({ mode, choice: { models, otherModels, takesNames, model }, draftKey, isSending }: PickerProps) {
+  // One that the user typed, or that the server no longer offers, still shows while a conversation has it.
+  const isListed = model === null || models.includes(model) || otherModels.includes(model);
+  const others = isListed ? otherModels : [...otherModels, model];
   return (
     <select
       aria-label="Model"
       value={model ?? ''}
       disabled={model === null || isSending}
       onChange={(event) => {
-        tell({ type: 'chooseModel', mode, key: draftKey, model: event.target.value });
+        const { value } = event.target;
+        // The list goes back to the model in use until the extension says that another one is chosen.
+        tell(value === ANOTHER ? { type: 'askModelName', mode, key: draftKey } : { type: 'chooseModel', mode, key: draftKey, model: value });
+      }}
+    >
+      {models.map((name) => (
+        <option key={name} value={name}>
+          {describeModel(name)}
+        </option>
+      ))}
+      {others.length > 0 && (
+        <optgroup label="Other models">
+          {others.map((name) => (
+            <option key={name} value={name}>
+              {describeModel(name)}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {takesNames && <option value={ANOTHER}>Another model…</option>}
+    </select>
+  );
+}
+
+/** How hard Claude thinks. Applies from the next message too. Not there with a server that knows no effort. */
+function EffortPicker({ mode, choice: { efforts, effort }, draftKey, isSending }: PickerProps) {
+  if (efforts.length === 0) return null;
+  const offered = effort === null || efforts.includes(effort) ? efforts : [...efforts, effort];
+  return (
+    <select
+      aria-label="Effort"
+      value={effort ?? ''}
+      disabled={effort === null || isSending}
+      onChange={(event) => {
+        tell({ type: 'chooseEffort', mode, key: draftKey, effort: event.target.value });
       }}
     >
       {offered.map((name) => (
         <option key={name} value={name}>
-          {describeModel(name)}
+          {describeEffort(name)}
         </option>
       ))}
     </select>

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path';
 import { ProjectEnvironmentSchema, ProjectIdSchema, SessionHistorySchema } from '@sidepiper/protocol';
 import * as z from 'zod';
-import { isOffered, MODELS } from '../claude/models';
+import { DEFAULT_EFFORT, isOfferedEffort, isOfferedModel, MODELS } from '../claude/models';
 import { parseJson } from '../parseJson';
 import { StartupError } from '../startupError';
 
@@ -43,16 +43,17 @@ function loadSession(folder: string, id: string): SavedSession | undefined {
   // Either there never was a conversation here, or it was deleted and something else stayed behind.
   if (!existsSync(file)) return undefined;
   const saved = SavedSessionSchema.safeParse(parseJson(readIfPossible(file)));
-  if (saved.success && saved.data.session.id === id) return withOfferedModel(saved.data);
+  if (saved.success && saved.data.session.id === id) return withOfferedChoice(saved.data);
   // Not a word about what is wrong with it, because that would quote the conversation.
   console.warn(`Left out a conversation, because its file is damaged or can't be read: ${file}. Restore it from a backup, or delete it.`);
   return undefined;
 }
 
-/** The model becomes an argument for Claude, and one that an older version offered may be gone. */
-function withOfferedModel(saved: SavedSession): SavedSession {
-  const { session } = saved;
-  return isOffered(session.model) ? saved : { ...saved, session: { ...session, model: MODELS[0] } };
+/** The model and the effort become arguments for Claude, and one that another version offered may be unknown here. */
+function withOfferedChoice(saved: SavedSession): SavedSession {
+  const { model, effort = DEFAULT_EFFORT } = saved.session;
+  const choice = { model: isOfferedModel(model) ? model : MODELS[0], effort: isOfferedEffort(effort) ? effort : DEFAULT_EFFORT };
+  return { ...saved, session: { ...saved.session, ...choice } };
 }
 
 function readIfPossible(file: string): string {

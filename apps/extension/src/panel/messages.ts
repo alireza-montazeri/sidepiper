@@ -100,6 +100,23 @@ const ListedConversationSchema = z.object({
   lastRequest: LastRequestSchema,
 });
 
+/** What the user can choose for the next message, and what it uses now. */
+const ChoiceViewSchema = z.object({
+  /** Offered by the server, the first being its default. Empty until it has said which. */
+  models: z.array(z.string()),
+  /** Shown below those. */
+  otherModels: z.array(z.string()),
+  /** Whether the server takes any model by its full name. */
+  takesNames: z.boolean(),
+  /** Null while no model is known. */
+  model: z.string().nullable(),
+  /** Chosen last, but not offered by the server any more, so a new conversation uses the first model instead. */
+  unofferedModel: z.string().nullable(),
+  /** Offered by the server, the first being its default. Empty with one that knows none. */
+  efforts: z.array(z.string()),
+  effort: z.string().nullable(),
+});
+
 const ChatViewSchema = z.object({
   /** Null until the first message, and after New conversation. */
   conversation: OpenConversationSchema.nullable(),
@@ -113,12 +130,7 @@ const ChatViewSchema = z.object({
    * which there are.
    */
   conversations: z.array(ListedConversationSchema).nullable(),
-  /** Offered by the server, the first being its default. Empty until it has said which. */
-  models: z.array(z.string()),
-  /** What the next message in the open conversation uses. Null while no model is known. */
-  model: z.string().nullable(),
-  /** Chosen last, but not offered by the server any more, so a new conversation uses the first model instead. */
-  unofferedModel: z.string().nullable(),
+  choice: ChoiceViewSchema,
 });
 
 /** Only the letters of base64, so that it can go into a data address as it is. */
@@ -250,7 +262,7 @@ const TaskViewSchema = z.object({
 });
 
 /** The message box of the Agents tab, which starts a new task each time. */
-const TaskBoxSchema = ChatViewSchema.pick({ send: true, models: true, model: true, unofferedModel: true });
+const TaskBoxSchema = ChatViewSchema.pick({ send: true, choice: true });
 
 /** Everything the Agents tab shows, worked out in one place. */
 const AgentsViewSchema = z.object({
@@ -357,8 +369,11 @@ export const PanelMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('detach'), ...ofBox, key: z.string().max(100), id: z.string().max(100) }),
   /** A picture of a sent message, by its ID in the conversation's history. Both are IDs the server gave, so nothing else passes. */
   z.object({ type: z.literal('loadPicture'), ...ofTab, conversationId: z.uuid(), id: z.uuid() }),
-  /** Applies from the next message of this conversation, and to new ones. */
+  /** Applies from the next message of this conversation. The extension asks first about a model that may cost extra. */
   z.object({ type: z.literal('chooseModel'), ...ofBox, key: z.string().max(100), model: z.string().max(100) }),
+  /** The user wants to type the name of a model that isn't in the list. VS Code asks for it. */
+  z.object({ type: z.literal('askModelName'), ...ofBox, key: z.string().max(100) }),
+  z.object({ type: z.literal('chooseEffort'), ...ofBox, key: z.string().max(100), effort: z.string().max(100) }),
   /** The panel names each message, so that it can tell when the extension has it. */
   z.object({ type: z.literal('send'), ...ofBox, id: z.string().max(100), key: z.string().max(100), text: z.string() }),
   z.object({ type: z.literal('stop'), ...ofTab }),
@@ -421,6 +436,7 @@ export type Work = z.infer<typeof WorkSchema>;
 export type TaskState = z.infer<typeof TaskStateSchema>;
 export type TaskView = z.infer<typeof TaskViewSchema>;
 export type AgentsView = z.infer<typeof AgentsViewSchema>;
+export type ChoiceView = z.infer<typeof ChoiceViewSchema>;
 export type TaskBox = z.infer<typeof TaskBoxSchema>;
 export type Box = z.infer<typeof BoxSchema>;
 export type DraftView = z.infer<typeof DraftViewSchema>;

@@ -88,8 +88,8 @@ export class Client {
     return SessionAnswerSchema.parse(answer.body).session.id;
   }
 
-  async say(id: string, text: string, model?: string): Promise<void> {
-    expect(await this.ask('POST', `/v1/sessions/${id}/messages`, { text, model })).toMatchObject({ status: 200 });
+  async say(id: string, text: string, choice: { readonly model?: string; readonly effort?: string } = {}): Promise<void> {
+    expect(await this.ask('POST', `/v1/sessions/${id}/messages`, { text, ...choice })).toMatchObject({ status: 200 });
   }
 
   /** Returns once the reply has stopped. */

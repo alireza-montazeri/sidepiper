@@ -56,12 +56,20 @@ export interface ScriptedServer {
   readonly keysHeard: ReadonlySet<string>;
 }
 
-/** The models in health, which the panel offers, the version the server gives for itself, and its access key. It takes any key. */
+/** What health offers to choose from, only models if the server is one from before Task 20, the version the server gives for itself, and its access key. It takes any key. */
 export async function startScriptedServer({
   models = HEALTHY.models,
+  otherModels,
+  efforts,
   version = HEALTHY.version,
   key = SOME_KEY,
-}: { readonly models?: readonly string[]; readonly version?: string; readonly key?: string } = {}): Promise<ScriptedServer> {
+}: {
+  readonly models?: readonly string[];
+  readonly otherModels?: readonly string[];
+  readonly efforts?: readonly string[];
+  readonly version?: string;
+  readonly key?: string;
+} = {}): Promise<ScriptedServer> {
   const streams = new Set<ServerResponse>();
   const waiting: HeldRequest[] = [];
   const asked: HeldRequest[] = [];
@@ -79,7 +87,7 @@ export async function startScriptedServer({
     const address = new URL(request.url ?? '/', 'http://server');
     if (address.pathname === '/v1/health') {
       healthChecks += 1;
-      response.writeHead(200).end(JSON.stringify({ ...HEALTHY, version, models, claude: server.claude }));
+      response.writeHead(200).end(JSON.stringify({ ...HEALTHY, version, models, otherModels, efforts, claude: server.claude }));
     } else if (address.pathname === '/v1/events') {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       streams.add(response);

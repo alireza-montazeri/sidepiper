@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import type { FakeClaude } from '../../../test/fake-claude/createFakeClaude';
 import { controlClock, settle, until } from '../../../test/support/clock';
 import { runningClaudes, startChat } from './support/startChat';
@@ -124,7 +124,7 @@ test('a message can change the model, and the conversation goes on with that one
   const id = await client.start({ model: 'haiku' });
   await client.say(id, 'My number is 7');
   await client.ended(id);
-  await client.say(id, 'What is my number?', 'opus');
+  await client.say(id, 'What is my number?', { model: 'opus' });
   await client.ended(id, 2);
   await client.say(id, 'Thanks');
   await client.ended(id, 3);
@@ -134,6 +134,52 @@ test('a message can change the model, and the conversation goes on with that one
   expect(asked.at(-1)?.known).toHaveLength(5);
   expect((await client.load(id)).session.model).toBe('opus');
   expect(await runningClaudes(claude)).toBe(1);
+});
+
+test('a conversation keeps its effort until a message changes it, and the default leaves it to Claude Code', async () => {
+  const { claude, client } = await startChat({ endsSlowly: true });
+  const id = await client.start({ effort: 'high' });
+  expect((await client.load(id)).session.effort).toBe('high');
+  await client.say(id, 'My number is 7');
+  await client.ended(id);
+  await client.say(id, 'What is my number?', { effort: 'max' });
+  await client.ended(id, 2);
+  await client.say(id, 'Thanks');
+  await client.ended(id, 3);
+  await client.say(id, 'Bye', { effort: 'default' });
+  await client.ended(id, 4);
+
+  const asked = await claude.asked();
+  expect(asked.map(({ effort }) => effort)).toEqual(['high', 'max', 'max', null]);
+  expect(asked.at(-1)?.known).toHaveLength(7);
+  expect((await client.load(id)).session.effort).toBe('default');
+  expect(await runningClaudes(claude)).toBe(1);
+});
+
+test("the effort chosen wins over one that the server's owner has set for Claude Code", async () => {
+  vi.stubEnv('CLAUDE_CODE_EFFORT_LEVEL', 'low');
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const { claude, client } = await startChat();
+  const id = await client.start();
+  await client.say(id, 'Hi');
+  await client.ended(id);
+  await client.say(id, 'Think hard', { effort: 'high' });
+  await client.ended(id, 2);
+
+  expect((await claude.asked()).map(({ effort }) => effort)).toEqual(['low', 'high']);
+});
+
+test('any model of Claude can be used by its full name', async () => {
+  const { claude, client } = await startChat();
+  const id = await client.start({ model: 'claude-opus-4-7' });
+  await client.say(id, 'Hi');
+  await client.ended(id);
+  await client.say(id, 'Again', { model: 'claude-haiku-4-5-20251001' });
+  await client.ended(id, 2);
+
+  expect((await claude.asked()).map(({ model }) => model)).toEqual(['claude-opus-4-7', 'claude-haiku-4-5-20251001']);
 });
 
 test('a conversation that Claude saved without getting to answer goes on from there', async () => {
@@ -199,7 +245,7 @@ test('a model that Claude refuses is explained in plain words, and the conversat
   await client.say(id, 'My number is 7');
   await client.ended(id);
 
-  await client.say(id, 'What is my number?', 'opus');
+  await client.say(id, 'What is my number?', { model: 'opus' });
   await client.ended(id, 2);
 
   const { history, session } = await client.load(id);
@@ -211,7 +257,7 @@ test('a model that Claude refuses is explained in plain words, and the conversat
     cause: 'refusedModel',
     said: expect.stringMatching(/issue with the selected model/) as string,
   });
-  await client.say(id, 'What is my number?', 'sonnet');
+  await client.say(id, 'What is my number?', { model: 'sonnet' });
   await client.ended(id, 3);
   const asked = await claude.asked();
   expect(asked.at(-1)?.model).toBe('sonnet');

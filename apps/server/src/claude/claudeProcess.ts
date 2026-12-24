@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Message, MessageFile } from '../sessions/message';
 import { readClaudeOutput, type ClaudeOutput } from './claudeOutput';
 import type { ClaudeProgram } from './claudeProgram';
-import { CONVERSATION_ENVIRONMENT, conversationArguments, type ConversationStart } from './conversationArguments';
+import { CONVERSATION_ENVIRONMENT, conversationArguments, effortEnvironment, type ConversationStart } from './conversationArguments';
 
 const FINISH_LIMIT_MS = 5_000;
 const LONGEST_LAST_WORDS = 4_000;
@@ -61,7 +61,7 @@ export class ClaudeProcess {
     onOutput: (output: ClaudeOutput) => void,
   ) {
     const args = [...program.args, ...conversationArguments(start)];
-    const env = { ...process.env, ...CONVERSATION_ENVIRONMENT, CLAUDE_CODE_TMPDIR: temporary };
+    const env = { ...process.env, ...CONVERSATION_ENVIRONMENT, ...effortEnvironment(start), CLAUDE_CODE_TMPDIR: temporary };
     this.#child = spawn(program.command, args, { cwd, env, windowsHide: true });
     this.#readLines(onOutput);
     // A program that has ended can't be written to. That it has ended is noticed below.

@@ -256,7 +256,7 @@ export async function holdConversation(folder: string, mark: Mark, given: readon
       if (isSaved) return;
       isSaved = true;
       remember(`user: ${message}`);
-      appendFileSync(join(folder, 'asked.jsonl'), `${JSON.stringify({ model: valueOf('--model') ?? '', known } satisfies Asked)}\n`);
+      appendFileSync(join(folder, 'asked.jsonl'), `${JSON.stringify({ model: valueOf('--model') ?? '', effort: process.env.CLAUDE_CODE_EFFORT_LEVEL ?? valueOf('--effort') ?? null, known } satisfies Asked)}\n`);
     };
 
     let text = '';

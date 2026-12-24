@@ -383,6 +383,7 @@
 
 .composer .main-action {
   justify-self: end;
+  margin-left: auto;
   width: auto;
   min-width: 80px;
 }
@@ -680,13 +681,21 @@
 
 .composer-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
 
-/* As narrow as it can be, so that Send keeps its place in a narrow panel. */
+/* In a narrow panel they get a line of their own, where one can still read what is chosen. */
+.composer-choices {
+  display: flex;
+  flex: 1 1 224px;
+  gap: 8px;
+  min-width: 0;
+}
+
 .composer-actions select {
+  flex: 1 1 0;
   min-width: 0;
   max-width: 100%;
   min-height: 26px;
@@ -780,14 +789,6 @@
   width: auto;
   min-height: 20px;
   padding: 0 6px;
-}
-
-.composer-actions {
-  flex-wrap: wrap;
-}
-
-.composer-actions select {
-  flex: 1 1 0;
 }
 
 /* The file window opens from the input inside, which stays in the order of the keyboard. */

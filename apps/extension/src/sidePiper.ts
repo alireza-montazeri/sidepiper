@@ -4,7 +4,9 @@ import { PROTOCOL_VERSION, type ComputerSystem, type ProjectId, type SessionMode
 import { AgentsControl } from './agents/agentsControl';
 import { tasksOf } from './agents/tasks';
 import { ChatControl, type ConversationKind, type ConversationMemory } from './chat/chatControl';
+import type { LastChoice } from './chat/choices';
 import type { Kept, SavedDrafts } from './chat/drafts';
+import { mayCostExtra, nameModel } from './chat/models';
 import { ChangesControl, type ChangesControlOptions } from './changesControl';
 import { ConnectionControl, type ConnectionControlOptions, type ServerStore } from './connectionControl';
 import type { App } from './commands/app';
@@ -42,8 +44,7 @@ export interface SidePiperOptions {
   readonly kept: Readonly<Record<SessionMode | 'agents', KeptByTab>>;
   /** What the user has asked for in Code in this folder, and Claude hasn't finished. */
   readonly openRequests: Kept<SavedRequests | null>;
-  /** The model chosen last, in any folder. */
-  readonly lastModel: Kept<string | null>;
+  readonly lastChoice: LastChoice;
   /** To the panel. Lost while it is hidden: it asks for everything again when it is shown. */
   readonly post: (message: ExtensionMessage) => void;
   /** Only ever gets an http or https address. VS Code shows it, and asks, before it opens a browser. */
@@ -66,6 +67,8 @@ export interface SidePiperOptions {
   readonly onServerChange: () => void;
   /** Asks the user before something that can't be undone. True means go ahead. */
   readonly confirm: (question: Question) => Promise<boolean>;
+  /** Asks for a model's full name. Null if the user typed none. */
+  readonly askModelName: () => Promise<string | null>;
   readonly choose: ChangesControlOptions['choose'];
   readonly showChange: ChangesControlOptions['showChange'];
   /** The number on SidePiper's icon: how many questions wait for the user. */
@@ -123,9 +126,9 @@ export class SidePiper {
       billingSeen: options.billingSeen,
       ssh: options.ssh,
       onChange: () => {
-        const { serverAddress, isConnected, models } = this.#control;
-        for (const { control } of this.#allTabs) control.useServer(serverAddress, isConnected, models);
-        this.#agents.useServer(serverAddress, models);
+        const { serverAddress, isConnected, offer } = this.#control;
+        for (const { control } of this.#allTabs) control.useServer(serverAddress, isConnected, offer);
+        this.#agents.useServer(serverAddress, offer);
         this.#tools.useServer(serverAddress);
         options.onServerChange();
         this.#showState();
@@ -183,7 +186,7 @@ export class SidePiper {
       openRequests: this.#tools.requests,
       drafts: options.kept.agents.drafts,
       pending: options.kept.agents.conversation,
-      lastModel: options.lastModel,
+      lastChoice: options.lastChoice,
       find: (id) => this.#tabs.code.control.find(id),
       learn: (session) => {
         this.#tabs.code.control.learn(session);
@@ -201,7 +204,7 @@ export class SidePiper {
   }
 
   #newTab(kind: ConversationKind): Tab {
-    const { project, kept, lastModel, post } = this.#options;
+    const { project, kept, lastChoice, post } = this.#options;
     const tab: Tab = {
       control: new ChatControl({
         project: project.id,
@@ -209,7 +212,7 @@ export class SidePiper {
         memory: kept[kind.mode].conversation,
         drafts: kept[kind.mode].drafts,
         openRequests: kind.mode === 'code' ? this.#tools.requests : null,
-        lastModel,
+        lastChoice,
         request: (request) => this.#control.request(request),
         onChange: () => {
           this.#showState();
@@ -328,7 +331,13 @@ export class SidePiper {
         void this.#tabs[data.mode].control.loadPicture(data.conversationId, data.id);
         break;
       case 'chooseModel':
-        this.#boxOf(data.mode).chooseModel(data.key, data.model);
+        void this.#chooseModel(this.#boxOf(data.mode), data.key, data.model);
+        break;
+      case 'askModelName':
+        void this.#askModelName(this.#boxOf(data.mode), data.key);
+        break;
+      case 'chooseEffort':
+        this.#boxOf(data.mode).choose(data.key, { effort: data.effort });
         break;
       case 'send':
         this.#changes.goOn();
@@ -395,6 +404,26 @@ export class SidePiper {
         this.#openLink(data.url);
         break;
     }
+  }
+
+  /** Claude Code never asks about the cost, as SidePiper runs it, so SidePiper does, each time (D-125). */
+  async #chooseModel(box: ChatControl | AgentsControl, key: string, model: string): Promise<void> {
+    if (mayCostExtra(model)) {
+      const isSure = await this.#options.confirm({
+        message: `Use ${nameModel(model)}, which may cost extra?`,
+        detail:
+          'Depending on your Claude plan, it is paid for with usage credits, on top of the plan. Settings, Usage on claude.ai shows your credits and what you have spent. ' +
+          'SidePiper uses this model for one conversation only, and asks again the next time you choose it.',
+        action: `Use ${nameModel(model)}`,
+      });
+      if (!isSure) return;
+    }
+    box.choose(key, { model });
+  }
+
+  async #askModelName(box: ChatControl | AgentsControl, key: string): Promise<void> {
+    const model = await this.#options.askModelName();
+    if (model !== null) await this.#chooseModel(box, key, model);
   }
 
   /** Asks first, and says what is lost and what isn't. */

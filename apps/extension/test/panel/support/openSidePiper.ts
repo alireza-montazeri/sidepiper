@@ -33,6 +33,7 @@ export interface Kept {
   openRequests: SavedRequests | null;
   /** The model chosen last, in any folder. */
   lastModel: string | null;
+  lastEffort: string | null;
   /** The billing notice put away last. */
   billingSeen: unknown;
   /** The folder for what Claude changed. */
@@ -51,11 +52,13 @@ export interface RunningSidePiper {
   /** Every question VS Code was asked to show, oldest first. */
   readonly asked: Question[];
   /** What the user was helped with, oldest first: VS Code was asked to show its dialog or page for it. */
-  readonly helped: ('openFolder' | 'manageTrust' | 'showConnection' | 'openChat' | 'openSettings' | 'askToDisconnect')[];
+  readonly helped: ('openFolder' | 'manageTrust' | 'showConnection' | 'openChat' | 'openSettings' | 'askToDisconnect' | 'askModelName')[];
   /** As when the user trusts the folder. */
   changeFolder(folder: ProjectFolder): void;
   /** What the user answers to the next question. */
   answer: 'yes' | 'cancel';
+  /** The model's name that the user types when VS Code asks for one. Null to cancel. */
+  typedModel: string | null;
   /** Every question with several ways to go ahead, oldest first. */
   readonly choices: Choice[];
   /** Files with changes that VS Code hasn't saved. */
@@ -80,7 +83,7 @@ export interface RunningSidePiper {
  */
 export async function openSidePiper(
   server: { readonly url: string; readonly key: string },
-  { remembered, rememberedCode, lastModel = null, folder, asked = [], shared, isDrawn = true, ssh }: OpenOptions = {},
+  { remembered, rememberedCode, lastModel = null, lastEffort = null, folder, asked = [], shared, isDrawn = true, ssh }: OpenOptions = {},
 ) {
   const lastUsed = (id: string | undefined) => (id === undefined ? null : { server: server.url, id });
   const kept: Kept = {
@@ -90,6 +93,7 @@ export async function openSidePiper(
     agents: { conversation: null, drafts: {} },
     openRequests: asked.length === 0 ? null : { server: server.url, conversations: [...asked] },
     lastModel,
+    lastEffort,
     billingSeen: null,
     storage: await temporaryFolder(),
     handledCalls: join(await temporaryFolder(), 'handled-calls.json'),
@@ -102,6 +106,7 @@ interface OpenOptions {
   readonly remembered?: string;
   readonly rememberedCode?: string;
   readonly lastModel?: string | null;
+  readonly lastEffort?: string | null;
   readonly folder?: ProjectFolder;
   /** Code conversations in which the user had asked for something before VS Code started, and Claude wasn't done. */
   readonly asked?: readonly string[];
@@ -211,10 +216,18 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
         kept.openRequests = structuredClone(requests);
       },
     },
-    lastModel: {
-      load: () => kept.lastModel,
-      save(model) {
-        kept.lastModel = model;
+    lastChoice: {
+      model: {
+        load: () => kept.lastModel,
+        save(model) {
+          kept.lastModel = model;
+        },
+      },
+      effort: {
+        load: () => kept.lastEffort,
+        save(effort) {
+          kept.lastEffort = effort;
+        },
       },
     },
     billingSeen: {
@@ -250,6 +263,14 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
       return new Promise((resolve) => {
         soon(() => {
           resolve(running.answer === 'yes');
+        });
+      });
+    },
+    askModelName() {
+      helped.push('askModelName');
+      return new Promise((resolve) => {
+        soon(() => {
+          resolve(running.typedModel);
         });
       });
     },
@@ -294,6 +315,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
       sidePiper.folderChanged();
     },
     answer: 'yes',
+    typedModel: null,
     choices,
     choice: null,
     views,

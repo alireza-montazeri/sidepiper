@@ -217,7 +217,7 @@ test('Stop shows that it is stopping until the reply has ended, with the keyboar
   const { server, conversation } = await openWorking();
   messageBox().focus();
 
-  // Past Attach and the model.
+  // Past the model and Attach.
   for (let tabs = 0; tabs < 3; tabs++) await user.tab();
   expect(document.activeElement).toBe(mainButton());
   await user.keyboard('{Enter}');

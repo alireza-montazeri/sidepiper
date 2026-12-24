@@ -94,20 +94,36 @@ test.each([
   expect(printed()).not.toContain('secret');
 });
 
-test('a conversation saved with a model that this server does not offer goes on with the default one', async () => {
+test('a conversation saved with a model and an effort that this server does not offer goes on with the default ones', async () => {
   const chat = await startChat();
-  const id = await chat.client.start({ model: 'haiku' });
+  const id = await chat.client.start({ model: 'haiku', effort: 'low' });
   await chat.server.close();
   const file = join(chat.dataDir, 'sessions', id, 'session.json');
-  // Becomes an argument for Claude.
-  await writeFile(file, (await readFile(file, 'utf8')).replace('"model":"haiku"', '"model":"--dangerously-skip-permissions"'));
+  // Both become arguments for Claude.
+  const saved = (await readFile(file, 'utf8')).replace('"model":"haiku"', '"model":"--dangerously-skip-permissions"').replace('"effort":"low"', '"effort":"--verbose"');
+  expect(saved).toContain('--dangerously-skip-permissions');
+  expect(saved).toContain('--verbose');
+  await writeFile(file, saved);
 
   const { claude, client } = await chat.restart();
-  expect((await client.load(id)).session.model).toBe('sonnet');
+  expect((await client.load(id)).session).toMatchObject({ model: 'sonnet', effort: 'default' });
   await client.say(id, 'Hi');
   await client.ended(id);
 
-  expect((await claude.asked()).map(({ model }) => model)).toEqual(['sonnet']);
+  expect((await claude.asked()).map(({ model, effort }) => [model, effort])).toEqual([['sonnet', null]]);
+});
+
+test('a conversation from before efforts could be chosen goes on with the default one', async () => {
+  const chat = await startChat();
+  const id = await chat.client.start({ effort: 'low' });
+  await chat.server.close();
+  const file = join(chat.dataDir, 'sessions', id, 'session.json');
+  const saved = (await readFile(file, 'utf8')).replace(',"effort":"low"', '');
+  expect(saved).not.toContain('effort');
+  await writeFile(file, saved);
+
+  const { client } = await chat.restart();
+  expect((await client.load(id)).session.effort).toBe('default');
 });
 
 test('a save that fails halfway keeps the last whole version, and the conversation goes on', async () => {
