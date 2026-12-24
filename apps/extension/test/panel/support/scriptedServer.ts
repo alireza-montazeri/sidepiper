@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ClaudeStatus, HistoryItem, ServerEvent, SessionHistory, SessionSummary, ToolCallEvent } from '@sidepiper/protocol';
+import type { ClaudeStatus, HistoryItem, ServerEvent, SessionHistory, SessionSummary, Skill, ToolCallEvent } from '@sidepiper/protocol';
 import { until } from '../../../../../test/support/clock';
 import { SOME_KEY } from '../../connection/support/connectTo';
 import { HEALTHY, startOddServer } from '../../connection/support/oddServer';
@@ -52,6 +52,8 @@ export interface ScriptedServer {
   claude: unknown;
   /** Whether health offers Auto mode from now on. Undefined is a server from before Task 22. */
   autoMode: boolean | undefined;
+  /** The skills that health offers from now on. Undefined is a server from before Task 23. */
+  skills: readonly Skill[] | undefined;
   /** How many times health was asked so far. */
   readonly healthChecks: number;
   /** Every access key that came with a request so far, each once. */
@@ -64,6 +66,7 @@ export async function startScriptedServer({
   otherModels,
   efforts,
   autoMode,
+  skills,
   version = HEALTHY.version,
   key = SOME_KEY,
 }: {
@@ -72,6 +75,8 @@ export async function startScriptedServer({
   readonly efforts?: readonly string[];
   /** Missing, as from a server from before Task 22. */
   readonly autoMode?: boolean;
+  /** Missing, as from a server from before Task 23. */
+  readonly skills?: readonly Skill[];
   readonly version?: string;
   readonly key?: string;
 } = {}): Promise<ScriptedServer> {
@@ -92,7 +97,7 @@ export async function startScriptedServer({
     const address = new URL(request.url ?? '/', 'http://server');
     if (address.pathname === '/v1/health') {
       healthChecks += 1;
-      response.writeHead(200).end(JSON.stringify({ ...HEALTHY, version, models, otherModels, efforts, autoMode: server.autoMode, claude: server.claude }));
+      response.writeHead(200).end(JSON.stringify({ ...HEALTHY, version, models, otherModels, efforts, autoMode: server.autoMode, skills: server.skills, claude: server.claude }));
     } else if (address.pathname === '/v1/events') {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
       streams.add(response);
@@ -114,6 +119,7 @@ export async function startScriptedServer({
     },
     claude: HEALTHY.claude satisfies ClaudeStatus,
     autoMode,
+    skills,
     get healthChecks() {
       return healthChecks;
     },

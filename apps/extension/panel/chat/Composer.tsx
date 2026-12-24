@@ -1,4 +1,4 @@
-import { MAX_TEXT_BYTES } from '@sidepiper/protocol';
+import { MAX_TEXT_BYTES, type Skill } from '@sidepiper/protocol';
 import { useId, useRef, useState } from 'react';
 import type { Accept, Box, ChatView, ChoiceView, DraftFile, DraftView, Problem } from '../../src/panel/messages';
 import { blockedReason } from '../../src/workspace/blockedFiles';
@@ -10,6 +10,7 @@ import { AttachedFiles } from './AttachedFiles';
 import { describeEffort, describeModel, nameModel } from '../../src/chat/models';
 import { listed } from '../../src/chat/refusals';
 import { readFiles, type Picked } from './attachments';
+import { optionId, SkillList, SkillNote, useSkillList } from './SkillList';
 
 const TOO_LONG: Problem = {
   summary: 'This message is too long.',
@@ -17,6 +18,15 @@ const TOO_LONG: Problem = {
   field: null,
   actor: 'user',
   kind: 'tooLong',
+};
+
+/** What a key does while the list of skills is open. */
+const LIST_KEYS: Readonly<Record<string, 'next' | 'previous' | 'close' | 'start' | 'fill'>> = {
+  ArrowDown: 'next',
+  ArrowUp: 'previous',
+  Escape: 'close',
+  Enter: 'start',
+  Tab: 'fill',
 };
 
 const LABELS = { send: 'Send', sending: 'Sending…', stop: 'Stop', stopping: 'Stopping…' };
@@ -34,6 +44,8 @@ interface ComposerProps {
   readonly chat: ComposerChat;
   /** Null where Claude can't change files. */
   readonly accept: AcceptChoice | null;
+  /** What "/" offers. Empty in Chat, and with a server that has none. */
+  readonly skills: readonly Skill[];
   /** Of the open conversation. Give the Composer its key, so that another conversation gets a Composer of its own. */
   readonly draft: DraftView;
   readonly isConnected: boolean;
@@ -45,7 +57,7 @@ interface ComposerProps {
  * The message box of one conversation. The extension keeps what is typed until the server has accepted it, also while
  * the panel is hidden and while another conversation is open.
  */
-export function Composer({ mode, chat, accept, draft, isConnected, onSend }: ComposerProps) {
+export function Composer({ mode, chat, accept, skills, draft, isConnected, onSend }: ComposerProps) {
   const [text, setText] = useState(draft.text);
   const [textRevision, setTextRevision] = useState(draft.textRevision);
   /** A message that the extension hasn't mentioned yet. Until then it may not have read it. */
@@ -56,6 +68,8 @@ export function Composer({ mode, chat, accept, draft, isConnected, onSend }: Com
   const [filesSaid, setFilesSaid] = useState('');
   /** What is being done to files that are being attached. Null when nothing is. */
   const [progress, setProgress] = useState<string | null>(null);
+  /** The keyboard is somewhere else. */
+  const [isAway, setIsAway] = useState(false);
   const problemId = useId();
   const dropHintId = useId();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -74,11 +88,18 @@ export function Composer({ mode, chat, accept, draft, isConnected, onSend }: Com
   const isTooLong = byteLength(text, MAX_TEXT_BYTES - textFileBytes) + textFileBytes > MAX_TEXT_BYTES;
   const isPreparing = progress !== null;
   const canSend = isConnected && !isWorking && !isSending && !isPreparing && !isTooLong && (text.trim() !== '' || files.length > 0);
-  const send = () => {
+  const skillList = useSkillList(text, skills, !isSending && !isAway);
+  const { list } = skillList;
+  const type = (typed: string) => {
+    setText(typed);
+    tell({ type: 'draft', mode, key: draft.key, text: typed });
+  };
+  const send = (message = text) => {
     if (!canSend) return;
+    if (message !== text) setText(message);
     const id = crypto.randomUUID();
     setUnheardId(id);
-    tell({ type: 'send', mode, id, key: draft.key, text });
+    tell({ type: 'send', mode, id, key: draft.key, text: message });
     onSend();
   };
   const action = isSending ? 'sending' : isWorking ? (chat.isStopping ? 'stopping' : 'stop') : 'send';
@@ -149,10 +170,23 @@ export function Composer({ mode, chat, accept, draft, isConnected, onSend }: Com
       <div className={progress === null ? 'visually-hidden' : 'composer-progress'} role="status" aria-label="Files">
         {progress ?? filesSaid}
       </div>
+      {list && (
+        <SkillList
+          list={list}
+          onChoose={({ name }) => {
+            type(`/${name} `);
+          }}
+        />
+      )}
+      {/* Above the box too, so that the box stays where it is while the user types. */}
+      <SkillNote text={text} skills={skills} list={list} />
       <textarea
         ref={box}
         aria-label="Message to Claude"
-        placeholder="Ask Claude"
+        placeholder={skills.length > 0 ? 'Ask Claude, or type / for skills' : 'Ask Claude'}
+        aria-autocomplete={skills.length > 0 ? 'list' : undefined}
+        aria-controls={list?.id}
+        aria-activedescendant={list ? optionId(list) : undefined}
         value={text}
         readOnly={isSending}
         // The panel opens to write a message, and after connecting the focus would otherwise be nowhere.
@@ -162,8 +196,13 @@ export function Composer({ mode, chat, accept, draft, isConnected, onSend }: Com
         aria-invalid={isTooLong}
         aria-describedby={problems.length > 0 ? problemId : undefined}
         onChange={(event) => {
-          setText(event.target.value);
-          tell({ type: 'draft', mode, key: draft.key, text: event.target.value });
+          type(event.target.value);
+        }}
+        onFocus={() => {
+          setIsAway(false);
+        }}
+        onBlur={() => {
+          setIsAway(true);
         }}
         onPaste={(event) => {
           // Excel and Word put a picture of what was copied next to its text, and the text is what the user wants.
@@ -174,7 +213,19 @@ export function Composer({ mode, chat, accept, draft, isConnected, onSend }: Com
         }}
         onKeyDown={(event) => {
           // An Enter that confirms a word in an input method, as for Japanese or Chinese, belongs to that word.
-          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+          if (event.shiftKey || event.nativeEvent.isComposing) return;
+          const does = LIST_KEYS[event.key];
+          if (list && does) {
+            event.preventDefault();
+            const command = `/${list.marked.name}`;
+            if (does === 'next') skillList.move(1);
+            else if (does === 'previous') skillList.move(-1);
+            else if (does === 'close') skillList.close();
+            else if (does === 'start' && canSend) send(command);
+            else type(`${command} `);
+            return;
+          }
+          if (event.key !== 'Enter') return;
           event.preventDefault();
           send();
         }}

@@ -6,10 +6,12 @@ import {
   type ProjectId,
   type ServerEvent,
   type SessionSummary,
+  type Skill,
 } from '@sidepiper/protocol';
 import type { ConversationKind, ConversationMemory } from '../chat/chatControl';
 import { Choices, type LastChoice } from '../chat/choices';
 import { Drafts, NEW, type Chosen, type Kept, type SavedDrafts } from '../chat/drafts';
+import { skillStartedBy } from '../chat/skills';
 import { RefusedError } from '../connection/answers';
 import { UnansweredError, type Request } from '../connection/connection';
 import type { Offer } from '../connection/offer';
@@ -76,6 +78,8 @@ export class AgentsControl {
   readonly #options: AgentsControlOptions;
   readonly #drafts: Drafts;
   readonly #choices: Choices;
+  /** What a task can start with "/". */
+  #skills: readonly Skill[] = [];
   /** Tasks the user has stopped, until the server says they are. */
   readonly #stopping = new Set<string>();
   #problem: Problem | null = null;
@@ -114,6 +118,7 @@ export class AgentsControl {
   /** Call after every change of the connection. */
   useServer(address: string | null, offer: Offer): void {
     this.#choices.useOffer(offer);
+    this.#skills = offer.skills ?? [];
     if (address === this.#server) return;
     this.#server = address;
     this.#sending = null;
@@ -220,13 +225,14 @@ export class AgentsControl {
       const sent = openRequests.begin(conversation);
       asked = sent;
       const isAutoMode = this.isAutoMode;
+      const skill = skillStartedBy(text, this.#skills);
       const started = conversation;
       autoMode.turn(started, isAutoMode);
       const { session } = await request({
         method: 'POST',
         path: `/v1/sessions/${conversation}/messages?project=${project}`,
         // The model and the effort went with the new conversation. A later choice goes with the message.
-        body: { text, ...(files.length > 0 && { attachments: files }), ...(isAgain && chosen), ...(isAutoMode && { autoMode: true }) },
+        body: { text, ...(files.length > 0 && { attachments: files }), ...(isAgain && chosen), ...(skill && { skill: skill.name }), ...(isAutoMode && { autoMode: true }) },
         answer: SessionAnswerSchema,
       }).catch((error: unknown) => {
         if (error instanceof RefusedError) {

@@ -388,6 +388,49 @@
   min-width: 80px;
 }
 
+/* Above the box, where the conversation is, so that what is typed stays where it is. */
+.skill-list {
+  max-height: 35vh;
+  margin: 0;
+  padding: 2px 0;
+  overflow-y: auto;
+  border: 1px solid var(--vscode-editorSuggestWidget-border, var(--border));
+  border-radius: var(--radius);
+  background: var(--vscode-editorSuggestWidget-background, var(--vscode-dropdown-background));
+  color: var(--vscode-editorSuggestWidget-foreground, var(--vscode-dropdown-foreground));
+  list-style: none;
+}
+
+.skill-list li {
+  padding: 3px 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.skill-list li:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.skill-list li[aria-selected='true'] {
+  /* High contrast themes mark with a line instead of a background. */
+  outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+  outline-offset: -1px;
+  background: var(--vscode-editorSuggestWidget-selectedBackground, var(--vscode-list-activeSelectionBackground));
+  color: var(--vscode-editorSuggestWidget-selectedForeground, var(--vscode-list-activeSelectionForeground));
+}
+
+.skill-name {
+  font-weight: 600;
+}
+
+.skill-description {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--small-text);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .plain-text {
   white-space: pre-wrap;
 }

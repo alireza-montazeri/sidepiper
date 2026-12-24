@@ -13,6 +13,7 @@ import {
   type Retry,
   type ServerEvent,
   type SessionSummary,
+  type Skill,
 } from '@sidepiper/protocol';
 import * as z from 'zod';
 import { RefusedError } from '../connection/answers';
@@ -25,6 +26,7 @@ import type { AutoMode } from '../workspace/autoMode';
 import type { OpenRequests } from '../workspace/openRequests';
 import { Choices, type LastChoice } from './choices';
 import { Drafts, NEW, type Chosen, type Kept, type SavedDrafts } from './drafts';
+import { skillStartedBy } from './skills';
 
 /** The conversation used last in a folder, and the server that has it. */
 export interface LastConversation {
@@ -150,6 +152,8 @@ export class ChatControl {
   readonly #options: ChatControlOptions;
   readonly #drafts: Drafts;
   readonly #choices: Choices;
+  /** What a message here can start with "/". */
+  #skills: readonly Skill[] = [];
   /** The server whose conversations these are. */
   #server: string | null = null;
   #isConnected = false;
@@ -219,6 +223,8 @@ export class ChatControl {
   useServer(address: string | null, isConnected: boolean, offer: Offer): void {
     this.#isConnected = isConnected;
     this.#choices.useOffer(offer);
+    // In a chat, Claude has nothing to use them on.
+    this.#skills = this.#options.kind.mode === 'code' ? (offer.skills ?? []) : [];
     if (!isConnected) clearTimeout(this.#retry);
     if (address === this.#server) return;
     this.#server = address;
@@ -328,11 +334,12 @@ export class ChatControl {
         this.#options.onDraft();
       }
       const changed = this.#choices.changesTo(this.#listed?.get(shown.id), chosen);
+      const skill = skillStartedBy(text, this.#skills);
       const asked = this.#options.openRequests?.begin(shown.id);
       const { session } = await request({
         method: 'POST',
         path: `/v1/sessions/${shown.id}/messages?project=${project}`,
-        body: { text, ...(files.length > 0 && { attachments: files }), ...changed, ...(this.#options.autoMode?.isOn(shown.id) && { autoMode: true }) },
+        body: { text, ...(files.length > 0 && { attachments: files }), ...changed, ...(skill && { skill: skill.name }), ...(this.#options.autoMode?.isOn(shown.id) && { autoMode: true }) },
         answer: SessionAnswerSchema,
       }).catch((error: unknown) => {
         if (error instanceof RefusedError) asked?.refused();

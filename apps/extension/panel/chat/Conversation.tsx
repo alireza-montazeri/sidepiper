@@ -1,4 +1,4 @@
-import type { HistoryItem, SessionMode } from '@sidepiper/protocol';
+import type { HistoryItem, SessionMode, Skill } from '@sidepiper/protocol';
 import { useDeferredValue, useEffect, useId, useRef, useState } from 'react';
 import * as z from 'zod';
 import type { Accept, DraftView, PanelState } from '../../src/panel/messages';
@@ -21,6 +21,9 @@ import { Markdown } from './Markdown';
  * takes about 130 ms for this much (D-28).
  */
 const DRAWN_AT_ONCE = 50_000;
+
+/** In a chat, Claude has nothing to use them on. */
+const NO_SKILLS: readonly Skill[] = [];
 
 /** As much of DRAWN_AT_ONCE as a step counts for. It is one short line, but a conversation can have thousands. */
 const STEP_LENGTH = 100;
@@ -64,7 +67,7 @@ interface ShownProps extends TabSnapshot, Required<Omit<ConversationProps, 'onOp
   readonly onOpened: (() => void) | undefined;
 }
 
-function Shown({ mode, state: { [mode]: chat, connection, work, accept }, entries, announcements, draft, isShown, opening, onOpened }: ShownProps) {
+function Shown({ mode, state: { [mode]: chat, connection, work, accept, skills }, entries, announcements, draft, isShown, opening, onOpened }: ShownProps) {
   const { conversation, notice } = chat;
   const { approval, modified, apps } = mode === 'code' ? work : { approval: null, modified: null, apps: [] };
   const [isListOpen, setListOpen] = useState(() => loadDraft(`${mode}.list`) === true);
@@ -232,6 +235,7 @@ function Shown({ mode, state: { [mode]: chat, connection, work, accept }, entrie
           chat={chat}
           // In Chat, Claude has no files to change.
           accept={mode === 'code' ? { chosen: accept.code, offersAutoMode: accept.offersAutoMode } : null}
+          skills={mode === 'code' ? skills : NO_SKILLS}
           draft={draft ?? NO_DRAFT}
           isConnected={connection.status === 'connected'}
           onSend={follow}

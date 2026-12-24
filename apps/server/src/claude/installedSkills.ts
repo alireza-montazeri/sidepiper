@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, readlink, realpath, symlink, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import * as z from 'zod';
 import { parseJson } from '../parseJson';
@@ -61,7 +61,8 @@ export async function wrapPersonalSkills(skillsFolder: string, dataDir: string):
   await writeFile(join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: PERSONAL, version: '1.0.0' }));
   const link = join(plugin, 'skills');
   if ((await readlink(link).catch(() => '')) !== skillsFolder) {
-    await rm(link, { force: true, recursive: true });
+    // Takes away a link, and never a folder with something in it: the owner's skills are behind this one.
+    await unlink(link).catch(() => undefined);
     // On Windows, only this kind of link needs no special rights.
     await symlink(skillsFolder, link, 'junction');
   }
