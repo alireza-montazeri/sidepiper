@@ -4,6 +4,17 @@
   "description": "Chat with Claude and let it work on your project, through your own server. Unofficial: not made or endorsed by Anthropic.",
   "version": "0.1.0",
   "publisher": "sidepiper",
+  "author": "Alireza Montazeri",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/alireza-montazeri/sidepiper.git",
+    "directory": "apps/extension"
+  },
+  "homepage": "https://github.com/alireza-montazeri/sidepiper#readme",
+  "bugs": {
+    "url": "https://github.com/alireza-montazeri/sidepiper/issues"
+  },
   "private": true,
   "engines": {
     "vscode": "^1.106.0"
@@ -110,7 +121,7 @@
     "build": "npm run build:extension && npm run build:panel",
     "build:extension": "esbuild src/extension.ts --bundle --platform=node --target=node22 --format=cjs --external:vscode --outfile=dist/extension.js",
     "build:panel": "esbuild panel/panel.tsx panel/panel.css --bundle --minify --target=chrome134 --outdir=dist/panel",
-    "package": "vsce package --no-dependencies --allow-missing-repository --skip-license"
+    "package": "node ../../scripts/extensionFiles.ts && vsce package --no-dependencies"
   },
   "dependencies": {
     "@sidepiper/protocol": "*",

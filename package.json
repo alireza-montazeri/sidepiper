@@ -1,6 +1,8 @@
 {
   "name": "sidepiper-repository",
   "private": true,
+  "author": "Alireza Montazeri",
+  "license": "MIT",
   "type": "module",
   "workspaces": [
     "packages/*",

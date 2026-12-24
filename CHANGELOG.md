@@ -1,0 +1,17 @@
+# Changelog
+
+The extension and the server share one version number. Install both from the same release.
+
+## 0.1.0 (24 December 2026)
+
+The first release.
+
+- **Chat, Code and Agents** in a tab on the right side of VS Code, and the connection on the left.
+- **Connection with SSH:** enter the same address as after `ssh`. It comes back by itself after a break.
+- **Claude works on the open folder:** it reads, searches and changes files, runs commands and starts apps, with a list of changed files, Keep and Undo.
+- **Three ways to accept:** Auto accept for changes to files, Manual accept for each one, and Auto mode, where Claude Code's own check decides.
+- **Several tasks at once,** with the ones that wait for you counted on the icon.
+- **A choice of model and effort** for each message.
+- **An installer for the server,** which updates it, goes back to the version before, and removes it.
+
+**Not tried yet:** the extension on macOS and Linux beyond its automatic tests, a server over a slow or distant network, and a server with an ARM processor, such as a Raspberry Pi.

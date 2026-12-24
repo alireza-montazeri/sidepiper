@@ -1,9 +1,9 @@
 {
-  // Covers the settings files in this folder and the test helpers that both programs share. Each workspace has its own tsconfig.json.
+  // Covers the settings files in this folder and the scripts and test helpers that both programs share. Each workspace has its own tsconfig.json.
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     // The fake Claude runs without a build, and Node.js needs the full name of every file.
     "allowImportingTsExtensions": true
   },
-  "include": ["*.config.ts", "test"]
+  "include": ["*.config.ts", "scripts", "test"]
 }
