@@ -1,5 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import { expect, test } from 'vitest';
+import { isSlowMachine } from '../../../../test/support/clock';
 import { Commands } from '../../src/commands/commands';
 import { openProject, temporaryFolder } from './support/project';
 import { addPrograms, NODE, nodeRuns, setForTest, startedIn, stillRunning, untilStarted } from './support/programs';
@@ -21,8 +22,11 @@ const PROGRAMS: [string, string, number][] = [
 /** The ways a command that still runs can be ended, each with what Claude learns. */
 const WAYS = ['its time limit', 'Stop', 'VS Code closes'] as const;
 
+/** Long enough for all programs of a command to have started. */
+const LIMIT_SECONDS = isSlowMachine ? 10 : 3;
+
 const OUTCOMES: Record<(typeof WAYS)[number], RegExp> = {
-  'its time limit': /^SidePiper stopped it after 3 seconds, because it hadn't finished\..*timeout_seconds.*start_app/s,
+  'its time limit': new RegExp(`^SidePiper stopped it after ${String(LIMIT_SECONDS)} seconds, because it hadn't finished\\..*timeout_seconds.*start_app`, 's'),
   Stop: /^The user stopped this while it ran, so SidePiper ended it, with everything it started\. It may have done part of its work\..*Don't run it again unless the user asks/s,
   'VS Code closes': /^SidePiper stopped it, because VS Code closed/,
 };
@@ -40,7 +44,7 @@ test.each(PROGRAMS.flatMap(([program, command, count]) => WAYS.map((way) => [pro
     const { tools, folder, commands } = await openWithPrograms();
     const stop = new AbortController();
 
-    const outcome = tools.run({ tool: 'run_command', args: { command, timeout_seconds: 3 } }, stop.signal);
+    const outcome = tools.run({ tool: 'run_command', args: { command, timeout_seconds: way === 'its time limit' ? LIMIT_SECONDS : 60 } }, stop.signal);
     const started = await untilStarted(folder, count);
     if (way === 'Stop') stop.abort();
     if (way === 'VS Code closes') await commands.close();

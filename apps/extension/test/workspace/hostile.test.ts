@@ -280,9 +280,9 @@ test('a call is carried out once: offered again, changed under the same ID, for 
   hostile.delivery = 'drop';
   const lost = hostile.callOf('run_command', { command: hostile.command('lost') });
   hostile.server.push(lost);
-  await until(() => hostile.resultsOf(lost.callId).length > 0);
+  await until(() => hostile.droppedOf(lost.callId) > 0);
   hostile.server.push({ ...lost, args: { command: hostile.command('changed') } });
-  await until(() => hostile.resultsOf(lost.callId).length > 1);
+  await until(() => hostile.droppedOf(lost.callId) > 1);
   hostile.delivery = 'accept';
   await until(() => hostile.resultsOf(lost.callId).length > 2);
   user.stop();
@@ -303,7 +303,7 @@ test('after VS Code starts again, a call that ran is not carried out again, what
   hostile.delivery = 'drop';
   const lost = hostile.callOf('run_command', { command: hostile.command('lost') });
   hostile.server.push(lost);
-  await until(() => hostile.resultsOf(lost.callId).length > 0);
+  await until(() => hostile.droppedOf(lost.callId) > 0);
   const lostText = hostile.resultsOf(lost.callId)[0]?.text;
   user.stop();
   // As the server says after every reconnect: Claude still waits for the call whose result it didn't get.
@@ -502,7 +502,7 @@ test('a result kept for one server never goes to another server that offers a ca
   hostile.delivery = 'drop';
   const call = hostile.callOf('run_command', { command: hostile.command('first') });
   hostile.server.push(call);
-  await until(() => hostile.resultsOf(call.callId).length > 0);
+  await until(() => hostile.droppedOf(call.callId) > 0);
 
   // The window goes to another server, whose Claude happens to use the same ID for a call of its own.
   hostile.control.useServer('http://127.0.0.1:9');

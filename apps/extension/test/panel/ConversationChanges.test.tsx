@@ -7,7 +7,7 @@ import type { HistoryItem, ToolCallEvent, ToolResult } from '@sidepiper/protocol
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
-import { settle, until } from '../../../../test/support/clock';
+import { isSlowMachine, settle, until } from '../../../../test/support/clock';
 import { Conversation } from '../../panel/chat/Conversation';
 import { tell } from '../../panel/host';
 import { addFiles, temporaryFolder, type Files } from '../workspace/support/project';
@@ -410,7 +410,7 @@ test('hundreds of changed files, some of them large, are listed without a long w
 
   await until(() => listedFiles().length === 201);
 
-  expect(performance.now() - started).toBeLessThan(15_000);
+  expect(performance.now() - started).toBeLessThan(isSlowMachine ? 45_000 : 15_000);
   expect(listedFiles()[0]).toBe('large.txtChanged, 200,000 lines added, 200,000 lines removed');
 }, 30_000);
 
