@@ -23,8 +23,8 @@ Files that usually hold passwords or keys are off limits, except to a command th
 
 You need:
 
-- **VS Code 1.106 or newer** on your computer, and SSH, which Windows, macOS and Linux already have
-- **A Linux server of your own** with a 64-bit system, systemd and 4 GB of memory. A small computer at home will do, and on Windows also WSL
+- **VS Code 1.106 or newer** on your computer, and SSH. macOS, Linux and most Windows computers have it already. The guide says what to do if yours doesn't
+- **A Linux server of your own** with a 64-bit system, systemd and 4 GB of memory. A small computer at home will do. To try it on Windows, so will WSL, the Linux that Windows can run inside itself
 - **Your own Claude account or API key,** signed in to Claude Code on that server
 
 **About Claude plans:** SidePiper starts the official Claude Code, unchanged, and never sees your sign-in. Anthropic's [terms](https://code.claude.com/docs/en/legal-and-compliance) let you sign in to Claude Code with your own plan. They also tell developers of products built on Claude to use API keys, and don't say which of the two counts for a free panel like this one. Anthropic hasn't confirmed that a plan is fine here, so an API key is the safe choice. Never share a sign-in: everyone needs their own.

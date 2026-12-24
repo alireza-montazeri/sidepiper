@@ -15,6 +15,7 @@ SidePiper's author receives nothing. It has no telemetry, no statistics, no acco
 | Your server, `~/.sidepiper` | The access key, the conversations and the pictures you sent | Delete a conversation in SidePiper, or delete the folder |
 | Your server, `~/.claude` | Claude Code's own copy of each conversation, with attached text, pictures and the parts of files that Claude read | It stays when you delete a conversation in SidePiper. The [guide](apps/server/install/GUIDE.md#conversations-and-disk-space) has the command |
 | Your computer, VS Code's storage for the folder | Text you haven't sent yet, the originals of files that Claude changed (for Undo), and a record of the latest changes and commands with their results. **Not encrypted** | The originals go with Keep or Undo, or when you delete the conversation. The rest is in VS Code's `workspaceStorage` folder |
+| Your computer, VS Code's protected storage | The access key, only if your server runs on the same computer. With SSH it is never saved there | Disconnect removes it |
 | Your computer, VS Code's storage for SidePiper | The server's address, a random ID for the computer, and your last choice of model | Uninstalling an extension can leave its storage behind. It is in VS Code's `globalStorage` folder |
 
 SidePiper never reads, copies or sends your Claude sign-in. The access key and what was said never go into a log. **Copy details for support** copies a short report for you to paste where you like, without your key, address, folder or conversations. SidePiper itself sends it nowhere.

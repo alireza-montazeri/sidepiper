@@ -1,6 +1,7 @@
 /**
  * The licences of other people's code inside a built program. The build puts that code into one file, so its licences have
  * to be handed out with it. They are read from the installed packages, so a new dependency can't be forgotten.
+ * Only "dependencies" are followed: what a package calls optional or a peer has to be a dependency of ours to be built in.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,7 +17,10 @@ interface Package {
 /** The licence of every package that the program in this folder depends on, also through another package. */
 export function licencesOf(program: string): string {
   const found = new Map<string, string>();
+  const visited = new Set<string>();
   const visit = (folder: string): void => {
+    if (visited.has(folder)) return;
+    visited.add(folder);
     const { dependencies = {} } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as Package;
     for (const name of Object.keys(dependencies)) {
       // npm puts a package beside its user only when another version of it is already in the main folder.

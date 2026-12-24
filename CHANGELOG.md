@@ -14,4 +14,4 @@ The first release.
 - **A choice of model and effort** for each message.
 - **An installer for the server,** which updates it, goes back to the version before, and removes it.
 
-**Not tried yet:** the extension on macOS and Linux beyond its automatic tests, a server over a slow or distant network, and a server with an ARM processor, such as a Raspberry Pi.
+**Not tried yet:** the extension on macOS and Linux beyond its automatic tests, a server over a slow or distant network, and a server with an ARM processor, such as a Raspberry Pi. If you try one of them, please [say how it went](https://github.com/alireza-montazeri/sidepiper/issues).
