@@ -554,6 +554,7 @@ export class SidePiper {
     const code = this.#tabs.code.control;
     const { conversation, conversations } = code.view;
     const accept = askBeforeEveryChange() ? 'manual' : 'auto';
+    const { skills = [] } = this.#control.offer;
     // Until the server has said which conversations there are, none is missing.
     const gone = conversations === null ? [] : changes.conversations.filter((id) => !code.find(id));
     return {
@@ -569,6 +570,7 @@ export class SidePiper {
         agents: this.#agents.isAutoMode ? 'autoMode' : accept,
         offersAutoMode: this.#tools.autoMode.isOffered,
       },
+      skills: [...skills],
       reveal: this.#reveal,
     };
   }

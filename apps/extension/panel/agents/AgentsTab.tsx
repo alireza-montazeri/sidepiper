@@ -50,7 +50,7 @@ export function AgentsTab({ onOpen }: AgentsTabProps) {
   if (!state) return null;
   // Tasks are Code conversations, which need the folder as much as the Code tab does.
   if (state.folder !== 'ready') return <FolderNeeded why={state.folder} />;
-  const { connection, agents, accept } = state;
+  const { connection, agents, accept, skills } = state;
   const isOutOfDate = connection.status === 'reconnecting' || connection.status === 'stopped';
   const draft = box.draft ?? NO_DRAFT;
   return (
@@ -63,6 +63,7 @@ export function AgentsTab({ onOpen }: AgentsTabProps) {
           mode="agents"
           chat={{ ...agents.box, conversation: null, isStopping: false }}
           accept={{ chosen: accept.agents, offersAutoMode: accept.offersAutoMode }}
+          skills={skills}
           draft={draft}
           isConnected={connection.status === 'connected'}
           onSend={() => {

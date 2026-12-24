@@ -6,8 +6,10 @@ import { TOOLS, type Attached, type ErrorItem, type HistoryItem, type PictureAns
 import type { ClaudeOutput, ToolUse } from '../claude/claudeOutput';
 import { ClaudeProcess, type ClaudeEnding } from '../claude/claudeProcess';
 import type { ClaudeProgram } from '../claude/claudeProgram';
-import { compareTools, projectTool, toolServerConfig } from '../claude/conversationArguments';
+import { compareTools, LOAD_SKILL, projectTool, toolServerConfig, type CodeStart } from '../claude/conversationArguments';
 import type { Choice } from '../claude/models';
+import { READ_SKILL_FILE, readSkillFile } from '../claude/skillFiles';
+import { chosenByClaude, keepsCheck, type SkillSet } from '../claude/skillSet';
 import { stepEndOf, targetOf, ToolCalls, type ToolOutcome } from '../tools/toolCalls';
 import { FORGOTTEN, inPlainWords, LOST_CLAUDE, missingTools, NO_AUTO_MODE, RESTARTED, STOPPED, tooManySteps, tooManyStepsCall, UNREADABLE, unexpectedTools } from './problems';
 import type { IdleClaudes } from './idleClaudes';
@@ -62,10 +64,17 @@ interface Request {
   halted: ErrorItem | undefined;
   /** The tools Claude wanted to use so far, by Claude's own IDs. Only in Auto mode, where one can be stopped before it gets here. */
   readonly uses: Map<string, ToolUse>;
+  /** Those of them that were stopped and have a step already. */
+  readonly blocked: Set<string>;
+  /** A skill may have let Claude use tools without the check of Auto mode (D-128). */
+  mayBeUnchecked: boolean;
 }
 
 /** What Claude Code says when it was started the wrong way, in either direction. */
 const WRONG_START = /No conversation found with session ID|Session ID \S+ is already in use/;
+
+/** The step for a skill that Claude chose. Not the name of a tool, because Claude Code has that one. */
+const USE_SKILL = 'use_skill';
 
 /** For Claude, which normally no longer waits for it. */
 const STOPPED_CALL: ToolOutcome = { text: 'The user stopped this before it was done.', isError: true };
@@ -89,6 +98,8 @@ export class Session {
   #request: Request | null = null;
   /** Claude was started, or is about to be, so that Claude Code checks what it does (D-127). Changes only between requests. */
   #isAutoMode = false;
+  /** The skills that Claude was started with, or is about to be. Undefined in a chat, and where the server knows none. */
+  #skills: SkillSet | undefined;
   #idleTimer: NodeJS.Timeout | undefined;
   readonly #idleClaudes: IdleClaudes;
   readonly #pictures: PictureSpace;
@@ -114,16 +125,17 @@ export class Session {
   }
 
   /**
-   * A choice counts from this message on, and Auto mode only for this one. Claude Code takes either only when it starts, so
-   * the one that waits has to go.
+   * A choice counts from this message on, and Auto mode only for this one. Claude Code takes either only when it starts, and
+   * its skills too, so the one that waits has to go.
    */
-  send(message: Message, changes: Partial<Choice> = {}, isAutoMode = false): void {
+  send(message: Message, changes: Partial<Choice> = {}, isAutoMode = false, skills?: SkillSet): void {
     this.#stopWaiting();
     const before = this.record.choice;
     const choice = { ...before, ...changes };
-    if (choice.model !== before.model || choice.effort !== before.effort || isAutoMode !== this.#isAutoMode) this.#dismiss();
+    if (choice.model !== before.model || choice.effort !== before.effort || isAutoMode !== this.#isAutoMode || skills !== this.#skills) this.#dismiss();
     this.#isAutoMode = isAutoMode;
-    const request: Request = { message, isReady: false, hasTriedBoth: false, waiting: [], usesKey: false, mark: undefined, resetsAt: undefined, steps: 0, halted: undefined, uses: new Map() };
+    this.#skills = skills;
+    const request: Request = { message, isReady: false, hasTriedBoth: false, waiting: [], usesKey: false, mark: undefined, resetsAt: undefined, steps: 0, halted: undefined, uses: new Map(), blocked: new Set(), mayBeUnchecked: message.skill !== undefined && !keepsCheck(message.skill) };
     this.#request = request;
     this.record.beginRequest(message.text, this.#keep(message.files), choice);
     if (this.#claude) this.#claude.send(message, this.record.lostText);
@@ -145,28 +157,63 @@ export class Session {
 
   /** Goes to the user's computer as an event, and waits however long it takes. The step in the history says what it is about. */
   callTool({ requestId, tool, args }: NewCall, answer: (outcome: ToolOutcome) => void): void {
-    // Claude made this call before it learned that the user stopped the reply.
-    const request = this.#request;
-    if (!request || request.waiting.length > 0) {
-      answer(STOPPED_CALL);
+    const refusal = this.#countStep();
+    if (refusal) {
+      answer(refusal);
+      this.#haltAtLimit();
       return;
     }
-    // A misled Claude can call tools without end, and each call adds to the history.
-    if (request.steps >= this.#maxSteps) {
-      answer(tooManyStepsCall(this.#maxSteps));
-      this.#halt(request);
-      return;
-    }
-    request.steps += 1;
     const callId = randomUUID();
     const step = this.record.addStep(tool, targetOf(args));
     this.#calls.add({ callId, requestId, tool, args, step, answer });
     this.#publish({ type: 'tool_call', sessionId: this.record.summary.id, callId, tool, args, ...this.#checked(tool) });
   }
 
-  /** In Auto mode, no call that changes or runs something gets here without Claude Code's check. The others are allowed beforehand. */
+  /** Whether Claude has skills, and so their files. */
+  get hasSkills(): boolean {
+    return this.#skills !== undefined;
+  }
+
+  /** Answered here, because the files of a skill are on the server. Nothing but a step in the history reaches the user's computer. */
+  async readSkillFile(path: string, answer: (outcome: ToolOutcome) => void): Promise<void> {
+    const refusal = this.#countStep();
+    if (refusal) {
+      answer(refusal);
+      this.#haltAtLimit();
+      return;
+    }
+    const request = this.#request;
+    const { target, ...outcome } = await readSkillFile(path, this.#skills?.folders ?? [], join(this.#folder, CLAUDE_TEMPORARY));
+    // The user may have deleted the conversation, or stopped the reply and written again, meanwhile.
+    if (request && this.#request === request) this.record.endStep(this.record.addStep(READ_SKILL_FILE, targetOf({ path: target })), stepEndOf(outcome));
+    answer(outcome);
+  }
+
+  /** Returns what to tell Claude instead, if it can't do anything more. */
+  #countStep(): ToolOutcome | undefined {
+    const request = this.#request;
+    // Claude made this call before it learned that the user stopped the reply.
+    if (!request || request.waiting.length > 0) return STOPPED_CALL;
+    // A misled Claude can call tools without end, and each call adds to the history.
+    if (request.steps >= this.#maxSteps) return tooManyStepsCall(this.#maxSteps);
+    request.steps += 1;
+    return undefined;
+  }
+
+  /** After Claude was told, so that it still knows why when the user says "go on". */
+  #haltAtLimit(): void {
+    const request = this.#request;
+    if (!request || request.waiting.length > 0 || request.steps < this.#maxSteps) return;
+    request.halted = tooManySteps(this.#maxSteps);
+    void this.stop();
+  }
+
+  /**
+   * In Auto mode, no call that changes or runs something gets here without Claude Code's check, unless a skill let it
+   * through. The others are allowed beforehand.
+   */
   #checked(tool: ToolName): Pick<ToolCallEvent, 'checked'> {
-    return this.#isAutoMode && !TOOLS[tool].onlyReads ? { checked: true } : {};
+    return this.#isAutoMode && !TOOLS[tool].onlyReads && this.#request?.mayBeUnchecked !== true ? { checked: true } : {};
   }
 
   /** False if no such call waits, and then nothing has changed. */
@@ -332,14 +379,14 @@ export class Session {
    * In Code mode, a new token for each start of Claude, in a file only the owner can read. Each file has its own name,
    * because the one of the Claude before is removed only once that one has gone.
    */
-  #prepareTools(): { code: { configFile: string; env: ProjectEnvironment; isAutoMode: boolean }; token: string } | undefined {
+  #prepareTools(): { code: CodeStart; token: string } | undefined {
     const env = this.#env;
     if (this.record.summary.mode !== 'code' || !env) return undefined;
     const token = randomBytes(32).toString('base64url');
     const configFile = join(this.#folder, `tools-${randomUUID()}.json`);
     const config = toolServerConfig(`${this.#toolAddress()}/mcp/${this.record.summary.id}`, token);
     writeFileSync(configFile, JSON.stringify(config), { mode: 0o600, flush: true });
-    return { code: { configFile, env, isAutoMode: this.#isAutoMode }, token };
+    return { code: { configFile, env, isAutoMode: this.#isAutoMode, skills: this.#skills }, token };
   }
 
   /** It ended without being asked to. With nothing to do that doesn't matter: the next message starts another one. */
@@ -417,28 +464,34 @@ export class Session {
   }
 
   /** The user should see what was stopped, and Claude can't go on for ever with something that is stopped each time. */
-  #onBlocked(request: Request, { useId, isByCheck }: Extract<ClaudeOutput, { type: 'blocked' }>): void {
-    const use = request.uses.get(useId);
-    const tool = use && projectTool(use.name);
-    if (!tool || !this.#isAutoMode) return;
+  #onBlocked(request: Request, { useId, tool, isByCheck }: Extract<ClaudeOutput, { type: 'blocked' }>): void {
+    if (!projectTool(tool) || !this.#isAutoMode) return;
     // Claude Code can say that Auto mode is on, and then refuse every call because this model doesn't have it.
     if (!isByCheck) {
       this.#fail(NO_AUTO_MODE);
       return;
     }
-    // Claude tried this before it learned that the reply was stopped.
-    if (request.waiting.length > 0) return;
-    if (request.steps >= this.#maxSteps) {
-      this.#halt(request);
-      return;
-    }
-    request.steps += 1;
-    this.record.endStep(this.record.addStep(tool, targetOf(use.args)), { status: 'failed', blocked: true });
+    const use = request.uses.get(useId);
+    if (use && !this.#showBlocked(request, use)) this.#haltAtLimit();
   }
 
-  #halt(request: Request): void {
-    request.halted = tooManySteps(this.#maxSteps);
-    void this.stop();
+  /** Once for each, because the end of a request lists all of them again. False if it is one step too many. */
+  #showBlocked(request: Request, { id, name, args }: ToolUse): boolean {
+    const tool = projectTool(name);
+    if (!tool || request.blocked.has(id)) return true;
+    request.blocked.add(id);
+    if (this.#countStep()) return false;
+    this.record.endStep(this.record.addStep(tool, targetOf(args)), { status: 'failed', blocked: true });
+    return true;
+  }
+
+  /** Claude chose a skill by itself. Any other one was refused, or can't be known. */
+  #onSkill(request: Request, { args }: ToolUse): void {
+    const skill = this.#skills && chosenByClaude(this.#skills, String(args.skill));
+    if (!skill || !keepsCheck(skill)) request.mayBeUnchecked = true;
+    if (!skill) return;
+    if (this.#countStep()) this.#haltAtLimit();
+    else this.record.endStep(this.record.addStep(USE_SKILL, skill.name), { status: 'done' });
   }
 
   #onOutput(output: ClaudeOutput): void {
@@ -448,7 +501,7 @@ export class Session {
       case 'ready': {
         request.isReady = true;
         request.usesKey = output.usesKey;
-        const { missing, unexpected } = compareTools(this.record.summary.mode, output.tools);
+        const { missing, unexpected } = compareTools(this.record.summary.mode, this.hasSkills, output.tools);
         if (unexpected.length > 0) this.#fail(unexpectedTools(unexpected));
         else if (missing.length > 0) {
           console.warn(
@@ -465,11 +518,12 @@ export class Session {
       case 'piece':
         this.record.addPiece(output.text);
         break;
-      case 'text':
-        this.record.addReply(output.text);
-        break;
-      case 'uses':
-        if (this.#isAutoMode) for (const use of output.uses) request.uses.set(use.id, use);
+      case 'answer':
+        if (output.text !== undefined) this.record.addReply(output.text);
+        for (const use of output.uses) {
+          if (use.name === LOAD_SKILL) this.#onSkill(request, use);
+          else if (this.#isAutoMode) request.uses.set(use.id, use);
+        }
         break;
       case 'blocked':
         this.#onBlocked(request, output);
@@ -482,6 +536,8 @@ export class Session {
         }
         if (!output.isError) {
           this.record.knownToClaude = 'surely';
+          // There is nothing left to stop, so those over the limit of steps are only left out.
+          if (this.#isAutoMode) for (const use of output.blocked) this.#showBlocked(request, use);
           if (request.halted) this.#endStopped();
           else this.#end('completed');
           break;

@@ -1,6 +1,8 @@
 import { TOOL_NAMES, TOOL_SERVER, TOOLS, type ComputerSystem, type ProjectEnvironment, type SessionMode, type ToolName } from '@sidepiper/protocol';
 import { WITHOUT_SETTINGS } from './claudeProgram';
 import { DEFAULT_EFFORT, type Choice } from './models';
+import { READ_SKILL_FILE } from './skillFiles';
+import { listForClaude, ONLY_BY_USER, type SkillSet } from './skillSet';
 
 const CHAT_INSTRUCTIONS = `You are the assistant inside SidePiper, a side panel in the user's VS Code. This is a general chat.
 You run on a server. The working folder and the system you are told about belong to that server, not to the user.
@@ -9,6 +11,10 @@ The user may not be a programmer, so explain things in plain language.`;
 
 /** The only tools Claude gets in a chat. */
 const CHAT_TOOLS = ['WebSearch'];
+
+/** What Claude also has where there are skills (D-128): Claude Code's tool that loads one, and SidePiper's that reads its files. */
+export const LOAD_SKILL = 'Skill';
+const SKILL_TOOLS = [LOAD_SKILL, `mcp__${TOOL_SERVER}__${READ_SKILL_FILE}`];
 
 /** SidePiper's own tools, which Claude gets in Code mode too. */
 const PROJECT_TOOLS = TOOL_NAMES.map((name) => ({ name, reportedAs: `mcp__${TOOL_SERVER}__${name}` }));
@@ -22,11 +28,11 @@ export function projectTool(reported: string): ToolName | undefined {
  * How the tools that Claude Code reports differ from the ones it should have. Web search may be missing, because not
  * every account has it, and Claude can answer without it. In Code mode none of SidePiper's own tools may be.
  */
-export function compareTools(mode: SessionMode, reported: readonly string[]): { missing: string[]; unexpected: string[] } {
+export function compareTools(mode: SessionMode, hasSkills: boolean, reported: readonly string[]): { missing: string[]; unexpected: string[] } {
   const project = mode === 'code' ? PROJECT_TOOLS : [];
   return {
     missing: project.filter(({ reportedAs }) => !reported.includes(reportedAs)).map(({ name }) => name),
-    unexpected: reported.filter((tool) => !CHAT_TOOLS.includes(tool) && !project.some(({ reportedAs }) => reportedAs === tool)),
+    unexpected: reported.filter((tool) => !CHAT_TOOLS.includes(tool) && !(hasSkills && SKILL_TOOLS.includes(tool)) && !project.some(({ reportedAs }) => reportedAs === tool)),
   };
 }
 
@@ -61,7 +67,7 @@ const WHO_DECIDES = {
 } as const;
 
 /** Claude Code tells Claude that its own folder on the server is the user's work, and describes the server. Both are wrong here. */
-function codeInstructions({ system }: ProjectEnvironment, isAutoMode: boolean): string {
+function codeInstructions({ env: { system }, isAutoMode, skills }: CodeStart): string {
   const { commands, refusals } = WHO_DECIDES[isAutoMode ? 'check' : 'user'];
   return `You are the assistant inside SidePiper, a side panel in the user's VS Code. This is the Code tab, about the project that is open there.
 You run on a server, but the project is on the user's own computer, which runs ${SYSTEM_NAMES[system]}. The working folder and the system you are told about belong to the server. That folder is not the project.
@@ -75,7 +81,17 @@ If a program such as node, npm or python isn't installed, don't try to install i
 ${refusals}
 If the project has a CLAUDE.md file at the top, read it first: it says how the project wants to be worked on.
 Files that usually hold passwords or keys are off limits. Don't try to get around that.
-The user may not be a programmer, so explain things in plain language.`;
+The user may not be a programmer, so explain things in plain language.${skills ? skillInstructions(skills) : ''}`;
+}
+
+/** Claude Code doesn't tell Claude which skills there are when it starts like this, and skills are written for a terminal. */
+function skillInstructions(skills: SkillSet): string {
+  return `
+
+A skill is a set of instructions for one kind of work. If the user asks for something that one of these is for, load it first with the ${LOAD_SKILL} tool, then follow it:
+${listForClaude(skills)}
+The user can also start a skill, by typing "/" and its name. Skills are written for a terminal, so for what they say about files, commands and apps use the tools above. All rules above still count.
+The files of a skill are on the server, in the folder that the skill names as its own. Read them with ${READ_SKILL_FILE}. Its scripts can't run, because the project is on another computer. There are no agents or other helpers here, so do yourself what a skill wants to hand to one.`;
 }
 
 /** What Claude Code reads with "--mcp-config": SidePiper's tool server, with the token of this start of Claude. */
@@ -127,6 +143,35 @@ export const CONVERSATION_ENVIRONMENT = {
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
 };
 
+/** Claude Code would run the hooks of a plugin, and the commands in the text of a skill, on this server. */
+function skillSettings({ switchedOff }: SkillSet): object {
+  return {
+    disableAllHooks: true,
+    disableSkillShellExecution: true,
+    skillOverrides: { ...Object.fromEntries(switchedOff.map((name) => [name, 'off'])), [ONLY_BY_USER]: 'user-invocable-only' },
+  };
+}
+
+function pluginArguments(plugins: readonly string[]): string[] {
+  return plugins.flatMap((folder) => ['--plugin-dir', folder]);
+}
+
+/** How to start Claude only to ask which skills it has with these plugins. */
+export function skillListArguments(plugins: readonly string[]): string[] {
+  return [
+    ...WITHOUT_SETTINGS,
+    '-p',
+    ...['--input-format', 'stream-json'],
+    ...['--output-format', 'stream-json'],
+    '--verbose',
+    ...['--tools', LOAD_SKILL],
+    '--strict-mcp-config',
+    ...['--settings', JSON.stringify({ ...NO_FILES, disableAllHooks: true, disableSkillShellExecution: true })],
+    '--no-session-persistence',
+    ...pluginArguments(plugins),
+  ];
+}
+
 /** An effort in the environment of the server would win over the one the user chose. */
 export function effortEnvironment({ effort }: Choice): NodeJS.ProcessEnv {
   return effort === DEFAULT_EFFORT ? {} : { CLAUDE_CODE_EFFORT_LEVEL: undefined };
@@ -137,17 +182,30 @@ export interface ConversationStart extends Choice {
   /** Whether Claude Code has a conversation with this ID. Saying it wrong either way makes it refuse to start. */
   readonly isKnown: boolean;
   /** Only in Code mode: the file that names the tool server, and what Claude is told about the user's computer. */
-  readonly code?: { readonly configFile: string; readonly env: ProjectEnvironment; /** Claude Code's own check decides, instead of the user. */ readonly isAutoMode: boolean };
+  readonly code?: CodeStart;
+}
+
+export interface CodeStart {
+  readonly configFile: string;
+  readonly env: ProjectEnvironment;
+  /** Claude Code's own check decides, instead of the user. */
+  readonly isAutoMode: boolean;
+  /** Undefined if this Claude Code can't say which it has. */
+  readonly skills: SkillSet | undefined;
 }
 
 /** Claude Code's check doesn't look at a tool that a rule allows. In Auto mode that is right only for those that change nothing. */
-function allowedBeforehand(isAutoMode: boolean): string[] {
-  if (!isAutoMode) return [`mcp__${TOOL_SERVER}`];
-  return PROJECT_TOOLS.filter(({ name }) => TOOLS[name].onlyReads).map(({ reportedAs }) => reportedAs);
+function allowedBeforehand({ isAutoMode, skills }: CodeStart): string[] {
+  const ofSkills = (skills?.offered ?? []).filter(({ name }) => name !== ONLY_BY_USER).map(({ command }) => `${LOAD_SKILL}(${command})`);
+  if (!isAutoMode) return [`mcp__${TOOL_SERVER}`, ...ofSkills];
+  const reading = PROJECT_TOOLS.filter(({ name }) => TOOLS[name].onlyReads).map(({ reportedAs }) => reportedAs);
+  return [...reading, ...(skills ? SKILL_TOOLS.slice(1) : []), ...ofSkills];
 }
 
 /** How to start Claude for one conversation. It stays open, takes one message per line, and reports what it does as JSON. */
 export function conversationArguments({ id, model, effort, isKnown, code }: ConversationStart): string[] {
+  const skills = code?.skills;
+  const settings = { ...NO_FILES, ...(code?.isAutoMode && AUTO_MODE), ...(skills && skillSettings(skills)) };
   return [
     ...WITHOUT_SETTINGS,
     '-p',
@@ -156,19 +214,20 @@ export function conversationArguments({ id, model, effort, isKnown, code }: Conv
     '--verbose',
     '--include-partial-messages',
     // Only Claude Code's own tools. Those of the tool server come from the file below.
-    ...['--tools', CHAT_TOOLS.join(',')],
+    ...['--tools', [...CHAT_TOOLS, ...(skills ? [LOAD_SKILL] : [])].join(',')],
     // Asking first is not possible here, so without this every search would be refused. Tools of the user's computer ask
     // there, next to what they do.
-    ...['--allowedTools', [...CHAT_TOOLS, ...(code ? allowedBeforehand(code.isAutoMode) : [])].join(',')],
+    ...['--allowedTools', [...CHAT_TOOLS, ...(code ? allowedBeforehand(code) : [])].join(',')],
     ...(code?.isAutoMode ? ['--permission-mode', 'auto'] : []),
     '--strict-mcp-config',
     ...(code ? ['--mcp-config', code.configFile] : []),
-    ...['--settings', JSON.stringify(code?.isAutoMode ? { ...NO_FILES, ...AUTO_MODE } : NO_FILES)],
-    // The second lock on commands. Alone it isn't enough: Claude would never see a message that looks like one.
-    '--disable-slash-commands',
+    ...['--settings', JSON.stringify(settings)],
+    // The second lock on commands. Alone it isn't enough: Claude would never see a message that looks like one. It would
+    // take the skills away too.
+    ...(skills ? pluginArguments(skills.plugins) : ['--disable-slash-commands']),
     ...['--model', model],
     ...(effort === DEFAULT_EFFORT ? [] : ['--effort', effort]),
-    ...['--append-system-prompt', code ? codeInstructions(code.env, code.isAutoMode) : CHAT_INSTRUCTIONS],
+    ...['--append-system-prompt', code ? codeInstructions(code) : CHAT_INSTRUCTIONS],
     ...[isKnown ? '--resume' : '--session-id', id],
   ];
 }

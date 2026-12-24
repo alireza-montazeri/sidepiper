@@ -85,14 +85,15 @@ export class ClaudeProcess {
   /**
    * Claude Code runs a message that begins with "/" as a command, such as "/clear", which makes Claude forget everything.
    * The empty line in front turns it into text. With a file attached it was seen to look at other parts too, so no part
-   * starts with "/": each file comes after a line with its name.
+   * starts with "/": each file comes after a line with its name. The one exception is a skill that the user chose and the
+   * server offers (D-128).
    */
-  send({ text, files }: Message, lostText: string): void {
+  send({ text, files, command }: Message, lostText: string): void {
     const content: object[] = [];
     if (lostText !== '') content.push({ type: 'text', text: aboutLostText(lostText) });
     for (const file of files) content.push(...partsOf(file));
     // Anthropic refuses a text that is only spaces.
-    if (text.trim() !== '' || files.length === 0) content.push({ type: 'text', text: `\n${text}` });
+    if (text.trim() !== '' || files.length === 0) content.push({ type: 'text', text: command ?? `\n${text}` });
     this.#write({ type: 'user', message: { role: 'user', content } });
   }
 

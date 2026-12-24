@@ -53,10 +53,20 @@ async function main([folder = '.', ...given]: string[]): Promise<void> {
     case 'auth status':
       answerSignIn(scenario, leavesSettingsOut);
       break;
+    case 'plugin list --json':
+      if (scenario.knowsNoSkillList === true) process.exitCode = 1;
+      else console.log(JSON.stringify(listPlugins(scenario, leavesSettingsOut), null, 2));
+      break;
     default:
       console.error(`The fake Claude doesn't know this question: ${question}`);
       process.exitCode = 2;
   }
+}
+
+/** Which ones are switched on is a setting of the owner's. Those that come with Claude Code have no folder. */
+function listPlugins({ plugins = [] }: Scenario, leavesSettingsOut: boolean): object[] {
+  const installed = plugins.map(({ folder: installPath, enabled }, index) => ({ id: `plugin-${String(index)}@fake-market`, version: '1.0.0', scope: 'user', enabled: enabled && !leavesSettingsOut, installPath }));
+  return [...installed, { id: 'cc-plugin-agents-md@builtin', version: 'unknown', scope: 'user', enabled: true, displayName: 'AGENTS.md' }];
 }
 
 function answerSignIn({ signIn, apiKeyInUserSettings = false, fault, loginExpiresAt }: Scenario, leavesSettingsOut: boolean): void {

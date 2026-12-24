@@ -13,6 +13,7 @@ import {
   PictureTypeSchema,
   SessionModeSchema,
   SignInEndsSchema,
+  SkillSchema,
 } from '@sidepiper/protocol';
 import * as z from 'zod';
 
@@ -311,6 +312,8 @@ export const PanelStateSchema = z.object({
     /** The server knows Auto mode. */
     offersAutoMode: z.boolean(),
   }),
+  /** What a message in Code and Agents can start with "/". Empty with a server that offers none. */
+  skills: z.array(SkillSchema),
   /** Changes each time the user asks VS Code to show a question that waits. The panel then opens the Code tab, once. */
   reveal: z.string().nullable(),
 });

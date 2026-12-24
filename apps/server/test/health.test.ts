@@ -29,6 +29,7 @@ test('health names the server, its versions, the models, the efforts and the sta
     otherModels: ['fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5', 'claude-sonnet-5', 'claude-opus-4-8'],
     efforts: ['default', 'low', 'medium', 'high', 'xhigh', 'max'],
     autoMode: true,
+    skills: expect.arrayContaining([{ name: 'simplify', description: 'Clean up the changed code without changing behavior', hint: '[<target>]' }]) as unknown,
     claude: { state: 'signedIn', version: '2.1.351', billing: 'subscription' },
   });
 });
@@ -97,7 +98,8 @@ test('requests close together start one check between them, and a new sign-in sh
   await Promise.all([health(server), health(server), health(server)]);
   expect((await health(server)).claude).toMatchObject({ state: 'signedOut' });
   const questions = (await claude.calls()).map(({ args }) => args.at(-1));
-  expect(questions.sort()).toEqual(['--version', 'status']);
+  // The last two are about its skills.
+  expect(questions.sort()).toEqual(['--version', 'status', '--json', '--no-session-persistence'].sort());
 
   await claude.imitate({ signIn: 'subscription' });
   await vi.advanceTimersByTimeAsync(10_000);
@@ -110,7 +112,7 @@ test('a Claude that never answers holds health up for 10 seconds at most, and is
   const server = await startTestServer({ claude: claude.program });
 
   const answer = health(server);
-  await until(async () => (await claude.calls()).length === 2);
+  await until(async () => (await claude.calls()).length === 3);
   await vi.advanceTimersByTimeAsync(10_000);
 
   expect((await answer).claude).toEqual({ state: 'unknown', version: null });
@@ -122,7 +124,7 @@ test('stopping the server also ends a Claude that has not answered yet', async (
   const claude = await createFakeClaude(await temporaryFolder(), { signIn: 'subscription', fault: 'hangs' });
   const server = await startTestServer({ claude: claude.program });
   const cutOff = expect(health(server)).rejects.toThrow();
-  await until(async () => (await claude.calls()).length === 2);
+  await until(async () => (await claude.calls()).length === 3);
 
   await server.close();
 

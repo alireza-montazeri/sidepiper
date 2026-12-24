@@ -292,7 +292,7 @@ export class Connection {
       const login = this.#login;
       if (!login) return connectionLost(server);
       limit.restart(ANSWER_LIMIT_MS);
-      const { models, otherModels, efforts, autoMode, claude, version } = await checkHealth(login, signal);
+      const { models, otherModels, efforts, autoMode, skills, claude, version } = await checkHealth(login, signal);
 
       tooSlow = noLiveEvents(server);
       limit.restart(ANSWER_LIMIT_MS);
@@ -303,7 +303,7 @@ export class Connection {
         for (const event of reader.read(text)) {
           if (!isConnected) {
             isConnected = true;
-            this.#offer = { models, otherModels, efforts, autoMode };
+            this.#offer = { models, otherModels, efforts, autoMode, skills };
             this.#serverVersion = version;
             this.#connected = { login };
             limit.restart(SILENCE_LIMIT_MS);

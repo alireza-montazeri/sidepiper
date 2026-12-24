@@ -83,6 +83,11 @@ function wordsFor(tool: string, target: string, outcome: StepOutcome | undefined
       return { doing: 'stopping an app', did: 'stopped an app', tried: 'stop an app' };
     case 'check_url':
       return { doing: `checking ${target}`, did: `checked ${target}`, tried: `check ${target}` };
+    case 'use_skill':
+      return { doing: `using the skill ${target}`, did: `used the skill ${target}`, tried: `use the skill ${target}` };
+    // On the server, unlike all the others.
+    case 'read_skill_file':
+      return { doing: `reading ${target}, a file of a skill`, did: `read ${target}, a file of a skill`, tried: `read ${target} as a file of a skill` };
     default:
       return { doing: `using ${tool}`, did: `used ${tool}`, tried: `use ${tool}` };
   }

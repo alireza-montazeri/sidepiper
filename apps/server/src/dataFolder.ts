@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { reasonOf } from './sessions/sessionFile';
 
 /** What SidePiper keeps in its data folder. A folder that holds more may be the owner's home, which isn't SidePiper's to change. */
-const OWN_ENTRIES = new Set(['access-key', 'access-key.new', 'sessions']);
+const OWN_ENTRIES = new Set(['access-key', 'access-key.new', 'sessions', 'skills']);
 
 /**
  * Closes the data folder to other users if they could open it, as when it was made by hand. Its files are closed to

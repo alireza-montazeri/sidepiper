@@ -319,6 +319,20 @@ test('with four conversations working, also in other windows, the box says that 
   expect(mine.listed, 'no empty conversation left behind').toHaveLength(1);
 }, 20_000);
 
+test('a task can start with one of the skills on the server, and Claude Code gets it as its own command', async () => {
+  const { server, claude } = await startChat({ reply: [{ write: 'Done' }] });
+  const { user } = await openAgentsTab(server);
+  await user.keyboard('/');
+  await until(() => screen.queryByRole('option', { name: /^\/simplify / }) !== null);
+
+  await user.keyboard('sim{Tab}the footer{Enter}');
+
+  await until(() => cards().length === 1);
+  expect(cards()[0]?.title).toBe('/simplify the footer');
+  await until(() => cards()[0]?.state === 'Completed');
+  expect((await claude.asked()).at(-1)?.known).toContain('user: [skill simplify] the footer');
+}, 20_000);
+
 test('without a folder that Claude can work on there is no box, and a message that comes anyway starts nothing', async () => {
   const server = await startScriptedServer();
   const running = await openSidePiper(server, { folder: { status: 'noFolder' } });

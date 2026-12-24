@@ -73,7 +73,7 @@ export class ServerProgram {
   }
 
   #spawn(args: string[]): { child: ChildProcess; ending: Promise<Ending> } {
-    const child = spawn(process.execPath, [this.#file, ...args], { windowsHide: true });
+    const child = spawn(process.execPath, [this.#file, ...args], { windowsHide: true, env: { ...process.env, CLAUDE_CONFIG_DIR: join(this.#folder, 'no-claude-settings') } });
     onTestFinished(() => {
       child.kill('SIGKILL');
     });

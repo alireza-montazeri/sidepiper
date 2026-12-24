@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { loadAccessKey } from './accessKey';
 import { ClaudeStatusCheck } from './claude/claudeStatus';
+import { SkillList } from './claude/skillList';
 import { closeDataFolder } from './dataFolder';
 import { EventStreams } from './events/eventStreams';
 import { answerRequest } from './http/answerRequest';
@@ -29,9 +30,10 @@ function onThisMachine(url: string): string {
   return url.replace('//0.0.0.0:', '//127.0.0.1:').replace('//[::]:', '//[::1]:');
 }
 
-export async function startServer({ host, port, socket, dataDir, claude, ...options }: ServerOptions): Promise<RunningServer> {
+export async function startServer({ host, port, socket, dataDir, claude, skillsFolder, ...options }: ServerOptions): Promise<RunningServer> {
   const limits = { ...SERVER_LIMITS, ...options.limits };
   const claudeStatus = new ClaudeStatusCheck(claude, dataDir);
+  const skillList = new SkillList({ program: claude, dataDir, skillsFolder });
   const events = new EventStreams(limits);
   const accessKey = loadAccessKey(dataDir);
   closeDataFolder(dataDir);
@@ -46,7 +48,7 @@ export async function startServer({ host, port, socket, dataDir, claude, ...opti
     idleClaudes: limits.idleClaudes,
     maxSteps: limits.steps,
   });
-  const routes = [healthRoute(claudeStatus), eventsRoute(events, sessions), ...sessionRoutes(sessions, limits, [dataDir, homedir()]), toolResultsRoute(sessions), ...mcpRoutes(sessions, VERSION)];
+  const routes = [healthRoute(claudeStatus, skillList), eventsRoute(events, sessions), ...sessionRoutes(sessions, skillList, limits, [dataDir, homedir()]), toolResultsRoute(sessions), ...mcpRoutes(sessions, VERSION)];
   const http = createServer(serverOptions(limits), (request, response) => void answerRequest({ accessKey, routes, isOverLimit, held }, request, response));
   const isOverLimit = limitConnections(http, limits);
   const held = new HeldBytes(limits);
@@ -58,6 +60,7 @@ export async function startServer({ host, port, socket, dataDir, claude, ...opti
     events,
     async close() {
       claudeStatus.stop();
+      skillList.stop();
       events.stop();
       const closed = new Promise((resolve) => http.close(resolve));
       http.closeAllConnections();
