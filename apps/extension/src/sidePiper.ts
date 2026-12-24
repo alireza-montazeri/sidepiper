@@ -443,7 +443,9 @@ export class SidePiper {
         'Claude then changes and deletes files and runs commands on this computer without asking you. ' +
         "Claude's own safety check looks at each step first and stops what looks risky, but it can miss something. " +
         "A command can do anything that you can do on this computer, and Undo doesn't cover it.\n\n" +
-        'It counts from your next message, for this conversation only, until you choose something else or close VS Code.',
+        (mode === 'agents'
+          ? 'It counts for the next task only, until you open it and choose something else, or close VS Code.'
+          : 'It counts from your next message, for this conversation only, until you choose something else or close VS Code.'),
       action: 'Turn on Auto mode',
     });
     if (isSure) box.useAutoMode(key, true);

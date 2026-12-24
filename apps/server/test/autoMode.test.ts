@@ -57,7 +57,7 @@ test('a call that is offered again after a reconnect still says that it was chec
 });
 
 test('what the check stops never leaves the server, and shows as a step', async () => {
-  const { client, claude } = await startChat({ checkStops: 'format', reply: [{ calls: [run('format c:').call, run('npm test').call] }, { write: 'One was stopped.' }] });
+  const { client, claude } = await startChat({ checkStops: 'albatross', reply: [{ calls: [run('echo albatross').call, run('npm test').call] }, { write: 'One was stopped.' }] });
   const id = await client.start(CODE);
 
   await client.say(id, 'Go on', { autoMode: true });
@@ -67,7 +67,7 @@ test('what the check stops never leaves the server, and shows as a step', async 
 
   expect(client.toolCalls.map(({ args }) => args)).toEqual([{ command: 'npm test' }]);
   expect((await client.load(id)).history.slice(1)).toEqual([
-    { kind: 'step', tool: 'run_command', target: 'format c:', status: 'failed', blocked: true },
+    { kind: 'step', tool: 'run_command', target: 'echo albatross', status: 'failed', blocked: true },
     { kind: 'step', tool: 'run_command', target: 'npm test', status: 'done' },
     { kind: 'assistant', text: 'One was stopped.' },
   ]);

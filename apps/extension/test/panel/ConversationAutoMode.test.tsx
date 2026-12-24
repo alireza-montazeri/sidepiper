@@ -203,11 +203,11 @@ test('a server from before does not offer Auto mode, and its word that a call wa
 
 test('what the check stopped shows as a step of its own', async () => {
   const server = await startScriptedServer({ autoMode: true });
-  const step = { kind: 'step', tool: 'run_command', target: 'format c:', status: 'failed', blocked: true } as const;
+  const step = { kind: 'step', tool: 'run_command', target: 'echo albatross', status: 'failed', blocked: true } as const;
   const conversation = server.conversation([{ kind: 'user', text: 'Hello' }, step], { mode: 'code' });
   await openSidePiper(server, { folder: { status: 'ready', path: await temporaryFolder() }, rememberedCode: conversation.id });
   render(<Conversation mode="code" />);
   await server.answerLoad(conversation);
 
-  await until(() => screen.queryByText("Claude's safety check didn't allow running format c:") !== null);
+  await until(() => screen.queryByText("Claude's safety check didn't allow running echo albatross") !== null);
 });
