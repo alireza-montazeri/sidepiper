@@ -21,11 +21,11 @@ export function loadAccessKey(dataDir: string): string {
   }
 
   const key = AccessKeySchema.safeParse(contents.trim());
-  // Never replaced without asking: a new key would cut off every computer, with no sign of why.
+  // Never replaced without asking: a new key would cut off whoever entered the old one, with no sign of why.
   if (!key.success) {
     throw new StartupError(
       `The access key in ${file} is damaged, so SidePiper didn't start. Restore that file from a backup. Or delete it, or use --new-key, to get a new key. ` +
-        'With a new key, every computer has to enter it again.',
+        'VS Code reads a new key through SSH, or asks for it.',
     );
   }
   return key.data;

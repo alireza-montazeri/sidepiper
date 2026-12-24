@@ -6,7 +6,7 @@ import { tasksOf } from './agents/tasks';
 import { ChatControl, type ConversationKind, type ConversationMemory } from './chat/chatControl';
 import type { Kept, SavedDrafts } from './chat/drafts';
 import { ChangesControl, type ChangesControlOptions } from './changesControl';
-import { ConnectionControl, type ServerStore } from './connectionControl';
+import { ConnectionControl, type ConnectionControlOptions, type ServerStore } from './connectionControl';
 import type { App } from './commands/app';
 import { PanelMessageSchema, type AgentsView, type Box, type AppView, type Changes, type ExtensionMessage, type PanelState } from './panel/messages';
 import type { Changes as ProjectChanges } from './workspace/changes';
@@ -34,6 +34,8 @@ export interface SidePiperOptions {
   readonly changes: ProjectChanges;
   readonly handledCalls: ToolCallControlOptions['handledCalls'];
   readonly servers: ServerStore;
+  /** The ssh program of the system if left out. */
+  readonly ssh?: ConnectionControlOptions['ssh'];
   /** The billing notice put away last. */
   readonly billingSeen: Kept<unknown>;
   /** For the Agents tab, the conversation is the one made for a first message that the server hasn't accepted yet. */
@@ -119,6 +121,7 @@ export class SidePiper {
       project: options.project.id,
       store: options.servers,
       billingSeen: options.billingSeen,
+      ssh: options.ssh,
       onChange: () => {
         const { serverAddress, isConnected, models } = this.#control;
         for (const { control } of this.#allTabs) control.useServer(serverAddress, isConnected, models);

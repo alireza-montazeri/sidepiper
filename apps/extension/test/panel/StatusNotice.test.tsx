@@ -13,15 +13,15 @@ import { startScriptedServer } from './support/scriptedServer';
 
 afterEach(cleanup);
 
-const ADDRESS: ServerAddress = { url: 'http://192.168.1.20:8765', name: '192.168.1.20:8765', warnUnencrypted: true };
-const SERVER = { name: ADDRESS.name, warnUnencrypted: true };
+const ADDRESS: ServerAddress = { address: 'alex@203.0.113.10', name: 'alex@203.0.113.10', ssh: { destination: 'alex@203.0.113.10', port: null } };
+const SERVER = { name: ADDRESS.name };
 
 type ClaudeView = Extract<ConnectionView, { status: 'connected' }>['claude'];
 
 /** Signed in to a Claude plan, with nothing to warn of. */
 const SIGNED_IN = { state: 'signedIn', billing: 'subscription', signInEnds: null, isBillingSeen: false } as const satisfies ClaudeView;
 
-const connected = (claude: ClaudeView, isKeySaved = true): ConnectionView => ({ status: 'connected', server: SERVER, isKeySaved, claude });
+const connected = (claude: ClaudeView, isSaved = true): ConnectionView => ({ status: 'connected', server: SERVER, isSaved, claude });
 
 const WHO = /^(You can fix this yourself|Only whoever set up the server can fix this|Nobody has to do anything\. It passes by itself)\.$/;
 
@@ -33,7 +33,7 @@ function noticeLines(): string[] {
 
 /** Each problem the extension can name, as SidePiper would make it. */
 const everyProblem = Object.entries(problems).flatMap(([name, make]) =>
-  typeof make === 'function' && name !== 'ProblemError' ? [[name, (make as (address: ServerAddress & URL) => problems.Problem)(Object.assign(new URL(ADDRESS.url), ADDRESS))] as const] : [],
+  typeof make === 'function' && name !== 'ProblemError' ? [[name, (make as (address: ServerAddress) => problems.Problem)(ADDRESS)] as const] : [],
 );
 
 test.each(everyProblem)('the connection problem %s says what happened, who acts and what to do next', (_name, problem) => {
@@ -51,7 +51,7 @@ test.each<[string, ClaudeView, RegExp, RegExp]>([
   ['not signed in', { state: 'signedOut' }, /isn't signed in on the server/, /Only whoever set up the server/],
   ['unknown', { state: 'unknown' }, /couldn't check Claude Code on the server/, /Only whoever set up the server/],
 ])('Claude Code that is %s on the server says so, who acts and what to do next', (_case, claude, summary, who) => {
-  render(<StatusNotice connection={{ status: 'connected', server: SERVER, isKeySaved: true, claude }} />);
+  render(<StatusNotice connection={{ status: 'connected', server: SERVER, isSaved: true, claude }} />);
 
   const [shown, whoActs, next] = noticeLines();
   expect(shown).toMatch(summary);
@@ -65,8 +65,8 @@ test.each<[string, ClaudeView, RegExp, RegExp]>([
 const noticeButtons = () => within(screen.getByRole('status', { name: 'Notice' })).queryAllByRole('button').map(({ textContent }) => textContent);
 
 test.each<[string, ConnectionView, string[]]>([
-  ['the connection stopped', { status: 'stopped', server: SERVER, problem: problems.serverOff(ADDRESS) }, ['Try again', 'Change server', 'Copy details for support']],
-  ['SidePiper reconnecting', { status: 'reconnecting', server: SERVER, problem: problems.serverOff(ADDRESS) }, ['Change server', 'Copy details for support']],
+  ['the connection stopped', { status: 'stopped', server: SERVER, problem: problems.noAnswer(ADDRESS) }, ['Try again', 'Change server', 'Copy details for support']],
+  ['SidePiper reconnecting', { status: 'reconnecting', server: SERVER, problem: problems.noAnswer(ADDRESS) }, ['Change server', 'Copy details for support']],
   ['Claude not signed in', connected({ state: 'signedOut' }), ['Check again', 'Copy details for support']],
 ])('with %s, the keyboard reaches what can solve it first, and Copy details last', (_case, connection, buttons) => {
   render(<StatusNotice connection={connection} />);
@@ -76,16 +76,16 @@ test.each<[string, ConnectionView, string[]]>([
 
 test('only the most important problem shows: the connection, then Claude, then the key that VS Code could not save', () => {
   const signedOut = { state: 'signedOut' } as const;
-  const { rerender } = render(<StatusNotice connection={{ status: 'reconnecting', server: SERVER, problem: problems.serverOff(ADDRESS) }} />);
-  expect(noticeLines()[0]).toMatch(/is off or can't be reached/);
+  const { rerender } = render(<StatusNotice connection={{ status: 'reconnecting', server: SERVER, problem: problems.noAnswer(ADDRESS) }} />);
+  expect(noticeLines()[0]).toMatch(/didn't answer/);
 
-  rerender(<StatusNotice connection={{ status: 'connected', server: SERVER, isKeySaved: false, claude: signedOut }} />);
+  rerender(<StatusNotice connection={{ status: 'connected', server: SERVER, isSaved: false, claude: signedOut }} />);
   expect(noticeLines()[0]).toMatch(/isn't signed in/);
 
-  rerender(<StatusNotice connection={{ status: 'connected', server: SERVER, isKeySaved: false, claude: SIGNED_IN }} />);
-  expect(noticeLines()[0]).toMatch(/couldn't save your access key/);
+  rerender(<StatusNotice connection={{ status: 'connected', server: SERVER, isSaved: false, claude: SIGNED_IN }} />);
+  expect(noticeLines()[0]).toMatch(/couldn't save your server/);
 
-  rerender(<StatusNotice connection={{ status: 'connected', server: SERVER, isKeySaved: true, claude: SIGNED_IN }} />);
+  rerender(<StatusNotice connection={{ status: 'connected', server: SERVER, isSaved: true, claude: SIGNED_IN }} />);
   expect(noticeLines()).toEqual([]);
 });
 
@@ -218,5 +218,5 @@ test('the most important notice shows first: Claude not ready, then the end of t
   expect(noticeLines()[0]).toMatch(/uses an API key/);
 
   rerender(<StatusNotice connection={connected({ ...SIGNED_IN, billing: 'apiKey', isBillingSeen: true }, false)} />);
-  expect(noticeLines()[0]).toMatch(/couldn't save your access key/);
+  expect(noticeLines()[0]).toMatch(/couldn't save your server/);
 });

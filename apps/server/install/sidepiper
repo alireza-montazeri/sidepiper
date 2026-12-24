@@ -11,7 +11,7 @@ HELP='Usage: sidepiper <command>
   status             Shows whether SidePiper runs, and whether Claude Code is signed in
   log                Shows the last messages of SidePiper
   key                Shows the access key. Keep it secret
-  key --new          Replaces the access key. Every computer then has to enter the new one
+  key --new          Replaces the access key. VS Code gets the new one through SSH
   restart            Stops SidePiper and starts it again
   update <package>   Installs another version, and goes back by itself if that does not run
   rollback           Goes back to the version that ran before the last update
@@ -71,7 +71,8 @@ restart() {
 
 change_key() {
   local key
-  say 'Every computer that uses SidePiper will have to enter the new key. Replies that are being written now will stop.'
+  say 'VS Code gets the new key by itself through SSH. Without SSH, on the same computer, you will have to enter it.'
+  say 'Replies that are being written now will stop.'
   confirm 'Replace the access key?' || fail 'Nothing was changed.'
   key=$(server_program --new-key)
   restart

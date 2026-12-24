@@ -32,7 +32,7 @@ async function start(options: ServerOptions): Promise<void> {
   console.log(`SidePiper server ${VERSION} is listening on ${server.url}`);
   console.log('To see the access key, run the same command with --show-key.');
   if (!server.thisMachineOnly) {
-    console.warn('Warning: other machines can reach this address, and the connection is not encrypted. Put HTTPS in front of it.');
+    console.warn('Warning: other machines can reach this address, and the connection is not encrypted. Leave out --host, and connect with SSH.');
   }
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     // Once, so that asking a second time ends a server that is stuck.

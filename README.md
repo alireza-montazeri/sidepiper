@@ -2,7 +2,7 @@
 
 A VS Code side panel for chatting with Claude and letting it work on your project, through your own server. Unofficial: not made or endorsed by Anthropic.
 
-**In progress.** So far the side panel connects to your server with an address and access key, remembers them, and reconnects by itself. In the Chat tab you can talk with Claude: replies appear as they are written, drawn as Markdown, and you can stop one or start a new conversation. Earlier conversations of the folder can be opened again or deleted, and the model is chosen for each message. You can attach pictures and text files with the Attach button, by pasting, or by dropping them while holding Shift. The last conversation opens again when VS Code starts.
+**In progress.** So far the side panel connects to your server with SSH, remembers its address, and reconnects by itself. In the Chat tab you can talk with Claude: replies appear as they are written, drawn as Markdown, and you can stop one or start a new conversation. Earlier conversations of the folder can be opened again or deleted, and the model is chosen for each message. You can attach pictures and text files with the Attach button, by pasting, or by dropping them while holding Shift. The last conversation opens again when VS Code starts.
 
 In the Code tab, Claude can also work on the folder open in VS Code: list its files, read them, search them, and create, change and delete them. You see a line for each step. Changes apply at once, and a list shows every file Claude changed, with VS Code's before-and-after view, Keep all and Undo all. SidePiper asks before Claude deletes a file or changes one that can make something run, and in VS Code's settings you can choose to be asked before every change. Files that usually hold passwords or keys are off limits. Claude can also run commands and start apps, such as a web server, in that folder. Each one asks first and shows exactly what will run. An app keeps running, with its address and an Open button, until you stop it, delete its conversation or close VS Code. Undo doesn't cover what a command did. The folder has to be on your computer, and VS Code has to trust it.
 
@@ -27,9 +27,9 @@ You need Node.js 24 and VS Code 1.106 or newer.
 `npm run package` leaves two files:
 
 - **Extension:** `apps/extension/sidepiper-<version>.vsix`. In VS Code, open Extensions, then the `...` menu, then **Install from VSIX**.
-- **Server:** `apps/server/sidepiper-server-<version>.tar.gz`, with an installer for Linux. The [owner's guide](apps/server/install/GUIDE.md) goes from a fresh server to an address for VS Code, step by step.
+- **Server:** `apps/server/sidepiper-server-<version>.tar.gz`, with an installer for Linux. The [owner's guide](apps/server/install/GUIDE.md) goes from a fresh server to a connection from VS Code, step by step.
 
-To try both on one computer, run `node apps/server/dist/sidepiper-server.mjs`. This one file needs no others. `--show-key` prints the access key, and `--help` lists the options. Then open SidePiper in VS Code's activity bar, on the left, and enter `localhost:8765` and the access key. Chat, Code and Agents are on the right, as a tab named SidePiper beside other chats. If you don't see it, press **Open chat** on the left.
+To try both on one computer, run `node apps/server/dist/sidepiper-server.mjs`. This one file needs no others. `--show-key` prints the access key, and `--help` lists the options. Then open SidePiper in VS Code's activity bar, on the left, and enter `localhost:8765` and the access key. A server elsewhere needs neither: enter the same as after `ssh`, such as `alex@203.0.113.10`. Chat, Code and Agents are on the right, as a tab named SidePiper beside other chats. If you don't see it, press **Open chat** on the left.
 
 ## Documents
 

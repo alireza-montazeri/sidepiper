@@ -78,7 +78,7 @@ test('each failure keeps the text and says what to do next, and every try after 
 
   await start('Add a footer');
   (await server.next('POST', '/v1/sessions')).answer(503, {});
-  await until(() => problem().includes("is off or can't be reached."));
+  await until(() => problem().includes("it isn't SidePiper."));
   expect(messageBox().value).toBe('Add a footer');
 
   await user.keyboard('{Enter}');

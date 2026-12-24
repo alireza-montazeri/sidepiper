@@ -6,13 +6,17 @@ import { ask } from './ask';
 import { checkClaude, checkHealth } from './checkHealth';
 import { EventReader } from './eventReader';
 import { explainFailure } from './explainFailure';
-import { readLogin, type Login } from './login';
-import { noAnswer, noLiveEvents, ProblemError, serverFault, type Problem } from './problems';
+import { readEntered, type Entered, type Login } from './login';
+import { connectionLost, noAnswer, noLiveEvents, ProblemError, serverFault, sshFailed, type Problem } from './problems';
 import type { ServerAddress } from './serverAddress';
+import { openTunnel, systemSsh, USUAL_SERVER_PORT, type SshProgram, type Tunnel } from './sshTunnel';
 import { TimeLimit } from './timeLimit';
 
 /** The server may take 10 seconds to ask Claude about its sign-in before it answers. */
 const ANSWER_LIMIT_MS = 15_000;
+
+/** To sign in with SSH, perhaps by way of another server, and to do it again if SidePiper has a port of its own there. */
+const SSH_LIMIT_MS = 30_000;
 
 /**
  * The server gives a whole request five minutes to arrive, as Node.js does by default, so the largest takes that long at
@@ -65,8 +69,8 @@ export class UnansweredError extends ProblemError {}
 export interface ConnectionOptions {
   /** As the user typed it. */
   readonly address: string;
-  /** As the user typed it. */
-  readonly key: string;
+  /** As the user typed it. Null for a server behind SSH, which gives its key itself. */
+  readonly key: string | null;
   readonly project: string;
   /** Whether to go on when the first attempt fails. Someone who just typed the address wants to know at once. */
   readonly keepTrying: boolean;
@@ -74,6 +78,8 @@ export interface ConnectionOptions {
   readonly onEvent: (event: ServerEvent) => void;
   /** After every check of Claude, also when nothing changed. */
   readonly onClaude?: (claude: ClaudeState) => void;
+  /** The one of the system if left out. */
+  readonly ssh?: SshProgram | undefined;
 }
 
 /** A reply failed in a way that the server's last answer about Claude may not show yet. */
@@ -90,7 +96,10 @@ interface Connected {
 /** The one place that talks to the server. It holds the event stream open, and reconnects by itself. */
 export class Connection {
   readonly #options: ConnectionOptions;
-  readonly #login: Login | Problem;
+  readonly #entered: Entered | Problem;
+  /** Where requests go. With SSH, only while that is connected. */
+  #login: Login | null = null;
+  #serverPort = USUAL_SERVER_PORT;
   readonly #closing = new AbortController();
   #retry: NodeJS.Timeout | undefined;
   #models: readonly string[] = [];
@@ -116,12 +125,13 @@ export class Connection {
       onEvent: unlessClosed(options.onEvent),
       onClaude: unlessClosed(options.onClaude ?? (() => undefined)),
     };
-    this.#login = readLogin(options.address, options.key);
+    this.#entered = readEntered(options.address, options.key);
+    if ('server' in this.#entered) this.#login = this.#entered.login;
   }
 
   /** Null if what the user typed can't be used. */
   get server(): ServerAddress | null {
-    return 'server' in this.#login ? this.#login.server : null;
+    return 'server' in this.#entered ? this.#entered.server : null;
   }
 
   /** Offered by the server when it was last connected, the first being its default. Empty until then. */
@@ -174,8 +184,8 @@ export class Connection {
   }
 
   open(): void {
-    if ('server' in this.#login) void this.#stayConnected(this.#login);
-    else this.#options.onState({ status: 'failed', problem: this.#login });
+    if ('server' in this.#entered) void this.#stayConnected(this.#entered.server);
+    else this.#options.onState({ status: 'failed', problem: this.#entered });
   }
 
   /** Nothing is reported after this, and every request still waiting ends. */
@@ -190,8 +200,9 @@ export class Connection {
    * UnansweredError if there was no answer, so the request may or may not have arrived.
    */
   async request<Answer>({ method, path, body, answer: schema, maxLength }: Request<Answer>): Promise<Answer> {
-    if (!('server' in this.#login)) throw new ProblemError(this.#login);
+    if (!('server' in this.#entered)) throw new ProblemError(this.#entered);
     const login = this.#login;
+    if (!login) throw new UnansweredError(connectionLost(this.#entered.server));
     const limit = new TimeLimit();
     let hasAnswer = false;
     try {
@@ -214,14 +225,16 @@ export class Connection {
       return contents.data;
     } catch (error) {
       if (error instanceof ProblemError) throw error;
-      const problem = limit.expired ? noAnswer(login.server) : explainFailure(error, login.server);
+      const { server } = login;
+      // With SSH the way to the server has just closed, which says nothing about the server or its address.
+      const problem = limit.expired ? noAnswer(server) : server.ssh ? connectionLost(server) : explainFailure(error, server);
       throw hasAnswer ? new ProblemError(problem) : new UnansweredError(problem);
     } finally {
       limit.stop();
     }
   }
 
-  async #stayConnected(login: Login): Promise<void> {
+  async #stayConnected(server: ServerAddress): Promise<void> {
     const { onState } = this.#options;
     let { keepTrying } = this.#options;
     let wait = FIRST_WAIT_MS;
@@ -229,7 +242,7 @@ export class Connection {
     onState({ status: 'connecting' });
     for (;;) {
       let connectedAt: number | undefined;
-      const problem = await this.#connect(login, () => {
+      const problem = await this.#connect(server, () => {
         connectedAt = Date.now();
         onState({ status: 'connected' });
       });
@@ -254,16 +267,33 @@ export class Connection {
   }
 
   /** Lasts as long as the connection does. Returns what went wrong, or null if it worked and was then lost. */
-  async #connect(login: Login, onConnected: () => void): Promise<Problem | null> {
+  async #connect(server: ServerAddress, onConnected: () => void): Promise<Problem | null> {
     const limit = new TimeLimit();
     const signal = AbortSignal.any([this.#closing.signal, limit.signal]);
-    let tooSlow = noAnswer(login.server);
+    let tooSlow = noAnswer(server);
     let isConnected = false;
+    let tunnel: Tunnel | null = null;
     try {
+      if (server.ssh) {
+        tunnel = await openTunnel({
+          server,
+          target: server.ssh,
+          serverPort: this.#serverPort,
+          program: this.#options.ssh ?? systemSsh(),
+          onStart: () => {
+            limit.restart(SSH_LIMIT_MS);
+          },
+          signal,
+        });
+        this.#serverPort = tunnel.serverPort;
+        this.#login = tunnel.login;
+      }
+      const login = this.#login;
+      if (!login) return connectionLost(server);
       limit.restart(ANSWER_LIMIT_MS);
       const { models, claude, version } = await checkHealth(login, signal);
 
-      tooSlow = noLiveEvents(login.server);
+      tooSlow = noLiveEvents(server);
       limit.restart(ANSWER_LIMIT_MS);
       const stream = await this.#openStream(login, signal);
       const reader = new EventReader();
@@ -283,13 +313,19 @@ export class Connection {
           if (isClaudeAway(event)) void this.checkClaude();
         }
       }
-      return isConnected ? null : noLiveEvents(login.server);
+      return isConnected ? null : noLiveEvents(server);
     } catch (error) {
       if (isConnected) return null;
       if (error instanceof ProblemError) return error.problem;
-      return limit.expired ? tooSlow : explainFailure(error, login.server);
+      if (limit.expired) return tooSlow;
+      if (tunnel) return await tunnel.explain(error);
+      return server.ssh ? sshFailed(server) : explainFailure(error, server);
     } finally {
       limit.stop();
+      if (tunnel) {
+        this.#login = null;
+        tunnel.close();
+      }
       this.#connected = null;
       clearTimeout(this.#nextClaudeCheck);
     }

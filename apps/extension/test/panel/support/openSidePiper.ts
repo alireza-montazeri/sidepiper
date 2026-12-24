@@ -5,6 +5,7 @@ import { onTestFinished } from 'vitest';
 import type { LastConversation } from '../../../src/chat/chatControl';
 import type { SavedDrafts } from '../../../src/chat/drafts';
 import type { Choice, ShownChange } from '../../../src/changesControl';
+import type { SshProgram } from '../../../src/connection/sshTunnel';
 import type { Credentials, ServerStore } from '../../../src/connectionControl';
 import { SidePiper, type KeptByTab, type Question } from '../../../src/sidePiper';
 import { Changes } from '../../../src/workspace/changes';
@@ -12,6 +13,7 @@ import { HandledCalls } from '../../../src/workspace/handledCalls';
 import type { SavedRequests } from '../../../src/workspace/openRequests';
 import type { PanelState } from '../../../src/panel/messages';
 import type { ProjectFolder } from '../../../src/workspace/toolCallControl';
+import { NO_SSH } from '../../connection/support/connectTo';
 import { temporaryFolder } from '../../workspace/support/project';
 import { fakeVsCode } from './fakeVsCode';
 
@@ -78,7 +80,7 @@ export interface RunningSidePiper {
  */
 export async function openSidePiper(
   server: { readonly url: string; readonly key: string },
-  { remembered, rememberedCode, lastModel = null, folder, asked = [], shared, isDrawn = true }: OpenOptions = {},
+  { remembered, rememberedCode, lastModel = null, folder, asked = [], shared, isDrawn = true, ssh }: OpenOptions = {},
 ) {
   const lastUsed = (id: string | undefined) => (id === undefined ? null : { server: server.url, id });
   const kept: Kept = {
@@ -92,7 +94,7 @@ export async function openSidePiper(
     storage: await temporaryFolder(),
     handledCalls: join(await temporaryFolder(), 'handled-calls.json'),
   };
-  return start(kept, folder, { shared, isDrawn });
+  return start(kept, folder, { shared, isDrawn, ssh });
 }
 
 interface OpenOptions {
@@ -107,11 +109,14 @@ interface OpenOptions {
   readonly shared?: SharedServer;
   /** False for a second window, whose panel isn't drawn: what it would show is kept in `shown` instead. */
   readonly isDrawn?: boolean;
+  /** Stands in for the ssh program. */
+  readonly ssh?: SshProgram;
 }
 
 interface WindowOptions {
   readonly shared?: SharedServer | undefined;
   readonly isDrawn: boolean;
+  readonly ssh?: SshProgram | undefined;
 }
 
 /**
@@ -161,7 +166,7 @@ export class SharedServer {
   }
 }
 
-async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder' }, { shared, isDrawn }: WindowOptions = { isDrawn: true }): Promise<RunningSidePiper> {
+async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder' }, { shared, isDrawn, ssh }: WindowOptions = { isDrawn: true }): Promise<RunningSidePiper> {
   let folder = openedWith;
   const helped: RunningSidePiper['helped'] = [];
   let isRunning = true;
@@ -174,6 +179,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
   const listeners = new Set<() => void>();
   const shown: PanelState[] = [];
   const sidePiper = new SidePiper({
+    ssh: ssh ?? NO_SSH,
     project: { id: 'project-one', name: null },
     folder: () => folder,
     hasUnsavedChanges: (file) => running.unsaved.includes(file),
@@ -299,7 +305,7 @@ async function start(kept: Kept, openedWith: ProjectFolder = { status: 'noFolder
     },
     async restart() {
       await stop();
-      return start(kept, folder, { shared, isDrawn });
+      return start(kept, folder, { shared, isDrawn, ssh });
     },
   };
   return running;

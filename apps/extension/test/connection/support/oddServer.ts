@@ -1,10 +1,8 @@
 import { once } from 'node:events';
-import { createServer, type IncomingHttpHeaders, type RequestListener, type Server } from 'node:http';
-import { createServer as createSecureServer } from 'node:https';
+import { createServer, type IncomingHttpHeaders, type RequestListener } from 'node:http';
 import type { AddressInfo, Server as NetServer } from 'node:net';
 import { PROTOCOL_VERSION, type Health } from '@sidepiper/protocol';
 import { onTestFinished } from 'vitest';
-import { SELF_SIGNED } from './certificate';
 
 export interface OddServer {
   readonly url: string;
@@ -13,18 +11,18 @@ export interface OddServer {
 }
 
 /** A server that answers whatever the test wants. It stops when the test ends. */
-export async function startOddServer(answer: RequestListener, { encrypted = false } = {}): Promise<OddServer> {
+export async function startOddServer(answer: RequestListener): Promise<OddServer> {
   const requests: OddServer['requests'] = [];
   const listener: RequestListener = (request, response) => {
     requests.push({ path: request.url, headers: request.headers });
     answer(request, response);
   };
-  const server: Server = encrypted ? createSecureServer(SELF_SIGNED, listener) : createServer(listener);
+  const server = createServer(listener);
   onTestFinished(() => {
     server.close();
     server.closeAllConnections();
   });
-  return { url: `${encrypted ? 'https' : 'http'}://${await listenOnFreePort(server)}`, requests };
+  return { url: `http://${await listenOnFreePort(server)}`, requests };
 }
 
 /** Returns the address without "http://" in front. */

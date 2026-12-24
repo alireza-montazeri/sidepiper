@@ -3,11 +3,8 @@ import { ErrorAnswerSchema } from '@sidepiper/protocol';
 import { splitFirstSentence } from '../text/sentences';
 import { visible } from '../text/visible';
 import { parseJson } from './parseJson';
-import { keyRefused, notSidePiper, ProblemError, serverFault, serverOff, uploadTooSlow, type Problem } from './problems';
+import { keyRefused, notSidePiper, ProblemError, otherAccount, serverFault, uploadTooSlow, type Problem } from './problems';
 import type { ServerAddress } from './serverAddress';
-
-/** What a proxy says when there is nothing behind it. Cloudflare has codes of its own, and 530 is a tunnel that is down. */
-const SERVER_OFF = new Set([502, 503, 504, 521, 522, 523, 524, 530]);
 
 /** SidePiper refuses with these, and says why in words for the user. */
 const EXPLAINED = new Set([400, 404, 409, 413, 429]);
@@ -25,7 +22,7 @@ export class RefusedError extends ProblemError {
   }
 }
 
-/** Something that isn't SidePiper answered, such as a firewall or a sign-in page in front of the server. */
+/** Something that isn't SidePiper answered, such as another program with the same port. */
 export class StrangerError extends ProblemError {
   constructor(
     readonly status: number,
@@ -39,11 +36,10 @@ export class StrangerError extends ProblemError {
 export async function requireAccepted(answer: IncomingMessage, server: ServerAddress): Promise<void> {
   const { statusCode: status = 0 } = answer;
   if (status === 200) return;
-  if (SERVER_OFF.has(status)) throw new ProblemError(serverOff(server));
   if (status === 408) throw new ProblemError(uploadTooSlow());
-  // Only SidePiper's own refusal says something about the key. A router's sign-in page doesn't.
+  // Only SidePiper's own refusal says something about the key. Another program's doesn't.
   const refusal = ErrorAnswerSchema.safeParse(await readJson(answer));
-  if (refusal.success && status === 401) throw new ProblemError(keyRefused());
+  if (refusal.success && status === 401) throw new ProblemError(server.ssh ? otherAccount(server) : keyRefused());
   if (refusal.success && status >= 500) throw new ProblemError(serverFault(server));
   if (refusal.success && EXPLAINED.has(status)) throw new RefusedError(status, refusal.data.error);
   throw new StrangerError(status, notSidePiper(server));
