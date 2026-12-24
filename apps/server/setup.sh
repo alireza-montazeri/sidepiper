@@ -144,7 +144,10 @@ make_account() {
 
   getent passwd "$name" > /dev/null || useradd --create-home --shell /bin/bash -- "$name" ||
     fail "Could not make the account $name. The reason is above. To try another name: bash setup.sh"
-  if [ $gets_keys = yes ]; then as_account "$name" 'umask 077 && mkdir -p .ssh && cat > .ssh/authorized_keys' <<< "$keys"; fi
+  # Permissions too, because the folder can be there already: some systems give one to every new account.
+  if [ $gets_keys = yes ]; then
+    as_account "$name" 'umask 077 && mkdir -p .ssh && chmod 700 .ssh && cat > .ssh/authorized_keys && chmod 600 .ssh/authorized_keys' <<< "$keys"
+  fi
   command -v sudo > /dev/null || install_packages sudo
   if ! id -nG "$name" | tr ' ' '\n' | grep -qx sudo; then usermod -aG sudo "$name"; fi
   if ! has_password "$name"; then
